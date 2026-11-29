@@ -37,6 +37,15 @@ namespace bofdq
             {
             case 0x001532c0u: // native site: Effect_init+0x30, sd zero,0xd0(at): EXTWRITE off; there is no GS to write back
                 return true;
+            // Ot_draw sets VIF1's CHCR.TTE itself before each sceDmaSend (lbu, then sb in the FlushCache call's delay
+            // slot): there is no channel; sceDmaSend's chain is read natively with its tags' VIF codes.
+            case 0x00127378u: // native site: Ot_draw+0xb8, lbu a1,(a2): D1_CHCR's low byte
+            case 0x001274b0u: // native site: Ot_draw+0x1f0, the same
+                ctx->r[5].ud[0] = 0;
+                return true;
+            case 0x00127388u: // native site: Ot_draw+0xc8, sb v0,(a2): D1_CHCR, TTE set
+            case 0x001274c0u: // native site: Ot_draw+0x200, the same
+                return true;
             case 0x0020abe4u: // native site: vblankHandler+0x24 (the movie player's), ld v0,CSR: CSR.FIELD (bit 13)
                 ctx->r[2].ud[0] = (bozo::port::vblankCount(rt) & 1u) << 13;
                 return true;
