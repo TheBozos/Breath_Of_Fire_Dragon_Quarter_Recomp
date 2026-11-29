@@ -1,0 +1,30 @@
+// Breath of Fire: Dragon Quarter's drawing: the GS packets the game builds and sends (runtime/bofdq_gs.cpp) read into
+// the native renderer's draws, and the textures it uploads (runtime/bofdq_tex.cpp).
+#pragma once
+#include "bozo/port.h"
+#include "bozo/render/texture.h"
+#include "bozo/state.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
+namespace bofdq::tex
+{
+    // The texture a GS TEX0 value names, decoded from the uploads (nullptr: its texels were never uploaded).
+    std::shared_ptr<const bozo::render::Texture> fromTex0(uint64_t tex0);
+    // A GIF IMAGE transfer to local memory (the registers BITBLTBUF, TRXPOS, TRXREG set before it), kept as an upload.
+    void upload(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint8_t *texels, size_t bytes);
+    // A GIF local-to-local transfer (TRXDIR 2) between two kept images of the same format. False when it could not be made.
+    bool copyLocal(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
+    // The uploads in save states; the decoded textures are dropped on a load.
+    void state(bozo::state::Archive &a);
+    void install(bozo::port::Registry &registry);
+} // namespace bofdq::tex
+
+namespace bofdq::gs
+{
+    // sceDmaSend's chains (VIF1: Ot_draw's ordering table; GIF: gif_dma_reset's) read natively, the frame published at
+    // sceGsSyncV (vsync_wait, the end of main's loop).
+    void install(bozo::port::Registry &registry);
+} // namespace bofdq::gs
