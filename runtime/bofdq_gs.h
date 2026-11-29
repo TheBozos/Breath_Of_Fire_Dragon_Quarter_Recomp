@@ -2,6 +2,7 @@
 // the native renderer's draws, and the textures it uploads (runtime/bofdq_tex.cpp).
 #pragma once
 #include "bozo/port.h"
+#include "bozo/render/renderer.h"
 #include "bozo/render/texture.h"
 #include "bozo/state.h"
 
@@ -27,4 +28,16 @@ namespace bofdq::gs
     // sceDmaSend's chains (VIF1: Ot_draw's ordering table; GIF: gif_dma_reset's) read natively, the frame published at
     // sceGsSyncV (vsync_wait, the end of main's loop).
     void install(bozo::port::Registry &registry);
+    // A draw of the port's own, in the frame's primitive coordinates (screen()), after the game's draws of the frame.
+    void queueDraw(const bozo::render::Material &material, const bozo::render::Vertex *vertices, uint32_t count,
+                   std::shared_ptr<const bozo::render::Texture> texture);
+    // The frame's draws to the renderer, the frame presented (sceGsSyncV, or a movie's vblank while the game sleeps).
+    void publish();
+    bozo::render::Screen screen();
 } // namespace bofdq::gs
+
+namespace bofdq::movie
+{
+    // The movie player's native parts (runtime/bofdq_movie.cpp): its display at the vblank, the decoder's pictures.
+    void install(bozo::port::Registry &registry);
+} // namespace bofdq::movie

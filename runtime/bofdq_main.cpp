@@ -103,6 +103,11 @@ int main(int argc, char **argv)
     bozo::host::FreeHost host(options);
     bozo::ee::Dispatcher d(host);
     bofdq::installAudio(host.libraries(), d.runtime().memory.ram());
+    // libmpeg for Sony's sample player (runtime/bofdq_movie.cpp): nothing written at Twisted Metal: Black's addresses,
+    // the SDK's results; each picture held until its fields are due.
+    host.libraries().mpegOptions.referenceLayout = false;
+    host.libraries().mpegOptions.paced = true;
+    host.libraries().mpegOptions.sdkNodata = false;
     d.setFunctions(bofdq_function_table, bofdq_function_count, bofdq_resume_table, bofdq_resume_count);
     bozo::port::Registry registry;
     bofdq::install(d.runtime(), registry);

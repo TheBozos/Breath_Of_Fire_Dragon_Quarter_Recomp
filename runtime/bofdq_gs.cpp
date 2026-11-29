@@ -83,17 +83,21 @@ namespace bofdq::gs
         // The primitive's attributes (IIP, TME, FGE, ABE, AA1, FST, CTXT, FIX): PRIM's or PRMODE's.
         uint64_t attributes() { return (g_gs.prmodecont & 1) ? g_gs.prim : g_gs.prmode; }
 
-        bozo::render::Screen screen()
-        {
-            // The frame is 640 x 448 (sceGsResetGraph: interlaced, frame mode), drawn around XYOFFSET_1.
-            bozo::render::Screen s;
-            s.originX = static_cast<float>(g_gs.xyoffset[0] & 0xffff) / 16.0f;
-            s.originY = static_cast<float>((g_gs.xyoffset[0] >> 32) & 0xffff) / 16.0f;
-            s.width = 640.0f;
-            s.height = 448.0f;
-            return s;
-        }
+    } // namespace
 
+    bozo::render::Screen screen()
+    {
+        // The frame is 640 x 448 (sceGsResetGraph: interlaced, frame mode), drawn around XYOFFSET_1.
+        bozo::render::Screen s;
+        s.originX = static_cast<float>(g_gs.xyoffset[0] & 0xffff) / 16.0f;
+        s.originY = static_cast<float>((g_gs.xyoffset[0] >> 32) & 0xffff) / 16.0f;
+        s.width = 640.0f;
+        s.height = 448.0f;
+        return s;
+    }
+
+    namespace
+    {
         void flush()
         {
             Gs &gs = g_gs;
@@ -369,88 +373,90 @@ namespace bofdq::gs
             }
         }
 
-        // One GIF stream of `count` qwords (get(i, q): the i-th). Returns the qwords read.
-        template <typename Get>
-        uint32_t gifStream(Get get, uint32_t count)
+        // A GIF path's packet state: a packet goes on across transfers (a VIF1 DIRECT's IMAGE tag, its texels in the
+        // DIRECTs after it), as the GIF keeps it.
+        struct GifPath
+        {
+            uint64_t tag[2] = {};
+            uint32_t total = 0, k = 0, nreg = 16, flg = 0;
+            bool inPacket = false;
+        };
+        GifPath g_path2, g_path3; // VIF1 DIRECT (PATH2); the GIF channel (PATH3)
+
+        void packedRegister(uint32_t reg, const uint64_t q[2])
         {
             Gs &gs = g_gs;
-            uint32_t at = 0;
-            for (int guard = 0; guard < 1 << 20 && at < count; ++guard)
+            const uint32_t w0 = static_cast<uint32_t>(q[0]), w1 = static_cast<uint32_t>(q[0] >> 32);
+            const uint32_t w2 = static_cast<uint32_t>(q[1]), w3 = static_cast<uint32_t>(q[1] >> 32);
+            switch (reg)
             {
-                uint64_t tag[2];
-                get(at++, tag);
-                const uint32_t nloop = tag[0] & 0x7fff;
-                const bool pre = (tag[0] >> 46) & 1;
-                const uint32_t flg = (tag[0] >> 58) & 3;
-                uint32_t nreg = (tag[0] >> 60) & 15;
-                if (!nreg)
-                    nreg = 16;
-                if (pre && flg == 0)
-                    setPrim((tag[0] >> 47) & 0x7ff);
-                if (flg == 0) // PACKED
-                {
-                    for (uint32_t l = 0; l < nloop && at < count; ++l)
-                        for (uint32_t r = 0; r < nreg && at < count; ++r)
-                        {
-                            uint64_t q[2];
-                            get(at++, q);
-                            const uint32_t reg = (tag[1] >> (4 * r)) & 15;
-                            const uint32_t w0 = static_cast<uint32_t>(q[0]), w1 = static_cast<uint32_t>(q[0] >> 32);
-                            const uint32_t w2 = static_cast<uint32_t>(q[1]), w3 = static_cast<uint32_t>(q[1] >> 32);
-                            switch (reg)
-                            {
-                            case 0x0: setPrim(q[0]); break;
-                            case 0x1: gs.rgba = (w0 & 0xff) | (w1 & 0xff) << 8 | (w2 & 0xff) << 16 | (w3 & 0xff) << 24; break;
-                            case 0x2: std::memcpy(&gs.s, &w0, 4); std::memcpy(&gs.t, &w1, 4); std::memcpy(&gs.q, &w2, 4); break;
-                            case 0x3: gs.uv = (w0 & 0x3fff) | (w1 & 0x3fff) << 16; break;
-                            case 0x4: kickVertex(w0 & 0xffff, w1 & 0xffff, (w2 >> 4) & 0xffffff, (w3 >> 4) & 0xff, (w3 >> 15) & 1); break;
-                            case 0x5: kickVertex(w0 & 0xffff, w1 & 0xffff, w2, gs.fog, (w3 >> 15) & 1); break;
-                            case 0xa: gs.fog = (w3 >> 4) & 0xff; break;
-                            case 0xc: kickVertex(w0 & 0xffff, w1 & 0xffff, (w2 >> 4) & 0xffffff, (w3 >> 4) & 0xff, true); break;
-                            case 0xd: kickVertex(w0 & 0xffff, w1 & 0xffff, w2, gs.fog, true); break;
-                            case 0xe: writeRegister(w2 & 0xff, q[0]); break;
-                            case 0xf: break;
-                            default: writeRegister(reg, q[0]); break;
-                            }
-                        }
-                }
-                else if (flg == 1) // REGLIST
-                {
-                    const uint32_t words = nloop * nreg;
-                    for (uint32_t k = 0; k < words && at < count; k += 2)
-                    {
-                        uint64_t q[2];
-                        get(at++, q);
-                        writeRegister((tag[1] >> (4 * (k % nreg))) & 15, q[0]);
-                        if (k + 1 < words)
-                            writeRegister((tag[1] >> (4 * ((k + 1) % nreg))) & 15, q[1]);
-                    }
-                }
-                else // IMAGE: texels for local memory after TRXDIR, kept as an upload once the rectangle is complete
-                {
-                    for (uint32_t l = 0; l < nloop && at < count; ++l)
-                    {
-                        uint64_t q[2];
-                        get(at++, q);
-                        if (gs.imaging)
-                            gs.image.insert(gs.image.end(), reinterpret_cast<const uint8_t *>(q), reinterpret_cast<const uint8_t *>(q) + 16);
-                    }
-                    if (gs.imaging)
-                    {
-                        const uint32_t psm = (gs.bitbltbuf >> 56) & 0x3f;
-                        const uint32_t bpp = psm == 0 ? 32 : psm == 1 ? 24 : (psm == 2 || psm == 0xa) ? 16 : psm == 0x13 ? 8 : psm == 0x14 ? 4 : 32;
-                        const uint64_t need = ((gs.trxreg & 0xfff) * ((gs.trxreg >> 32) & 0xfff) * bpp + 7) / 8;
-                        if (gs.image.size() >= need)
-                        {
-                            bofdq::tex::upload(gs.bitbltbuf, gs.trxpos, gs.trxreg, gs.image.data(), gs.image.size());
-                            ++gs.uploads;
-                            gs.imaging = false;
-                            gs.image.clear();
-                        }
-                    }
-                }
+            case 0x0: setPrim(q[0]); break;
+            case 0x1: gs.rgba = (w0 & 0xff) | (w1 & 0xff) << 8 | (w2 & 0xff) << 16 | (w3 & 0xff) << 24; break;
+            case 0x2: std::memcpy(&gs.s, &w0, 4); std::memcpy(&gs.t, &w1, 4); std::memcpy(&gs.q, &w2, 4); break;
+            case 0x3: gs.uv = (w0 & 0x3fff) | (w1 & 0x3fff) << 16; break;
+            case 0x4: kickVertex(w0 & 0xffff, w1 & 0xffff, (w2 >> 4) & 0xffffff, (w3 >> 4) & 0xff, (w3 >> 15) & 1); break;
+            case 0x5: kickVertex(w0 & 0xffff, w1 & 0xffff, w2, gs.fog, (w3 >> 15) & 1); break;
+            case 0xa: gs.fog = (w3 >> 4) & 0xff; break;
+            case 0xc: kickVertex(w0 & 0xffff, w1 & 0xffff, (w2 >> 4) & 0xffffff, (w3 >> 4) & 0xff, true); break;
+            case 0xd: kickVertex(w0 & 0xffff, w1 & 0xffff, w2, gs.fog, true); break;
+            case 0xe: writeRegister(w2 & 0xff, q[0]); break;
+            case 0xf: break;
+            default: writeRegister(reg, q[0]); break;
             }
-            return at;
+        }
+
+        void imageData(const uint64_t q[2])
+        {
+            Gs &gs = g_gs;
+            if (!gs.imaging)
+                return;
+            gs.image.insert(gs.image.end(), reinterpret_cast<const uint8_t *>(q), reinterpret_cast<const uint8_t *>(q) + 16);
+            const uint32_t psm = (gs.bitbltbuf >> 56) & 0x3f;
+            const uint32_t bpp = psm == 0 ? 32 : psm == 1 ? 24 : (psm == 2 || psm == 0xa) ? 16 : psm == 0x13 ? 8 : psm == 0x14 ? 4 : 32;
+            const uint64_t need = ((gs.trxreg & 0xfff) * ((gs.trxreg >> 32) & 0xfff) * bpp + 7) / 8;
+            if (gs.image.size() >= need) // the rectangle complete: kept as an upload
+            {
+                bofdq::tex::upload(gs.bitbltbuf, gs.trxpos, gs.trxreg, gs.image.data(), gs.image.size());
+                ++gs.uploads;
+                gs.imaging = false;
+                gs.image.clear();
+            }
+        }
+
+        // One qword through a GIF path: a tag, or the next item of the packet it opened (PACKED, REGLIST, IMAGE).
+        void gifQword(GifPath &p, const uint64_t q[2])
+        {
+            if (!p.inPacket)
+            {
+                p.tag[0] = q[0];
+                p.tag[1] = q[1];
+                const uint32_t nloop = q[0] & 0x7fff;
+                p.flg = (q[0] >> 58) & 3;
+                p.nreg = (q[0] >> 60) & 15;
+                if (!p.nreg)
+                    p.nreg = 16;
+                if (((q[0] >> 46) & 1) && p.flg == 0)
+                    setPrim((q[0] >> 47) & 0x7ff);
+                p.total = p.flg == 0 ? nloop * p.nreg : p.flg == 1 ? (nloop * p.nreg + 1) / 2 : nloop;
+                p.k = 0;
+                p.inPacket = p.total != 0;
+                return;
+            }
+            if (p.flg == 0)
+                packedRegister((p.tag[1] >> (4 * (p.k % p.nreg))) & 15, q);
+            else if (p.flg == 1)
+            {
+                const uint32_t words = p.total * 2, first = 2 * p.k;
+                const uint32_t items = (p.tag[0] & 0x7fff) * p.nreg;
+                writeRegister((p.tag[1] >> (4 * (first % p.nreg))) & 15, q[0]);
+                if (first + 1 < items)
+                    writeRegister((p.tag[1] >> (4 * ((first + 1) % p.nreg))) & 15, q[1]);
+                (void)words;
+            }
+            else
+                imageData(q);
+            if (++p.k >= p.total)
+                p.inPacket = false;
         }
 
         const uint8_t *qwordAt(uint8_t *ram, uint8_t *spr, uint32_t address)
@@ -506,7 +512,12 @@ namespace bofdq::gs
         {
             std::vector<const uint8_t *> qwords;
             walkChain(ram, spr, tag, [](const uint32_t *) {}, [&](const uint8_t *q) { qwords.push_back(q); });
-            gifStream([&](uint32_t i, uint64_t q[2]) { std::memcpy(q, qwords[i], 16); }, static_cast<uint32_t>(qwords.size()));
+            for (const uint8_t *qw : qwords)
+            {
+                uint64_t q[2];
+                std::memcpy(q, qw, 16);
+                gifQword(g_path3, q);
+            }
         }
 
         // A chain to VIF1 (TTE: each tag's upper two words are VIF codes): the codes followed, DIRECT packets drawn.
@@ -560,7 +571,12 @@ namespace bofdq::gs
                     const uint32_t qwc = imm ? imm : 0x10000;
                     const uint32_t have = static_cast<uint32_t>(std::min<size_t>(qwc, (w.size() - i) / 4));
                     const size_t start = i;
-                    gifStream([&](uint32_t k, uint64_t q[2]) { std::memcpy(q, &w[start + 4 * k], 16); }, have);
+                    for (uint32_t k = 0; k < have; ++k)
+                    {
+                        uint64_t q[2];
+                        std::memcpy(q, &w[start + 4 * k], 16);
+                        gifQword(g_path2, q);
+                    }
                     i += static_cast<size_t>(qwc) * 4;
                     break;
                 }
@@ -586,36 +602,52 @@ namespace bofdq::gs
         bool g_open = false;
         uint64_t g_frames = 0;
 
-        // sceGsSyncV(mode): the frame the game sent is published, then the engine's frame end.
+        // sceGsSyncV(mode): the frame the game sent is published, then the frame ends (BozoEngine's sceGsSyncV gives the
+        // field's parity).
         void syncV(uint8_t *, R5900Context *ctx, Runtime *rt)
         {
-            flush();
-            auto &r = bozo::render::Renderer::instance();
-            const bozo::render::Screen s = screen();
-            if (!g_open)
-                r.beginFrame(s);
-            static const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            for (PendingDraw &d : g_pending)
-            {
-                r.setClip(d.clip[0], d.clip[1], d.clip[2], d.clip[3]);
-                r.draw(d.material, kIdentity, d.vertices.data(), static_cast<uint32_t>(d.vertices.size()), d.texture);
-            }
-            r.clearClip();
-            r.endFrame();
-            if (trace() && (trace() >= 2 || g_frames % 60 == 0))
-                std::printf("[bofdq:gs] frame %llu: %llu sends, %zu draws, %llu triangles, %llu missing textures, %llu uploads, "
-                            "%llu VU1 calls\n",
-                            (unsigned long long)g_frames, (unsigned long long)g_gs.sends, g_pending.size(),
-                            (unsigned long long)g_gs.triangles, (unsigned long long)g_gs.missingTextures,
-                            (unsigned long long)g_gs.uploads, (unsigned long long)g_gs.vu1Calls);
-            g_pending.clear();
-            g_gs.sends = g_gs.triangles = g_gs.batches = g_gs.missingTextures = g_gs.uploads = g_gs.vu1Calls = 0;
-            ++g_frames;
-            r.beginFrame(s);
-            g_open = true;
+            publish();
+            bozo::port::frameEnd(rt, ctx);
             bozo::port::callLibrary(rt, ctx, kSceGsSyncV);
         }
     } // namespace
+
+    void queueDraw(const Material &material, const Vertex *vertices, uint32_t count,
+                   std::shared_ptr<const bozo::render::Texture> texture)
+    {
+        flush();
+        const bozo::render::Screen s = screen();
+        g_pending.push_back({{s.originX, s.originY, s.originX + s.width, s.originY + s.height}, material,
+                             std::vector<Vertex>(vertices, vertices + count), std::move(texture)});
+    }
+
+    void publish()
+    {
+        flush();
+        auto &r = bozo::render::Renderer::instance();
+        const bozo::render::Screen s = screen();
+        if (!g_open)
+            r.beginFrame(s);
+        static const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        for (PendingDraw &d : g_pending)
+        {
+            r.setClip(d.clip[0], d.clip[1], d.clip[2], d.clip[3]);
+            r.draw(d.material, kIdentity, d.vertices.data(), static_cast<uint32_t>(d.vertices.size()), d.texture);
+        }
+        r.clearClip();
+        r.endFrame();
+        if (trace() && (trace() >= 2 || g_frames % 60 == 0))
+            std::printf("[bofdq:gs] frame %llu: %llu sends, %zu draws, %llu triangles, %llu missing textures, %llu uploads, "
+                        "%llu VU1 calls\n",
+                        (unsigned long long)g_frames, (unsigned long long)g_gs.sends, g_pending.size(),
+                        (unsigned long long)g_gs.triangles, (unsigned long long)g_gs.missingTextures,
+                        (unsigned long long)g_gs.uploads, (unsigned long long)g_gs.vu1Calls);
+        g_pending.clear();
+        g_gs.sends = g_gs.triangles = g_gs.batches = g_gs.missingTextures = g_gs.uploads = g_gs.vu1Calls = 0;
+        ++g_frames;
+        r.beginFrame(s);
+        g_open = true;
+    }
 
     void install(bozo::port::Registry &registry)
     {
@@ -628,5 +660,6 @@ namespace bofdq::gs
         registry.registerFunction(kSceDmaSend, dmaSend);
         registry.registerFunction(kSceGsSyncV, syncV);
         bofdq::tex::install(registry);
+        bofdq::movie::install(registry);
     }
 } // namespace bofdq::gs
