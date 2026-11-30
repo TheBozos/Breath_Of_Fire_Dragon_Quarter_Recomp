@@ -60,7 +60,7 @@ namespace bofdq::bot
         bozo::host::FreeHost *g_host = nullptr;
         std::vector<Step> g_steps;
         size_t g_step = 0;
-        uint64_t g_frame = 0, g_stepStart = 0, g_lastControl = 0;
+        uint64_t g_frame = 0, g_stepStart = 0, g_lastControl = 0, g_battleOver = 0;
         bool g_begun = false, g_finished = false, g_stopped = false;
         int g_counter = 0;
         bool g_inBattle = false;
@@ -511,17 +511,30 @@ namespace bofdq::bot
         // The unit acting: the pointer at gp - 0x6e1c (0x2bb154).
         constexpr uint32_t kBattleParty = 0x5508e0, kBattlePartySize = 0x1c0, kBattleEnemies = 0x54f3a0,
                            kBattleEnemySize = 0x220, kBattleEnemyCount = 10, kBattleActing = 0x2bb154;
-        // A battle's turn: the party's acting unit toward the nearest live enemy while it is out of reach, then attacks
-        // (CIRCLE: the attack list, its first); every 4th second the turn ended (TRIANGLE). The enemies' turns: nothing.
+        // A battle's turn: the party's acting unit toward the nearest live enemy while it is farther than 8 units (until
+        // held: the turn's move range, the ring drawn where it began), attacks while one is within 12 (CIRCLE: LV1
+        // attack, 10 AP), and ends the turn when under 10 AP are left, when held out of reach, or after 10 s: TRIANGLE
+        // (Turn End: a list of End move, Skip order, Reset All, Cancel), CIRCLE half a second later (End move), again
+        // every 1.5 s (a notice up, "No target in attack range", takes the first TRIANGLE). The enemies' turns: nothing.
+        // The AP the member has: its Save_work record's (gp - 0x6e2c, 0x2bb144), which the battle's move phase keeps at
+        // the turn's AP less what the walk cost.
+        constexpr uint32_t kBattleMember = 0x2bb144;
         void battleInput(const uint8_t *ram, uint64_t t)
         {
+            static uint32_t s_acting = 0;
+            static uint64_t s_since = 0;
+            static float s_lastX = 0, s_lastZ = 0;
+            static int s_held = 0;
             const uint32_t acting = read32(ram, kBattleActing) & 0x1ffffffu;
             if (acting < kBattleParty || acting >= kBattleParty + 3 * kBattlePartySize)
             {
                 release();
+                s_acting = 0; // (the same member's next turn: a turn of its own)
                 return;
             }
             const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
+            if (acting != s_acting)
+                s_acting = acting, s_since = t, s_held = 0, s_lastX = x, s_lastZ = z;
             float best = 1e30f, ex = x, ez = z;
             for (uint32_t k = 0; k < kBattleEnemyCount; ++k)
             {
@@ -533,23 +546,35 @@ namespace bofdq::bot
                 if (d < best)
                     best = d, ex = px, ez = pz;
             }
-            const uint64_t phase = t % 240;
+            const uint32_t member = read32(ram, kBattleMember) & 0x1ffffffu;
+            const uint32_t ap = member ? read16(ram, member + 0x1c) : 0;
+            const uint64_t age = t - s_since;
             if (t % 60 == 0 && std::getenv("BOFDQ_BOT_TRACE"))
             {
                 char text[160];
-                std::snprintf(text, sizeof text, "battle: unit %u at (%.1f, %.1f), enemy (%.1f, %.1f) at %.1f, camera %.2f",
-                              (acting - kBattleParty) / kBattlePartySize, x, z, ex, ez, std::sqrt(best), g_yaw);
+                std::snprintf(text, sizeof text, "battle: unit %u at (%.1f, %.1f), AP %u, enemy (%.1f, %.1f) at %.1f, held %d, camera %.2f",
+                              (acting - kBattleParty) / kBattlePartySize, x, z, ap, ex, ez, std::sqrt(best), s_held, g_yaw);
                 log("", text);
             }
-            if (phase < 200 && best > 64.0f && best < 1e29f && phase % 60 < 45)
+            const bool reach = best <= 144.0f;
+            const bool ending = (age >= 60 && ap < 10) || age >= 600 || (s_held > 60 && !reach);
+            if (!ending && best > 64.0f && s_held <= 60)
             {
+                const float mx = x - s_lastX, mz = z - s_lastZ;
+                s_held = age > 30 && mx * mx + mz * mz < 1e-4f ? s_held + 1 : 0;
+                s_lastX = x, s_lastZ = z;
                 steer(std::atan2(ex - x, ez - z));
                 g_buttons.store(0, std::memory_order_relaxed);
                 return;
             }
             release();
-            g_buttons.store(phase < 200 ? (phase % 20 < 6 ? kPadCircle : 0) : ((phase < 206 || (phase >= 215 && phase < 221)) ? kPadTriangle : 0), // (twice: an open list cancelled, then the turn ended)
-                            std::memory_order_relaxed);
+            if (!ending)
+            {
+                g_buttons.store(age % 30 < 6 ? kPadCircle : 0, std::memory_order_relaxed);
+                return;
+            }
+            const uint64_t e = age % 90;
+            g_buttons.store(e < 6 ? kPadTriangle : e >= 30 && e < 36 ? kPadCircle : 0, std::memory_order_relaxed);
         }
 
         std::vector<std::pair<float, float>> g_path;
@@ -686,7 +711,7 @@ namespace bofdq::bot
 
         // A battle in the middle of a walk (an enemy met on the way): fought as the fight step does, the step's clock
         // stopped meanwhile.
-        if (mode == 3 && (s.op == "go" || s.op == "exit" || s.op == "talk"))
+        if (mode == 3 && (s.op == "go" || s.op == "exit" || s.op == "talk" || s.op == "clear"))
         {
             ++g_stepStart;
             if (!g_inBattle)
@@ -699,6 +724,9 @@ namespace bofdq::bot
         {
             g_inBattle = false;
             g_path.clear();
+            g_stuck = 0; // (the battle's steering never moved the leader: not held at a door)
+            g_heldReplans = 0;
+            g_battleOver = g_frame; // (the battle's frames were none under control: not a screen waiting for START)
             log("the battle is over");
         }
 
@@ -763,11 +791,45 @@ namespace bofdq::bot
             if (timedOut(argInt(s, 0, 6000)))
                 fail("the battle did not end");
         }
-        else if (s.op == "go" || s.op == "exit" || s.op == "talk")
+        else if (s.op == "go" || s.op == "exit" || s.op == "talk" || s.op == "clear")
         {
-            const bool exiting = s.op == "exit", talking = s.op == "talk";
+            const bool exiting = s.op == "exit", talking = s.op == "talk", clearing = s.op == "clear";
             uint16_t to = 0;
             float tx = argFloat(s, 0, 0), tz = argFloat(s, 1, 0), across = 0;
+            if (clearing)
+            {
+                // The nearest live enemy on the map within R of where the step began (a beaten one leaves Hito_w).
+                const float range = argFloat(s, 0, 200.0f);
+                float best = 1e30f;
+                int left = 0;
+                for (uint32_t k = 0; k < kHitoCount; ++k)
+                {
+                    const uint32_t b = kHito + kHitoSize * k;
+                    if (ram[b] != 3)
+                        continue;
+                    const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
+                    const float fx = px - g_startX, fz = pz - g_startZ;
+                    if (fx * fx + fz * fz > range * range)
+                        continue;
+                    ++left;
+                    const float d = (px - x) * (px - x) + (pz - z) * (pz - z);
+                    if (d < best)
+                        best = d, tx = px, tz = pz;
+                }
+                if (left == 0 && underControl())
+                {
+                    next("no enemy left");
+                    return;
+                }
+                if (left != g_counter)
+                {
+                    char text[64];
+                    std::snprintf(text, sizeof text, "%d enemies left", left);
+                    log("", text);
+                    g_counter = left;
+                    g_path.clear();
+                }
+            }
             if (exiting)
             {
                 to = static_cast<uint16_t>(std::strtoul(s.args.empty() ? "0" : s.args[0].c_str(), nullptr, 16));
@@ -777,7 +839,7 @@ namespace bofdq::bot
                     return;
                 }
             }
-            const long limit = argInt(s, exiting ? 1 : talking ? 2 : 3, exiting ? 3600 : 1800);
+            const long limit = argInt(s, exiting || clearing ? 1 : talking ? 2 : 3, exiting ? 3600 : clearing ? 12000 : 1800);
             if (timedOut(limit))
             {
                 char text[96];
@@ -806,7 +868,8 @@ namespace bofdq::bot
                 const bool attacking = ram[kPlayer + 4] == kMoveAttack; // (a screen over an attack, a tutorial: START below)
                 uint16_t press = mode == 0 && !attacking && g_frame - g_lastControl > 30 && age % 30 < 6 ? kPadCross : 0;
                 // 20 s without control and CROSS not helping: a screen closed by START (the dungeons' tutorials).
-                if (mode == 0 && g_frame - g_lastControl > 1200 && age % 120 >= 60 && age % 120 < 66)
+                // (START in the field opens the camp menu, whose save thumbnail the port cannot read back yet)
+                if (mode == 0 && g_frame - std::max(g_lastControl, g_battleOver) > 1200 && age % 120 >= 60 && age % 120 < 66)
                 {
                     press = kPadStart;
                     if (age % 120 == 60)
@@ -835,7 +898,14 @@ namespace bofdq::bot
                 g_buttons.store((age % 20) < 4 ? kPadCross : 0, std::memory_order_relaxed);
                 return;
             }
-            if (dx * dx + dz * dz <= radius * radius)
+            if (clearing && dx * dx + dz * dz <= 100.0f)
+            {
+                // At the enemy: toward it, the field attack (a first strike) until its battle begins.
+                steer(std::atan2(dx, dz));
+                g_buttons.store((age % 30) < 6 ? kPadCross : 0, std::memory_order_relaxed);
+                return;
+            }
+            if (!clearing && dx * dx + dz * dz <= radius * radius)
             {
                 if (!exiting)
                 {

@@ -10,6 +10,9 @@
 //                      BTN (UP, DOWN) pressed between: a menu answered with other than its first choice
 //   fight [N]          a battle: attack (CIRCLE), end the turn when nothing more is done (TRIANGLE) until it is over
 //                      (N, 6000); the cheats make it short
+//   clear R [N]        beat the area's enemies (Hito_w kind 3) within R of where the step began: to the nearest one, the
+//                      field attack (CROSS) on it, its battle fought, until none is left (N, 12000): a Danger Room's
+//                      "! EMERGENCY" doors open once its enemies are beaten
 //   press BTN [F]      hold a button (CROSS, CIRCLE, ..., UP) F frames (6), then release it as long
 //   npcs               log the people of the area (Hito_w) and where they stand
 //   wait N             nothing for N frames

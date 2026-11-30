@@ -3,7 +3,9 @@
 // - HP / AP: Save_work (0x765340), the party as played (Sv_pl_data, 0x2a3420, is only its starting copy): 0x118-byte
 //   records (Ryu, Nina, Lin, Bosch): HP at +0x18 and its
 //   maximum at +0x64 (u32, as Pl_hp_calc keeps them), AP at +0x1c and its maximum at +0x6a (u16). A record whose
-//   maximum is 0 is a member not met yet: left alone.
+//   maximum is 0 is a member not met yet: left alone. In a battle the member acting has its AP rewritten each frame of
+//   its move (game00's btl_move_000_20): the turn's AP (the battle work's +0x8a, 0x550f6a) less what the walk so far
+//   cost (+0x20, 0x550f00), into the record (gp - 0x6e2c, 0x2bb144): the turn's AP kept at the cost plus the maximum.
 // - One-hit kills: Em_status_w (0x7cf9c0): the enemies' status records, 20 of the same layout (the enemy HP window reads
 //   an object's through +0x16c, HP at +0x18): a live one's HP (above 1, its maximum set) kept at 1, so the next hit takes
 //   it to 0 and the game's own damage code makes the death.
@@ -40,7 +42,8 @@ namespace bofdq::cheats
         constexpr uint32_t kWarpSet = 0x170270;     // Warp_set
         constexpr uint32_t kMapPadNow = 0x7fd9d0;   // (Pl_map_check's: the pad's buttons, the map's button)
         constexpr uint32_t kMapPadButton = 0x7fd88e;
-        constexpr uint32_t kGameMode = 0x7fd76c;    // 8: the area map
+        constexpr uint32_t kGameMode = 0x7fd76c;    // 8: the area map, 3: a battle
+        constexpr uint32_t kTurnAp = 0x550f6a, kTurnWalked = 0x550f00, kTurnMember = 0x2bb144; // (a battle's turn)
 
         bool fromEnvironment(const char *name)
         {
@@ -237,6 +240,16 @@ namespace bofdq::cheats
                 const uint16_t maxAp = read16(rec, 0x6a);
                 if (maxAp && read16(rec, 0x1c) < maxAp)
                     std::memcpy(rec + 0x1c, &maxAp, 2);
+            }
+        }
+        if (enabled(Cheat::InfiniteAp) && ram[kGameMode] == 3)
+        {
+            const uint32_t member = read32(ram, kTurnMember) & 0x1ffffffu;
+            if (member >= kParty && member < kParty + kMembers * kRecord && (member - kParty) % kRecord == 0)
+            {
+                const uint16_t want = static_cast<uint16_t>(read16(ram, kTurnWalked) + read16(ram, member + 0x6a));
+                if (read16(ram, member + 0x6a) && read16(ram, kTurnAp) < want)
+                    std::memcpy(ram + kTurnAp, &want, 2);
             }
         }
         if (enabled(Cheat::OneHitKills))

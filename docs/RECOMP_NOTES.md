@@ -166,6 +166,10 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   warp is made only while Ryu is under control. Without a window: `BOFDQ_WARP=<area hex>[:<n>][,...]`,
   `BOFDQ_WARP_AT=<frame>`, `BOFDQ_WARP_EVERY=<frames>` (a sweep).
 - **Infinite HP / AP**: `Save_work` (0x765340; `Sv_pl_data` is only its starting copy), the party's records (0x118 bytes: HP +0x18 / max +0x64, AP +0x1c / max +0x6a).
+  In a battle the acting member's AP is rewritten each frame of its move (game00's `btl_move_000_20`): the turn's AP
+  (the battle work's +0x8a, 0x550f6a) less what the walk so far cost (+0x20, 0x550f00), into its record (the pointer at
+  gp - 0x6e2c, 0x2bb144); an action's cost comes off the record (`ap_set`). So refilling the record alone shows the
+  turn's AP less the walk: the cheat also keeps the turn's AP at the walk's cost plus the member's maximum.
 - **One-hit kills**: `Em_status_w`, 20 enemy records of the same layout: a live one's HP kept at 1.
 - **D-Counter freeze**: the D-Counter is `Save_work`'s int at 0x7657ac (hundredths of a percent; 10000 ends the game),
   changed only by `Dragon_counter_addition` (once the story sets flag 0x3a, or in the deep dungeon): its add (+0x3c) is
@@ -219,8 +223,13 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   the party's 0..2, 0x1c0-byte records at 0x5508e0; the enemies' 3..12, 0x220-byte records at 0x54f3a0
   (`btl_enemy_count`'s table). Byte 0 bit 0: alive; x +0x10, z +0x18. The unit acting: the pointer at gp - 0x6e1c
   (0x2bb154; `_gp` = 0x2c1f70). The bot moves the acting party unit toward the nearest live enemy until within 8
-  units, attacks (CIRCLE, the first of the attack list), ends the turn (TRIANGLE) every 4 s, and leaves the enemies'
-  turns alone; the victory screens are read on with CROSS.
+  units, attacks (CIRCLE: LV1 attack, 10 AP), and ends the turn with under 10 AP left, or after 4 s of it: TRIANGLE
+  (Turn End) opens a list (End move, Skip order, Reset All, Cancel on TRIANGLE again), CIRCLE picks End move. The
+  enemies' turns are left alone; the victory screens are read on with CROSS.
+- **Danger Rooms**: a room whose doors lock (`door_work` bit 0x80) with "! EMERGENCY" and a red light once its enemies
+  are met; they open when every enemy of the room is beaten. The `clear R` step walks to the nearest map enemy
+  (`Hito_w` kind 3) within R of where it began, field-attacks it (CROSS) and fights the battle, until none is left.
+  X014's room by the way to X011's lower part (door 5006 at (305, 1150)) is one.
 
 The opening, played this way from the first save (Ranger HQ 1F, T007): out of the locker rooms to T008; the guard
 ("Captain Zeno is waiting for you"); Bosch at Zeno's door, the briefing (the high-speed lift, BioCorp's cargo), "No
