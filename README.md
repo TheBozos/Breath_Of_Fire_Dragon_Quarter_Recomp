@@ -87,12 +87,17 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 You need your own disc image. On Windows, from an MSYS2 UCRT64 shell with GCC, CMake and Ninja:
 
 ```bash
-git clone --recurse-submodules https://github.com/TheBozos/Breath_Of_Fire_Dragon_Quarter_Recomp.git
+git clone https://github.com/TheBozos/Breath_Of_Fire_Dragon_Quarter_Recomp.git
 cd Breath_Of_Fire_Dragon_Quarter_Recomp
 scripts/extract_iso.sh "/path/to/your/disc.iso"   # the disc's files into game/ (checks the executable's SHA-1)
 scripts/build_runtime.sh                           # builds bofdq-headless and bofdq
 scripts/run.sh --frames 600                        # the headless runner
 ```
+
+The port builds on a [BozoEngine release](https://github.com/TheBozos/BozoEngine/releases), pinned by version and
+SHA-256 in `cmake/bozo_engine.json` and fetched into `BozoEngine/` the first time (`cmake -P cmake/bozo_engine_fetch.cmake`
+does it alone). To build on a BozoEngine checkout instead (engine work not released yet), set `BOZO_ENGINE_DIR` to it,
+in the environment and as `scripts/build_runtime.sh -DBOZO_ENGINE_DIR=<tree>`.
 
 See [docs/RECOMP_NOTES.md](docs/RECOMP_NOTES.md) for how the port is made and what each stage found.
 

@@ -8,6 +8,14 @@ ELF="$GAME_DIR/SLUS_204.99"
 GAME_BUILD="${GAME_BUILD:-$ROOT/build/bozo}"
 JOBS="${JOBS:-$(nproc)}"
 
+# BozoEngine: the release cmake/bozo_engine.json pins, in BozoEngine/ (fetched here if missing or another version:
+# the bench lock and the symbol matcher are its tools), unless BOZO_ENGINE_DIR names another tree (a BozoEngine
+# checkout; also hand it to the build: scripts/build_runtime.sh -DBOZO_ENGINE_DIR=<tree>).
+ENGINE="${BOZO_ENGINE_DIR:-$ROOT/BozoEngine}"
+if [ -z "${BOZO_ENGINE_DIR:-}" ]; then
+    cmake -P "$ROOT/cmake/bozo_engine_fetch.cmake" >&2 || { echo "BozoEngine: the pinned release could not be fetched" >&2; exit 1; }
+fi
+
 # Native executables carry .exe on Windows (MSYS2).
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

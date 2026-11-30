@@ -87,8 +87,7 @@ Each was a stop of the headless runner.
 10. **Into the game**: after the name, `Scenario` jumps into `game00.bin` (`0x1067e00`): the overlay modules (Build).
     The opening scene then starts the sound driver's streams: SNDDRV.IRX reads the disc itself through cdvdman
     (`sceCdRead`, its stream), which BozoEngine's native disc backend answers (`useNativeDiscFiles`), and imports
-    sysclib's strstr, wmemcopy and wmemset, added to BozoEngine (TheBozos/BozoEngine#173; the submodule pins that
-    commit until it is merged; now #174's branch, which builds on it). The opening text ("This is a tiny tale of time") and the first dialogue box draw.
+    sysclib's strstr, wmemcopy and wmemset, added to BozoEngine (TheBozos/BozoEngine#173, released in 0.7.1). The opening text ("This is a tiny tale of time") and the first dialogue box draw.
 11. **The 3D** (below, VU1): the opening scene's room and characters.
 
 ## VU1 (tools/bofdq_vu1_gen.py, runtime/bofdq_vu1.cpp)
@@ -107,7 +106,7 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
 - The characters are drawn into the frame with their texture slot (block 0x24c0, the title logo's slot in the menus).
   Their outlines are an inflated dark mesh drawn with the destination alpha test (TEST DATE, DATM 1: only over pixels
   whose alpha is 0x80 and up, i.e. not over the character, written with alpha 0). BozoEngine's renderer now has it
-  (`Material::destinationAlpha`, TheBozos/BozoEngine#174, the submodule pinned there until it is merged), and draws
+  (`Material::destinationAlpha`, TheBozos/BozoEngine#174, released in 0.7.1), and draws
   that write the GS's alpha even when opaque (`Material::frameAlpha`); the frame's alpha starts each frame at 0x80 (on
   the PS2 the room's colour-only draws leave it as an earlier clear set it).
 - **Shadows**: the characters are also drawn into an off-screen 16-bit buffer (FBP 0xc8, block 0x1900, 512 x 256 by
