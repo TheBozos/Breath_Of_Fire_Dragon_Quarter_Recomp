@@ -269,10 +269,10 @@ namespace bofdq::gs
             }
             // DATE (TEST bit 14): drawn only where the destination alpha's bit 7 is DATM. The characters' outlines: an
             // inflated dark mesh drawn where the frame's alpha is 0x80 and up (the room), not over the character (its
-            // pixels written with alpha 0). The renderer has no destination alpha test yet: those draws are left out
-            // (the outlines missing) rather than covering the characters.
+            // pixels written with alpha 0). The frame's alpha starts each frame at 0x80 (publish): on the PS2 the room's
+            // draws leave it as an earlier clear set it.
             if ((test >> 14) & 1u)
-                gs.skip = true;
+                m.destinationAlpha = ((test >> 15) & 1u) ? Material::DestinationAlpha::Set : Material::DestinationAlpha::Clear;
             // The frame buffers the game shows are its three 512 x 224 CT32 buffers (FBP 0x00, 0x38, 0x70:
             // set_dbuff_sub's triple buffer). A draw into another buffer renders to a texture (the characters' shapes
             // into a 16-bit image at FBP 0xc8, sampled later for their shadows): not drawn into the frame yet.
@@ -325,6 +325,7 @@ namespace bofdq::gs
             if (m.colourMask == 0 && !m.depthWrite)
                 gs.skip = true;
             m.directColour = !tme;
+            m.frameAlpha = true; // the alpha the GS writes (As), which the outlines' destination alpha test reads
             if (fge)
             {
                 m.fog = true;
@@ -846,6 +847,26 @@ namespace bofdq::gs
                 }
             return out;
         }();
+        // The frame's alpha set to 0x80 before its draws (alpha only): what the destination alpha test (the characters'
+        // outlines) sees where the game's draws leave the alpha alone (the room: colour only).
+        {
+            Material a;
+            a.textured = false;
+            a.directColour = true;
+            a.depthTest = a.depthWrite = false;
+            a.blend = Material::Blend::Opaque;
+            a.colourMask = 8;
+            const float xs[6] = {0, 1, 0, 1, 1, 0}, ys[6] = {0, 0, 1, 0, 1, 1};
+            Vertex quad[6];
+            for (int i = 0; i < 6; ++i)
+            {
+                quad[i].x = s.originX + xs[i] * s.width;
+                quad[i].y = s.originY + ys[i] * s.height;
+                quad[i].rgba = 0x80000000u;
+            }
+            r.clearClip();
+            r.draw(a, kIdentity, quad, 6, nullptr);
+        }
         size_t drawIndex = 0;
         for (PendingDraw &d : g_pending)
         {

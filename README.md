@@ -52,7 +52,7 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | New Game: code name registration screen | ✅ |
 | The opening scene in 3D: rooms and characters (VU1 microprograms translated to C++) | ✅ |
 | Shadows (render to texture), 60 fps in the opening | ✅ |
-| Character outlines (destination alpha test) | ⏳ |
+| Character outlines (destination alpha test, added to BozoEngine) | ✅ |
 | Gameplay | ⏳ |
 | Save states, memory-card saves | ⏳ |
 | Linux build | ⏳ |
