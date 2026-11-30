@@ -17,7 +17,14 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 set(BOFDQ_GAME_DIR "${CMAKE_SOURCE_DIR}/game" CACHE PATH "User-owned extracted disc files")
 set(BOFDQ_ISO "${CMAKE_SOURCE_DIR}/Breath of Fire - Dragon Quarter (USA).iso" CACHE FILEPATH "User-owned NTSC-U disc image")
-set(BOZO_ENGINE_DIR "${CMAKE_SOURCE_DIR}/BozoEngine" CACHE PATH "Pinned native engine source")
+# BozoEngine: the release cmake/bozo_engine.json pins, fetched into BozoEngine/ (cmake/bozo_engine_fetch.cmake), unless
+# BOZO_ENGINE_DIR names another tree (development: a BozoEngine checkout).
+set(BOZO_ENGINE_DIR "" CACHE PATH "BozoEngine's source tree (default: the release cmake/bozo_engine.json pins, in BozoEngine/)")
+if(NOT BOZO_ENGINE_DIR OR BOZO_ENGINE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/BozoEngine")
+  include("${CMAKE_SOURCE_DIR}/cmake/bozo_engine_fetch.cmake")
+  set(BOZO_ENGINE_DIR "${bozo_engine_tree}")
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/cmake/bozo_engine.json")
+endif()
 option(BOFDQ_WINDOW "Build the SDL3 native game window (bofdq) next to bofdq-headless" ON)
 set(BOZO_APP ${BOFDQ_WINDOW} CACHE BOOL "" FORCE)
 set(BOZO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
