@@ -116,11 +116,19 @@ add_custom_command(OUTPUT ${bofdq_modules_cpp}
   DEPENDS ${bofdq_prep}/bofdq_modules.txt ${CMAKE_SOURCE_DIR}/tools/bofdq_modules_gen.py
   COMMENT "Listing the overlay modules")
 list(APPEND bofdq_sources ${bofdq_modules_cpp})
+
+# The VU1 microprograms of .vutext as C++ (tools/bofdq_vu1_gen.py; runtime/bofdq_vu1.cpp runs them).
+set(bofdq_vu1_cpp ${bofdq_prep}/bofdq_vu1_programs.cpp)
+add_custom_command(OUTPUT ${bofdq_vu1_cpp}
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/bofdq_vu1_gen.py ${bofdq_elf} ${bofdq_vu1_cpp}
+  DEPENDS ${bofdq_elf} ${CMAKE_SOURCE_DIR}/tools/bofdq_vu1_gen.py ${CMAKE_SOURCE_DIR}/tools/bofdq_vu0_pairs.py
+  COMMENT "Translating the VU1 microprograms")
+list(APPEND bofdq_sources ${bofdq_vu1_cpp})
 add_custom_target(bofdq_generate DEPENDS ${bofdq_sources})
 
 add_library(bofdq_game STATIC ${bofdq_sources})
 target_link_libraries(bofdq_game PUBLIC bozo_runtime_headers bozo_profiler)
-target_include_directories(bofdq_game PUBLIC ${bofdq_gen})
+target_include_directories(bofdq_game PUBLIC ${bofdq_gen} PRIVATE ${CMAKE_SOURCE_DIR}/runtime)
 target_compile_options(bofdq_game PRIVATE -O1 -w -ffp-contract=off)
 
 # The IOP sound modules, statically compiled from the player's disc (tools/bofdq_bozo_audio.py, docs/native-irx.md in

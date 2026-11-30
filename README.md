@@ -33,6 +33,10 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/name_entry.png" width="420"> | <img src="docs/screenshots/opening_text.png" width="420"> |
 
+| The opening scene in 3D (VU1 programs translated to C++) |
+|---|
+| <img src="docs/screenshots/opening_3d.png" width="420"> |
+
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
 ## Status
@@ -46,7 +50,8 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Boot, Capcom's sound driver, the Capcom logo, the opening movie | ✅ |
 | Title screen and main menu (NEW GAME / CONTINUE / OPTIONS) | ✅ |
 | New Game: code name registration screen | ✅ |
-| The opening scene (text, dialogue; its 3D next) | 🟡 |
+| The opening scene in 3D: rooms and characters (VU1 microprograms translated to C++) | ✅ |
+| Character outlines (destination alpha test), shadows (render to texture), full speed | ⏳ |
 | Gameplay | ⏳ |
 | Save states, memory-card saves | ⏳ |
 | Linux build | ⏳ |

@@ -7,8 +7,9 @@
 // UNPACK / MPG data stepped over), the GIF packets' register writes are followed as the GS would (PRIM, RGBAQ, ST, UV,
 // XYZ, TEX0, ALPHA, TEST, ...) and each primitive becomes a native renderer draw. The texture uploads (IMAGE transfers
 // and libgraph's load images) are kept by runtime/bofdq_tex.cpp. sceGsSyncV (vsync_wait, the end of main's loop)
-// publishes the frame. VU1 programs (MSCAL) are not run: counted (BOFDQ_GS_TRACE=1) for the 3D to come.
+// publishes the frame. VU1's commands and programs are runtime/bofdq_vu1.cpp's; the packets they kick come back as PATH1.
 #include "bofdq_gs.h"
+#include "bofdq_vu1.h"
 
 #include "bozo/ee/dispatcher.h"
 #include "bozo/render/renderer.h"
@@ -72,7 +73,7 @@ namespace bofdq::gs
             std::vector<Vertex> batch;
             float clip[4] = {};
             // Per frame, for the trace.
-            uint64_t triangles = 0, batches = 0, missingTextures = 0, uploads = 0, vu1Calls = 0, sends = 0;
+            uint64_t triangles = 0, batches = 0, missingTextures = 0, uploads = 0, sends = 0;
         } g_gs;
 
         struct PendingDraw
@@ -81,6 +82,7 @@ namespace bofdq::gs
             Material material;
             std::vector<Vertex> vertices;
             std::shared_ptr<const bozo::render::Texture> texture;
+            uint64_t frame = 0; // the FRAME register it was drawn with (its buffer: FBP, FBW, PSM, FBMSK)
         };
         std::vector<PendingDraw> g_pending;
 
@@ -111,7 +113,8 @@ namespace bofdq::gs
             Gs &gs = g_gs;
             if (gs.batchOpen && !gs.batch.empty() && !gs.skip)
             {
-                PendingDraw d{{gs.clip[0], gs.clip[1], gs.clip[2], gs.clip[3]}, gs.material, std::move(gs.batch), gs.texture};
+                PendingDraw d{{gs.clip[0], gs.clip[1], gs.clip[2], gs.clip[3]}, gs.material, std::move(gs.batch), gs.texture,
+                              gs.batchKey[8]};
                 if (gs.depthPass)
                 {
                     PendingDraw z = d;
@@ -256,6 +259,20 @@ namespace bofdq::gs
                 m.alphaTest = true;
                 m.alphaFunc = static_cast<Material::AlphaFunc>((test >> 1) & 7u);
                 m.alphaRef = static_cast<uint8_t>(test >> 4);
+            }
+            // DATE (TEST bit 14): drawn only where the destination alpha's bit 7 is DATM. The characters' outlines: an
+            // inflated dark mesh drawn where the frame's alpha is 0x80 and up (the room), not over the character (its
+            // pixels written with alpha 0). The renderer has no destination alpha test yet: those draws are left out
+            // (the outlines missing) rather than covering the characters.
+            if ((test >> 14) & 1u)
+                gs.skip = true;
+            // The frame buffers the game shows are its three 512 x 224 CT32 buffers (FBP 0x00, 0x38, 0x70:
+            // set_dbuff_sub's triple buffer). A draw into another buffer renders to a texture (the characters' shapes
+            // into a 16-bit image at FBP 0xc8, sampled later for their shadows): not drawn into the frame yet.
+            {
+                const uint32_t fbp = static_cast<uint32_t>(gs.frame[c] & 0x1ffu);
+                if (fbp != 0x00 && fbp != 0x38 && fbp != 0x70)
+                    gs.skip = true;
             }
             const bool zte = (test >> 16) & 1u;
             const uint32_t ztst = (test >> 17) & 3u;
@@ -494,7 +511,7 @@ namespace bofdq::gs
             uint32_t total = 0, k = 0, nreg = 16, flg = 0;
             bool inPacket = false;
         };
-        GifPath g_path2, g_path3; // VIF1 DIRECT (PATH2); the GIF channel (PATH3)
+        GifPath g_path1, g_path2, g_path3; // VU1 XGKICK (PATH1); VIF1 DIRECT (PATH2); the GIF channel (PATH3)
 
         void packedRegister(uint32_t reg, const uint64_t q[2])
         {
@@ -658,47 +675,31 @@ namespace bofdq::gs
                     std::memcpy(v, q, 16);
                     w.insert(w.end(), v, v + 4);
                 });
-            uint32_t cl = 1, wl = 1;
             size_t i = 2; // (the first tag's VIF words)
             while (i < w.size())
             {
-                const uint32_t code = w[i++];
-                const uint32_t cmd = (code >> 24) & 0x7f, num = (code >> 16) & 0xff, imm = code & 0xffff;
-                if (cmd >= 0x60) // UNPACK: stepped over (VU1's data, for its programs)
+                const uint32_t code = w[i];
+                const uint32_t cmd = (code >> 24) & 0x7f, imm = code & 0xffff;
+                if (cmd != 0x50 && cmd != 0x51)
                 {
-                    const uint32_t vn = (cmd >> 2) & 3, vl = cmd & 3;
-                    const uint32_t n = num ? num : 256;
-                    uint32_t vectors = n;
-                    if (wl > cl)
-                        vectors = cl * (n / wl) + std::min(n % wl, cl);
-                    const uint32_t bits = (32u >> vl) * (vn + 1) * vectors;
-                    i += (bits + 31) / 32;
+                    // VU1's commands (UNPACK, MPG, MSCAL / MSCNT, the cycle, mask, row and buffer registers):
+                    // runtime/bofdq_vu1.cpp, its programs' packets back here as PATH1.
+                    i = bofdq::vu1::command(w.data(), i, w.size());
                     continue;
                 }
-                switch (cmd)
+                ++i;
+                // DIRECT, DIRECTHL: a GIF stream of imm qwords (0: 65536)
+                i = (i + 3) & ~size_t(3);
+                const uint32_t qwc = imm ? imm : 0x10000;
+                const uint32_t have = static_cast<uint32_t>(std::min<size_t>(qwc, (w.size() - i) / 4));
+                const size_t start = i;
+                for (uint32_t k = 0; k < have; ++k)
                 {
-                case 0x01: cl = imm & 0xff; wl = (imm >> 8) & 0xff; if (!wl) wl = 256; break; // STCYCL
-                case 0x14: case 0x15: case 0x17: ++g_gs.vu1Calls; break; // MSCAL, MSCALF, MSCNT: VU1 programs (not run)
-                case 0x20: i += 1; break; // STMASK
-                case 0x30: case 0x31: i += 4; break; // STROW, STCOL
-                case 0x4a: i += static_cast<size_t>(num ? num : 256) * 2; break; // MPG
-                case 0x50: case 0x51: // DIRECT, DIRECTHL: a GIF stream of imm qwords (0: 65536)
-                {
-                    i = (i + 3) & ~size_t(3);
-                    const uint32_t qwc = imm ? imm : 0x10000;
-                    const uint32_t have = static_cast<uint32_t>(std::min<size_t>(qwc, (w.size() - i) / 4));
-                    const size_t start = i;
-                    for (uint32_t k = 0; k < have; ++k)
-                    {
-                        uint64_t q[2];
-                        std::memcpy(q, &w[start + 4 * k], 16);
-                        gifQword(g_path2, q);
-                    }
-                    i += static_cast<size_t>(qwc) * 4;
-                    break;
+                    uint64_t q[2];
+                    std::memcpy(q, &w[start + 4 * k], 16);
+                    gifQword(g_path2, q);
                 }
-                default: break; // NOP, OFFSET, BASE, ITOP, STMOD, MSKPATH3, MARK, FLUSH*: nothing to do natively
-                }
+                i += static_cast<size_t>(qwc) * 4;
             }
         }
 
@@ -767,10 +768,10 @@ namespace bofdq::gs
                         alpha += t >> 24;
                 const Material &m = d.material;
                 std::printf("[bofdq:draw] %s tex0 %016llx gs %d abcd %d%d%d%d fix %02x atest %d/%d/%02x ztest %d zw %d mask %x "
-                            "clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
+                            "fbp %x clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
                             m.textured ? "textured" : "flat", (unsigned long long)m.tex0, m.gsBlend ? 1 : 0, m.blendA, m.blendB,
                             m.blendC, m.blendD, m.blendFix, m.alphaTest ? 1 : 0, static_cast<int>(m.alphaFunc), m.alphaRef,
-                            m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, d.clip[0], d.clip[1], d.clip[2], d.clip[3],
+                            m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, static_cast<unsigned>(d.frame & 0x1ffu), d.clip[0], d.clip[1], d.clip[2], d.clip[3],
                             d.vertices.size(), x0, y0, x1, y1, d.vertices.empty() ? 0.0f : d.vertices[0].z,
                             d.vertices.empty() ? 0.0f : d.vertices[0].u, d.vertices.empty() ? 0.0f : d.vertices[0].v,
                             d.vertices.empty() ? 0u : d.vertices[0].rgba, d.texture ? d.texture->width : 0,
@@ -781,21 +782,48 @@ namespace bofdq::gs
                     for (const Vertex &v : d.vertices)
                         std::printf("[bofdq:draw]   (%.2f, %.2f, %.0f) uv %.4f %.4f q %.3f rgba %08x\n", v.x, v.y, v.z, v.u, v.v, v.q, v.rgba);
             }
+        // BOFDQ_SKIP_DRAWS=a-b[,c-d]: the frame's draws a..b (1-based, as BOFDQ_DRAW_AT lists them) left out: what each
+        // pass contributes.
+        static const std::vector<std::pair<size_t, size_t>> skips = []
+        {
+            std::vector<std::pair<size_t, size_t>> out;
+            if (const char *e = std::getenv("BOFDQ_SKIP_DRAWS"))
+                for (const char *p = e; *p;)
+                {
+                    char *end = nullptr;
+                    const size_t a = std::strtoull(p, &end, 10);
+                    size_t b = a;
+                    if (*end == '-')
+                        b = std::strtoull(end + 1, &end, 10);
+                    out.emplace_back(a, b);
+                    p = *end == ',' ? end + 1 : end;
+                    if (end == p && *p)
+                        break;
+                }
+            return out;
+        }();
+        size_t drawIndex = 0;
         for (PendingDraw &d : g_pending)
         {
+            ++drawIndex;
+            if (std::any_of(skips.begin(), skips.end(), [&](const auto &s) { return drawIndex >= s.first && drawIndex <= s.second; }))
+                continue;
             r.setClip(d.clip[0], d.clip[1], d.clip[2], d.clip[3]);
             r.draw(d.material, kIdentity, d.vertices.data(), static_cast<uint32_t>(d.vertices.size()), d.texture);
         }
         r.clearClip();
         r.endFrame();
+        uint64_t vu1Calls = 0, vu1Kicks = 0, vu1Unknown = 0;
+        bofdq::vu1::frameStats(vu1Calls, vu1Kicks, vu1Unknown);
         if (trace() && (trace() >= 2 || g_frames % 60 == 0))
             std::printf("[bofdq:gs] frame %llu: %llu sends, %zu draws, %llu triangles, %llu missing textures, %llu uploads, "
-                        "%llu VU1 calls\n",
+                        "%llu VU1 programs run (%llu not translated), %llu kicks\n",
                         (unsigned long long)g_frames, (unsigned long long)g_gs.sends, g_pending.size(),
                         (unsigned long long)g_gs.triangles, (unsigned long long)g_gs.missingTextures,
-                        (unsigned long long)g_gs.uploads, (unsigned long long)g_gs.vu1Calls);
+                        (unsigned long long)g_gs.uploads, (unsigned long long)vu1Calls, (unsigned long long)vu1Unknown,
+                        (unsigned long long)vu1Kicks);
         g_pending.clear();
-        g_gs.sends = g_gs.triangles = g_gs.batches = g_gs.missingTextures = g_gs.uploads = g_gs.vu1Calls = 0;
+        g_gs.sends = g_gs.triangles = g_gs.batches = g_gs.missingTextures = g_gs.uploads = 0;
         ++g_frames;
         r.beginFrame(s);
         g_open = true;
@@ -810,6 +838,7 @@ namespace bofdq::gs
         r.beginFrame(screen());
         g_open = true;
         registry.registerFunction(kSceDmaSend, dmaSend);
+        bofdq::vu1::setGifSink([](int path, const uint64_t q[2]) { gifQword(path == 1 ? g_path1 : g_path2, q); });
         registry.registerFunction(kSceGsSyncV, syncV);
         bofdq::tex::install(registry);
         bofdq::movie::install(registry);

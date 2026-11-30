@@ -88,8 +88,30 @@ Each was a stop of the headless runner.
     The opening scene then starts the sound driver's streams: SNDDRV.IRX reads the disc itself through cdvdman
     (`sceCdRead`, its stream), which BozoEngine's native disc backend answers (`useNativeDiscFiles`), and imports
     sysclib's strstr, wmemcopy and wmemset, added to BozoEngine (TheBozos/BozoEngine#173; the submodule pins that
-    commit until it is merged). The opening text ("This is a tiny tale of time") and the first dialogue box draw; the
-    scene's 3D (VU1 programs: `MSCAL` counted, not run) does not yet.
+    commit until it is merged). The opening text ("This is a tiny tale of time") and the first dialogue box draw.
+11. **The 3D** (below, VU1): the opening scene's room and characters.
+
+## VU1 (tools/bofdq_vu1_gen.py, runtime/bofdq_vu1.cpp)
+
+The 3D is VU1's: `Ot_draw`'s list carries, between its 2D packets, VIF codes that upload a microprogram (MPG), write
+vertices, matrices and GIF tags into VU1's data memory (UNPACK) and start the program on them (MSCAL / MSCNT; about 1,400
+a frame in the opening), the program building GIF packets and sending them (XGKICK).
+- The programs are translated to C++ at build time (`tools/bofdq_vu1_gen.py`, Onimusha_Recomp's `oni_vu1_gen.py` and its
+  pair model `tools/bofdq_vu0_pairs.py`): the 29 MPG uploads of `.vutext` are 27 programs (`Vu1_scr00` is three MPGs:
+  670 pairs), each entered at 0, after every E bit and at every `_$` label the ELF names inside it. Added for BoF: MTIR,
+  the EFU (ELENG, ERLENG, ... with P's latency, MFP, WAITP), a program whose padding runs past its last E bit.
+- `runtime/bofdq_vu1.cpp` follows VIF1's commands natively: UNPACK in every format (USN, MASK, MODE, CYCLE's skipping
+  and filling writes: the game fills its models' constant colour with CL 0, WL 48, every field masked to ROW), TOPS /
+  ITOP double buffering, MPG into a micro memory (a program is known by its words' hash), MSCAL / MSCNT running the
+  translation; XGKICK's packets go to the GS reader as PATH1. Nothing is interpreted: an unknown program is reported.
+- The characters are drawn into the frame with their texture slot (block 0x24c0, the title logo's slot in the menus).
+  Their outlines are an inflated dark mesh drawn with the destination alpha test (TEST DATE, DATM 1: only over pixels
+  whose alpha is 0x80 and up, i.e. not over the character, written with alpha 0); the renderer has no such test yet, so
+  those draws are left out. The characters' shapes are also drawn into an off-screen 16-bit buffer (FBP 0xc8) sampled
+  later (their shadows): draws into buffers other than the three shown (FBP 0x00, 0x38, 0x70) are left out for now
+  (drawn into the frame, that buffer's clear and passes had darkened the whole scene).
+- `BOFDQ_VU1_TRACE=1` (programs as they change, UNPACK forms), `BOFDQ_SKIP_DRAWS=a-b,...` (the frame's draws left out),
+  the draw log's `fbp`.
 
 ## Drawing (runtime/bofdq_gs.cpp, runtime/bofdq_tex.cpp)
 
