@@ -62,6 +62,10 @@ namespace bofdq
                 ctx->r[3].ud[0] = ctx->r[2].sw[0] == 0 ? 0 : static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(id)));
                 return true;
             }
+            case 0x0015e88cu: // native site: Dragon_counter_addition+0x3c, addu v0,v0,s0: the D-Counter's rise (cheat)
+                ctx->r[2].ud[0] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(
+                    ctx->r[2].uw[0] + static_cast<uint32_t>(bofdq::cheats::dCounterDelta(ctx->r[16].sw[0])))));
+                return true;
             case 0x0020abe4u: // native site: vblankHandler+0x24 (the movie player's), ld v0,CSR: CSR.FIELD (bit 13)
                 ctx->r[2].ud[0] = (bozo::port::vblankCount(rt) & 1u) << 13;
                 return true;

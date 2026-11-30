@@ -7,6 +7,9 @@
 // - One-hit kills: Em_status_w (0x7cf9c0): the enemies' status records, 20 of the same layout (the enemy HP window reads
 //   an object's through +0x16c, HP at +0x18): a live one's HP (above 1, its maximum set) kept at 1, so the next hit takes
 //   it to 0 and the game's own damage code makes the death.
+// - D-Counter freeze: Save_work's D-Counter (0x7657ac, hundredths of a percent: 100% is the game's end) is changed only
+//   by Dragon_counter_addition (+0x3c, addu v0,v0,s0, then held to 0..10000; it returns 1 at 10000): that add is a native
+//   site (runtime/bofdq_port.cpp) adding nothing positive while the freeze is on. A decrease still applies.
 // - The warp: the game's own Warp_set(area, x, y, facing) (0x170270), which game_init calls for a loaded game and
 //   Pl_warp_set for an area's exits: it fills the warp request (0x76d360) and puts the game in its warp mode, whose
 //   Warp loads the area (Area_filecode_get, Cd_read_emi) and spawns the player there; to an area the game is in, it
@@ -31,6 +34,7 @@ namespace bofdq::cheats
     {
         constexpr uint32_t kParty = 0x765340, kRecord = 0x118, kMembers = 4; // Save_work: the party as played
         constexpr uint32_t kEnemies = 0x7cf9c0, kEnemyCount = 20;
+        constexpr uint32_t kDCounter = 0x7657ac; // Save_work's D-Counter (int, 0..10000)
         constexpr uint32_t kArea = 0x76d380;        // the area the game is in (u16; 0xffff before)
         constexpr uint32_t kWarpSet = 0x170270;     // Warp_set
         constexpr uint32_t kMapPadNow = 0x7fd9d0;   // (Pl_map_check's: the pad's buttons, the map's button)
@@ -42,8 +46,9 @@ namespace bofdq::cheats
             const char *e = std::getenv(name);
             return e && *e && *e != '0';
         }
-        std::atomic<bool> g_on[3] = {fromEnvironment("BOFDQ_CHEAT_HP"), fromEnvironment("BOFDQ_CHEAT_AP"),
-                                     fromEnvironment("BOFDQ_CHEAT_KILLS")};
+        std::atomic<bool> g_on[4] = {fromEnvironment("BOFDQ_CHEAT_HP"), fromEnvironment("BOFDQ_CHEAT_AP"),
+                                     fromEnvironment("BOFDQ_CHEAT_KILLS"), fromEnvironment("BOFDQ_CHEAT_DCOUNTER")};
+        std::atomic<int32_t> g_dCounter{0}, g_setDCounter{-1};
 
         struct Request
         {
@@ -191,6 +196,10 @@ namespace bofdq::cheats
 
     uint16_t area() { return static_cast<uint16_t>(g_area.load(std::memory_order_relaxed)); }
 
+    int32_t dCounter() { return g_dCounter.load(std::memory_order_relaxed); }
+    void setDCounter(int32_t value) { g_setDCounter.store(std::clamp(value, 0, 10000), std::memory_order_relaxed); }
+    int32_t dCounterDelta(int32_t delta) { return enabled(Cheat::FreezeDCounter) ? std::min(delta, 0) : delta; }
+
     std::string areaName(uint16_t area)
     {
         if (area == 0xffff)
@@ -204,6 +213,13 @@ namespace bofdq::cheats
     {
         ++g_frames;
         g_area.store(read16(ram, kArea), std::memory_order_relaxed);
+        if (const int32_t v = g_setDCounter.exchange(-1, std::memory_order_relaxed); v >= 0)
+            std::memcpy(ram + kDCounter, &v, 4);
+        {
+            int32_t v;
+            std::memcpy(&v, ram + kDCounter, 4);
+            g_dCounter.store(v, std::memory_order_relaxed);
+        }
         warpFromEnvironment();
         for (uint32_t m = 0; m < kMembers; ++m)
         {

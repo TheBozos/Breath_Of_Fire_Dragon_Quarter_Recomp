@@ -33,6 +33,12 @@ namespace bofdq::cheats
             toggle("Infinite HP", Cheat::InfiniteHp, "Keeps every party member's HP at its maximum.");
             toggle("Infinite AP", Cheat::InfiniteAp, "Keeps every party member's AP at its maximum.");
             toggle("One-hit kills", Cheat::OneHitKills, "Every enemy dies at the first hit (its HP kept at 1).");
+            toggle("Freeze the D-Counter", Cheat::FreezeDCounter,
+                   "The D-Counter never rises (dragon powers, time): no game over at 100%.");
+            ImGui::Text("D-Counter: %.2f%%", dCounter() / 100.0);
+            ImGui::SameLine();
+            if (ImGui::Button("Reset to 0%"))
+                setDCounter(0);
 
             ImGui::SeparatorText("Warp");
             const uint16_t now = area();

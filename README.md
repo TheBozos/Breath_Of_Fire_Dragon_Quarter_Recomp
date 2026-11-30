@@ -64,7 +64,7 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Gameplay | ⏳ |
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
 | Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
-| Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills | ✅ |
+| Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze | ✅ |
 | Save states, memory-card saves | ⏳ |
 | Linux build | ⏳ |
 

@@ -1,5 +1,5 @@
 // Breath of Fire: Dragon Quarter's cheats: toggles set in the window's Cheats tab (runtime/app/bofdq_cheats_ui.cpp) or,
-// for runs without a window, from the environment (BOFDQ_CHEAT_HP=1, BOFDQ_CHEAT_AP=1, BOFDQ_CHEAT_KILLS=1, BOFDQ_WARP=<area hex>[:<n>],
+// for runs without a window, from the environment (BOFDQ_CHEAT_HP=1, BOFDQ_CHEAT_AP=1, BOFDQ_CHEAT_KILLS=1, BOFDQ_CHEAT_DCOUNTER=1, BOFDQ_WARP=<area hex>[:<n>],
 // BOFDQ_WARP_AT=<frame>). Applied on the game's thread: the values at each frame's end, the warp where the player has
 // control (runtime/bofdq_cheats.cpp).
 #pragma once
@@ -17,6 +17,7 @@ namespace bofdq::cheats
         InfiniteHp, // the party's HP kept at its maximum
         InfiniteAp, // the party's AP kept at its maximum
         OneHitKills, // every enemy's HP kept at 1: the next hit kills it (the game's own death)
+        FreezeDCounter, // the D-Counter never rises (Dragon_counter_addition adds nothing positive)
     };
     bool enabled(Cheat cheat);
     void setEnabled(Cheat cheat, bool on);
@@ -37,6 +38,12 @@ namespace bofdq::cheats
     std::string warpStatus();
     // The area the game is in (0xffff before one is loaded).
     uint16_t area();
+    // The D-Counter (hundredths of a percent, 0..10000: 100% ends the game) as of the last frame; set it (the window's
+    // reset to 0%), written at the next frame's end.
+    int32_t dCounter();
+    void setDCounter(int32_t value);
+    // The D-Counter's rise in Dragon_counter_addition (its add, a native site): what it adds with the freeze.
+    int32_t dCounterDelta(int32_t delta);
     // "X034", "T007", "E001".
     std::string areaName(uint16_t area);
 
