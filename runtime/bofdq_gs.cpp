@@ -47,8 +47,10 @@ namespace bofdq::gs
         {
             uint64_t prim = 0;
             uint64_t tex0[2] = {}, tex1[2] = {}, clamp[2] = {}, alpha[2] = {}, test[2] = {}, zbuf[2] = {}, frame[2] = {};
-            uint64_t xyoffset[2] = {static_cast<uint64_t>(1728 * 16) | static_cast<uint64_t>(1824 * 16) << 32,
-                                    static_cast<uint64_t>(1728 * 16) | static_cast<uint64_t>(1824 * 16) << 32};
+            // XYOFFSET as the draw environment sets it (sceGsPutDrawEnv: native, not read): the 512 x 224 frame's origin,
+            // (2048 - 256, 2048 - 112).
+            uint64_t xyoffset[2] = {static_cast<uint64_t>(1792 * 16) | static_cast<uint64_t>(1936 * 16) << 32,
+                                    static_cast<uint64_t>(1792 * 16) | static_cast<uint64_t>(1936 * 16) << 32};
             uint64_t scissor[2] = {0x01bf0000027f0000ull, 0x01bf0000027f0000ull};
             uint64_t fogcol = 0, texa = 0, prmodecont = 1, prmode = 0;
             uint64_t bitbltbuf = 0, trxpos = 0, trxreg = 0;
@@ -87,12 +89,14 @@ namespace bofdq::gs
 
     bozo::render::Screen screen()
     {
-        // The frame is 640 x 448 (sceGsResetGraph: interlaced, frame mode), drawn around XYOFFSET_1.
+        // The game draws a 512 x 224 frame (set_dbuff_sub: field-height buffers, Shift_triple_buff; the scissor ends at
+        // x 511), which the display stretches to the whole screen with its lines doubled: the screen is that frame, the
+        // window draws it at its size.
         bozo::render::Screen s;
         s.originX = static_cast<float>(g_gs.xyoffset[0] & 0xffff) / 16.0f;
         s.originY = static_cast<float>((g_gs.xyoffset[0] >> 32) & 0xffff) / 16.0f;
-        s.width = 640.0f;
-        s.height = 448.0f;
+        s.width = 512.0f;
+        s.height = 224.0f;
         return s;
     }
 
@@ -147,8 +151,29 @@ namespace bofdq::gs
                 }
                 m.nearest = ((gs.tex1[c] >> 5) & 1u) == 0;
                 const uint32_t wms = gs.clamp[c] & 3u, wmt = (gs.clamp[c] >> 2) & 3u;
-                m.clampU = wms == 1;
-                m.clampV = wmt == 1;
+                m.clampU = wms == 1 || wms == 2;
+                m.clampV = wmt == 1 || wmt == 2;
+                // REGION_CLAMP (2): the texel coordinates held to [MIN, MAX] (the game fills a band with one corner of a
+                // texture this way: its logo screens' sprites, u 0..512 held to texels 0..3).
+                if (wms == 2 || wmt == 2)
+                {
+                    const float tw = static_cast<float>(1u << ((tex0 >> 26) & 15u));
+                    const float th = static_cast<float>(1u << ((tex0 >> 30) & 15u));
+                    const uint64_t cl = gs.clamp[c];
+                    auto bounds = [](uint32_t mode, uint32_t lo, uint32_t hi, float size, float &a, float &b)
+                    {
+                        if (mode == 2)
+                            a = (static_cast<float>(lo) + 0.5f) / size, b = (static_cast<float>(hi) + 0.5f) / size;
+                        else if (mode == 1)
+                            a = 0.0f, b = 1.0f;
+                        else
+                            a = -1e6f, b = 1e6f; // repeat: no bound
+                    };
+                    bounds(wms, static_cast<uint32_t>(cl >> 4 & 0x3ff), static_cast<uint32_t>(cl >> 14 & 0x3ff), tw, m.uvBounds[0], m.uvBounds[2]);
+                    bounds(wmt, static_cast<uint32_t>(cl >> 24 & 0x3ff), static_cast<uint32_t>(cl >> 34 & 0x3ff), th, m.uvBounds[1], m.uvBounds[3]);
+                }
+                else if (wms == 3 || wmt == 3)
+                    m.region = gs.clamp[c]; // REGION_REPEAT
                 m.useQ = ((attr >> 8) & 1) == 0;
             }
             if (abe)
@@ -347,7 +372,7 @@ namespace bofdq::gs
             case 0x19: gs.xyoffset[1] = value; break;
             case 0x1a: gs.prmodecont = value; break;
             case 0x1b: gs.prmode = value; break;
-            case 0x3b: gs.texa = value; break;
+            case 0x3b: gs.texa = value; bofdq::tex::setTexa(value); break;
             case 0x3d: gs.fogcol = value; break;
             case 0x40: gs.scissor[0] = value; break;
             case 0x41: gs.scissor[1] = value; break;
@@ -629,6 +654,34 @@ namespace bofdq::gs
         if (!g_open)
             r.beginFrame(s);
         static const float kIdentity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        // BOFDQ_DRAW_AT=<frame>: that frame's draws (material, extent, first colour, texture) on stdout.
+        static const long long drawAt = [] { const char *e = std::getenv("BOFDQ_DRAW_AT"); return e ? std::atoll(e) : -1LL; }();
+        if (static_cast<long long>(g_frames) == drawAt)
+            for (const PendingDraw &d : g_pending)
+            {
+                float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+                for (const Vertex &v : d.vertices)
+                    x0 = std::min(x0, v.x), x1 = std::max(x1, v.x), y0 = std::min(y0, v.y), y1 = std::max(y1, v.y);
+                uint64_t alpha = 0;
+                if (d.texture)
+                    for (uint32_t t : d.texture->rgba)
+                        alpha += t >> 24;
+                const Material &m = d.material;
+                std::printf("[bofdq:draw] %s tex0 %016llx gs %d abcd %d%d%d%d fix %02x atest %d/%d/%02x ztest %d zw %d mask %x "
+                            "clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
+                            m.textured ? "textured" : "flat", (unsigned long long)m.tex0, m.gsBlend ? 1 : 0, m.blendA, m.blendB,
+                            m.blendC, m.blendD, m.blendFix, m.alphaTest ? 1 : 0, static_cast<int>(m.alphaFunc), m.alphaRef,
+                            m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, d.clip[0], d.clip[1], d.clip[2], d.clip[3],
+                            d.vertices.size(), x0, y0, x1, y1, d.vertices.empty() ? 0.0f : d.vertices[0].z,
+                            d.vertices.empty() ? 0.0f : d.vertices[0].u, d.vertices.empty() ? 0.0f : d.vertices[0].v,
+                            d.vertices.empty() ? 0u : d.vertices[0].rgba, d.texture ? d.texture->width : 0,
+                            d.texture ? d.texture->height : 0,
+                            (unsigned long long)(d.texture && !d.texture->rgba.empty() ? alpha / d.texture->rgba.size() : 0));
+                static const bool verts = std::getenv("BOFDQ_DRAW_VERTS") != nullptr;
+                if (verts)
+                    for (const Vertex &v : d.vertices)
+                        std::printf("[bofdq:draw]   (%.2f, %.2f, %.0f) uv %.4f %.4f q %.3f rgba %08x\n", v.x, v.y, v.z, v.u, v.v, v.q, v.rgba);
+            }
         for (PendingDraw &d : g_pending)
         {
             r.setClip(d.clip[0], d.clip[1], d.clip[2], d.clip[3]);

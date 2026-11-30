@@ -18,6 +18,8 @@ namespace bofdq::tex
     void upload(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint8_t *texels, size_t bytes);
     // A GIF local-to-local transfer (TRXDIR 2) between two kept images of the same format. False when it could not be made.
     bool copyLocal(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
+    // TEXA as the game last wrote it (the alpha of 16- and 24-bit texels and palettes).
+    void setTexa(uint64_t texa);
     // The uploads in save states; the decoded textures are dropped on a load.
     void state(bozo::state::Archive &a);
     void install(bozo::port::Registry &registry);

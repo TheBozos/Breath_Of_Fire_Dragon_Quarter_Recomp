@@ -103,9 +103,10 @@ namespace bofdq::movie
             m.blend = bozo::render::Material::Blend::Opaque;
             m.clampU = m.clampV = true;
             m.tex0 = 0x626f664d6f766965ull;
-            // Centred, at its size (a 640 x 448 movie fills the frame).
+            // Centred, at its size (set_image_tag: a sprite of the picture's size from the frame's left edge, 512 wide: the
+            // whole frame); the screen is 224 field lines, the picture's rows are frame lines (two to a field line).
             const float w = std::min(static_cast<float>(picture->width), s.width);
-            const float h = std::min(static_cast<float>(picture->height), s.height);
+            const float h = std::min(static_cast<float>(picture->height) * 0.5f, s.height);
             const float x0 = s.originX + (s.width - w) * 0.5f, y0 = s.originY + (s.height - h) * 0.5f;
             bozo::render::Vertex v[6];
             for (int i = 0; i < 6; ++i)

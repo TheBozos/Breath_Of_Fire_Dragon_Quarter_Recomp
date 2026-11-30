@@ -47,7 +47,7 @@ namespace bofdq::tex
         struct Cached
         {
             std::shared_ptr<bozo::render::Texture> texture;
-            uint64_t pixels = 0, palette = 0;
+            uint64_t pixels = 0, palette = 0, texa = 0;
         };
         std::unordered_map<uint64_t, Cached> g_cache;
 
@@ -177,35 +177,114 @@ namespace bofdq::tex
             return p[0] | p[1] << 8 | p[2] << 16 | a << 24;
         }
 
-        uint32_t colour16(uint16_t v, bool aem)
+        // TEXA (the game's last write): the alpha of 16- and 24-bit texels, TA0 / TA1 by bit 15, AEM: black is clear.
+        uint64_t g_texa = 0x0000008000000080ull;
+
+        uint32_t expand(uint32_t gsAlpha) { return std::min<uint32_t>(255u, gsAlpha * 2u); } // 0x80 = opaque
+
+        uint32_t colour16(uint16_t v)
         {
             const uint32_t r = (v & 31u) << 3, g = (v >> 5 & 31u) << 3, b = (v >> 10 & 31u) << 3;
-            uint32_t a = (v & 0x8000u) ? 255u : 0u; // TEXA TA1 = 0x80, TA0 = 0 the common setting
-            if (aem && !(r | g | b))
+            const bool aem = (g_texa >> 15) & 1u;
+            uint32_t a = expand(static_cast<uint32_t>((v & 0x8000u) ? (g_texa >> 32) & 0xffu : g_texa & 0xffu));
+            if (aem && !(v & 0x7fffu))
                 a = 0;
             return r | g << 8 | b << 16 | a << 24;
         }
 
-        // A palette entry: CT32 or CT16, stored as the game uploaded it (CSM1: 16 x 16 for T8, 8 x 2 for T4).
-        uint32_t paletteEntry(const Upload &clut, uint32_t index)
+        uint32_t colour24(const uint8_t *p)
         {
-            uint32_t x, y;
-            if (clut.p.w >= 16)
-                bozo::render::csm1Position(index & 0xffu, x, y);
-            else
+            const bool aem = (g_texa >> 15) & 1u;
+            uint32_t a = expand(static_cast<uint32_t>(g_texa & 0xffu));
+            if (aem && !(p[0] | p[1] | p[2]))
+                a = 0;
+            return p[0] | p[1] << 8 | p[2] << 16 | a << 24;
+        }
+
+        // A palette entry: CT32 or CT16, stored as the game uploaded it (CSM1: 16 x 16 for T8, 8 x 2 for T4).
+        // ---- The GS's block layout: a texture uploaded a block at a time (the game's VRAM manager sends each 32 x 16
+        // T4, 16 x 16 T8, 16 x 8 CT16 or 8 x 8 CT32 block as its own transfer, to its own block address) is put back
+        // together from the blocks its TEX0 covers. ----
+        struct Layout
+        {
+            uint32_t blockW, blockH, pageW, pageH;
+            const uint8_t (*order)[8]; // [row][column] of the blocks in a page
+        };
+        const uint8_t kOrder32[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21}, {2, 3, 6, 7, 18, 19, 22, 23},
+                                        {8, 9, 12, 13, 24, 25, 28, 29}, {10, 11, 14, 15, 26, 27, 30, 31}};
+        const uint8_t kOrder16[8][8] = {{0, 2, 8, 10}, {1, 3, 9, 11}, {4, 6, 12, 14}, {5, 7, 13, 15},
+                                        {16, 18, 24, 26}, {17, 19, 25, 27}, {20, 22, 28, 30}, {21, 23, 29, 31}};
+        bool layoutOf(uint32_t psm, Layout &l)
+        {
+            switch (psm)
             {
-                x = index & 7u;
-                y = index >> 3;
+            case 0x00: case 0x01: l = {8, 8, 64, 32, kOrder32}; return true;   // CT32, CT24
+            case 0x02: case 0x0a: l = {16, 8, 64, 64, kOrder16}; return true;  // CT16, CT16S
+            case 0x13: l = {16, 16, 128, 64, kOrder32}; return true;           // T8
+            case 0x14: l = {32, 16, 128, 128, kOrder16}; return true;          // T4
+            default: return false;
             }
-            if (x >= clut.p.w || y >= clut.p.h)
-                return 0;
-            const uint32_t at = y * clut.p.w + x;
-            if (clut.p.psm == 0x00)
-                return at * 4 + 4 <= clut.bytes.size() ? colour32(clut.bytes.data() + at * 4) : 0;
-            uint16_t v = 0;
-            if (at * 2 + 2 <= clut.bytes.size())
-                std::memcpy(&v, clut.bytes.data() + at * 2, 2);
-            return colour16(v, false);
+        }
+
+        // The raw texel (x, y) of a buffer at block `bp`, `bw` 64-pixel columns wide, in format `psm`: from a whole
+        // upload at `bp` that covers it, else from the block upload that holds it. False when nothing holds it.
+        bool rawTexel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, uint32_t &out, uint64_t &generation)
+        {
+            const uint32_t bpp = bitsPerPixel(psm);
+            auto read = [&](const Upload &u, uint32_t ux, uint32_t uy)
+            {
+                const uint64_t bit = (static_cast<uint64_t>(uy) * u.p.w + ux) * bpp;
+                const size_t at = static_cast<size_t>(bit / 8);
+                if (at + (bpp + 7) / 8 > u.bytes.size())
+                    return false;
+                const uint8_t *b = u.bytes.data() + at;
+                switch (bpp)
+                {
+                case 4: out = (bit & 4) ? b[0] >> 4 : b[0] & 15u; break;
+                case 8: out = b[0]; break;
+                case 16: { uint16_t v; std::memcpy(&v, b, 2); out = v; break; }
+                case 24: out = b[0] | b[1] << 8 | b[2] << 16; break;
+                default: std::memcpy(&out, b, 4); break;
+                }
+                generation = std::max(generation, u.generation);
+                return true;
+            };
+            const auto whole = g_uploads.find(bp);
+            if (whole != g_uploads.end() && whole->second.p.psm == psm && !whole->second.p.x && !whole->second.p.y &&
+                x < whole->second.p.w && y < whole->second.p.h)
+                return read(whole->second, x, y);
+            Layout l;
+            if (!layoutOf(psm, l))
+                return false;
+            const uint32_t pagesAcross = std::max<uint32_t>(1u, bw * 64u / l.pageW);
+            const uint32_t page = (y / l.pageH) * pagesAcross + x / l.pageW;
+            const uint32_t block = bp + page * 32u + l.order[(y % l.pageH) / l.blockH][(x % l.pageW) / l.blockW];
+            const auto u = g_uploads.find(block);
+            if (u == g_uploads.end() || u->second.p.psm != psm || u->second.p.x || u->second.p.y)
+                return false;
+            const uint32_t bx = x % l.blockW, by = y % l.blockH;
+            if (bx >= u->second.p.w || by >= u->second.p.h)
+                return false;
+            return read(u->second, bx, by);
+        }
+
+        // A palette entry: CT32 or CT16 at `cbp`, CSM1 (16 entries a row, in the GS's order), entry `index` (CSA x 16 + i).
+        bool paletteEntry(uint32_t cpsm, uint32_t cbp, uint32_t index, uint32_t &colour, uint64_t &generation)
+        {
+            uint32_t x, y, v;
+            bozo::render::csm1Position(index & 0xffu, x, y);
+            y += (index >> 8) * 16u; // (a CT16 palette's CSA past 15: the next 16 rows)
+            if (!rawTexel(cpsm, cbp, 1, x, y, v, generation))
+                return false;
+            if (cpsm == 0x00)
+            {
+                uint8_t b[4];
+                std::memcpy(b, &v, 4);
+                colour = colour32(b);
+            }
+            else
+                colour = colour16(static_cast<uint16_t>(v));
+            return true;
         }
     } // namespace
 
@@ -213,34 +292,36 @@ namespace bofdq::tex
     {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         const uint32_t tbp = static_cast<uint32_t>(tex0 & 0x3fffu);
+        const uint32_t tbw = static_cast<uint32_t>(tex0 >> 14 & 0x3fu);
         const uint32_t psm = static_cast<uint32_t>(tex0 >> 20 & 0x3fu);
         const uint32_t tw = 1u << (tex0 >> 26 & 0xfu), th = 1u << (tex0 >> 30 & 0xfu);
         const uint32_t cbp = static_cast<uint32_t>(tex0 >> 37 & 0x3fffu);
+        const uint32_t cpsm = static_cast<uint32_t>(tex0 >> 51 & 0xfu) == 0 ? 0x00u : 0x02u;
         const uint32_t csa = static_cast<uint32_t>(tex0 >> 56 & 0x1fu);
-        const auto pixels = g_uploads.find(tbp);
-        if (pixels == g_uploads.end())
+        const bool indexed = psm == 0x13 || psm == 0x14;
+        if (!bitsPerPixel(psm) || tw > 1024 || th > 1024)
+            return nullptr;
+        // The uploads it can use, by their newest generation: the texture's blocks and its palette's.
+        uint64_t newest = 0;
+        bool any = false;
+        {
+            Layout l;
+            const uint32_t span = layoutOf(psm, l) ? std::max<uint32_t>(1u, (tw * th) / (l.blockW * l.blockH)) * 2u + 32u : 1u;
+            for (auto it = g_uploads.lower_bound(tbp); it != g_uploads.end() && it->first < tbp + span; ++it)
+                newest = std::max(newest, it->second.generation), any = true;
+            if (indexed)
+                for (auto it = g_uploads.lower_bound(cbp); it != g_uploads.end() && it->first < cbp + 4; ++it)
+                    newest = std::max(newest, it->second.generation);
+        }
+        if (!any)
         {
             if (trace())
                 std::printf("[bofdq:tex] no upload for TEX0 %016llx (block %#x)\n", (unsigned long long)tex0, tbp);
             return nullptr;
         }
-        const Upload &px = pixels->second;
-        const bool indexed = psm == 0x13 || psm == 0x14;
-        const Upload *clut = nullptr;
-        if (indexed)
-        {
-            const auto c = g_uploads.find(cbp);
-            if (c == g_uploads.end())
-            {
-                if (trace())
-                    std::printf("[bofdq:tex] no palette for TEX0 %016llx (block %#x)\n", (unsigned long long)tex0, cbp);
-                return nullptr;
-            }
-            clut = &c->second;
-        }
         const uint64_t key = tex0 & 0x1fffffffffffffffull; // without CLD
         Cached &cached = g_cache[key];
-        if (cached.texture && cached.pixels == px.generation && cached.palette == (clut ? clut->generation : 0))
+        if (cached.texture && cached.pixels == newest && cached.texa == g_texa)
             return cached.texture;
         auto t = std::make_shared<bozo::render::Texture>();
         t->width = tw;
@@ -248,24 +329,28 @@ namespace bofdq::tex
         t->rgba.assign(static_cast<size_t>(tw) * th, 0);
         t->key = key ^ 0x626f665465780000ull;
         t->asset = true;
-        const uint32_t uploadBpp = bitsPerPixel(px.p.psm);
-        const uint32_t w = std::min(tw, px.p.w), h = std::min(th, px.p.h);
-        for (uint32_t y = 0; y < h; ++y)
-            for (uint32_t x = 0; x < w; ++x)
+        uint64_t used = 0;
+        uint32_t missing = 0;
+        for (uint32_t y = 0; y < th; ++y)
+            for (uint32_t x = 0; x < tw; ++x)
             {
-                const uint64_t bit = (static_cast<uint64_t>(y) * px.p.w + x) * uploadBpp;
-                const size_t at = static_cast<size_t>(bit / 8);
-                if (at + (uploadBpp + 7) / 8 > px.bytes.size())
+                uint32_t v, c = 0;
+                if (!rawTexel(psm, tbp, tbw ? tbw : 1, x, y, v, used))
+                {
+                    ++missing;
                     continue;
-                const uint8_t *b = px.bytes.data() + at;
-                uint32_t c = 0;
+                }
                 switch (psm)
                 {
-                case 0x00: c = colour32(b); break;
-                case 0x01: c = b[0] | b[1] << 8 | b[2] << 16 | 0xffu << 24; break;
-                case 0x02: case 0x0a: { uint16_t v; std::memcpy(&v, b, 2); c = colour16(v, true); break; }
-                case 0x13: c = paletteEntry(*clut, csa * 16u + b[0]); break;
-                case 0x14: c = paletteEntry(*clut, csa * 16u + ((bit & 4) ? b[0] >> 4 : b[0] & 15u)); break;
+                case 0x00: { uint8_t b[4]; std::memcpy(b, &v, 4); c = colour32(b); break; }
+                case 0x01:
+                {
+                    const uint8_t b[3] = {static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8), static_cast<uint8_t>(v >> 16)};
+                    c = colour24(b);
+                    break;
+                }
+                case 0x02: case 0x0a: c = colour16(static_cast<uint16_t>(v)); break;
+                case 0x13: case 0x14: paletteEntry(cpsm, cbp, csa * 16u + v, c, used); break;
                 default: break;
                 }
                 t->rgba[static_cast<size_t>(y) * tw + x] = c;
@@ -273,11 +358,11 @@ namespace bofdq::tex
         static uint64_t version = 0;
         t->version = ++version;
         cached.texture = t;
-        cached.pixels = px.generation;
-        cached.palette = clut ? clut->generation : 0;
+        cached.pixels = newest;
+        cached.texa = g_texa;
         if (trace())
-            std::printf("[bofdq:tex] decoded TEX0 %016llx: %ux%u psm %#x from block %#x (upload %ux%u psm %#x)\n",
-                        (unsigned long long)tex0, tw, th, psm, tbp, px.p.w, px.p.h, px.p.psm);
+            std::printf("[bofdq:tex] decoded TEX0 %016llx: %ux%u psm %#x tbw %u from block %#x, %u texels missing\n",
+                        (unsigned long long)tex0, tw, th, psm, tbw, tbp, missing);
         // BOFDQ_TEX_DUMP=<folder>: every decoded texture as a PAM image (RGBA), named by its TEX0.
         if (const char *dir = std::getenv("BOFDQ_TEX_DUMP"))
         {
@@ -291,6 +376,12 @@ namespace bofdq::tex
             }
         }
         return t;
+    }
+
+    void setTexa(uint64_t texa)
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_lock);
+        g_texa = texa;
     }
 
     void upload(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint8_t *texels, size_t bytes)

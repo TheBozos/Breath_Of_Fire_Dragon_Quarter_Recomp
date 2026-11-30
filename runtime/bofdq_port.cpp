@@ -31,7 +31,7 @@ namespace bofdq
 
         void returnZero(uint8_t *, R5900Context *ctx, Runtime *) { returnValue(ctx, 0); }
 
-        bool nativeInstruction(uint8_t *, R5900Context *ctx, Runtime *rt, uint32_t pc)
+        bool nativeInstruction(uint8_t *ram, R5900Context *ctx, Runtime *rt, uint32_t pc)
         {
             switch (pc)
             {
@@ -46,6 +46,21 @@ namespace bofdq
             case 0x00127388u: // native site: Ot_draw+0xc8, sb v0,(a2): D1_CHCR, TTE set
             case 0x001274c0u: // native site: Ot_draw+0x200, the same
                 return true;
+            // movie_term: D_CTRL's RELE bit cleared (read, and, write): there is no DMA controller.
+            case 0x0020b160u: // native site: movie_term+0x10, lw v1,-0x2000(at): D_CTRL
+                ctx->r[3].ud[0] = 0;
+                return true;
+            case 0x0020b16cu: // native site: movie_term+0x1c, sw v0,-0x2000(at): D_CTRL
+                return true;
+            case 0x0020b180u: // native site: movie_term+0x30, lw v1,-0x6c78(gp): the decoder thread's id
+            {
+                // movie_term repeats TerminateThread / DeleteThread until DeleteThread returns the thread's id, as the PS2
+                // kernel does; BozoEngine's returns 0 on success: 0 counts as the id (Onimusha's termAll, the same).
+                uint32_t id;
+                std::memcpy(&id, ram + 0x2c1f70 - 0x6c78, 4);
+                ctx->r[3].ud[0] = ctx->r[2].sw[0] == 0 ? 0 : static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(id)));
+                return true;
+            }
             case 0x0020abe4u: // native site: vblankHandler+0x24 (the movie player's), ld v0,CSR: CSR.FIELD (bit 13)
                 ctx->r[2].ud[0] = (bozo::port::vblankCount(rt) & 1u) << 13;
                 return true;
