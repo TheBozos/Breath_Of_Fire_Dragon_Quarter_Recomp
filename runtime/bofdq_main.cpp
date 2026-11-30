@@ -7,6 +7,7 @@
 #include "bozo/host/free_host.h"
 #include "bozo/port.h"
 #include "bofdq_functions.h"
+#include "bofdq_cheats.h"
 #include "bofdq_port.h"
 #include <algorithm>
 #include <chrono>
@@ -153,6 +154,7 @@ int main(int argc, char **argv)
                 last[k] = v;
             }
         }
+        bofdq::cheats::apply(d.runtime().memory.ram()); // the frame boundary: the game thread
         pacer.frameEnd();
         if (f % 60 == 0)
             std::printf("[bofdq] frame=%llu pc=%x cycles=%llu\n", (unsigned long long)f, ctx->pc,
@@ -165,6 +167,7 @@ int main(int argc, char **argv)
         return 2;
     }
 #ifdef BOFDQ_WITH_WINDOW
+    bofdq::cheats::registerMenu();
     bozo::app::DevicePad devices;
     bozo::app::AudioOptions audioOptions;
     bozo::app::AudioDevice audio(audioOptions);

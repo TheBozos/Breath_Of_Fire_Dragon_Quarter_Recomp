@@ -1,0 +1,238 @@
+// Breath of Fire: Dragon Quarter's cheats (bofdq_cheats.h). Every address is the game's own, named by the ELF's symbols.
+//
+// - HP / AP: Sv_pl_data (0x2a3420): the party's records, 0x118 bytes each (Ryu, Nina, Lin, Bosch): HP at +0x18 and its
+//   maximum at +0x64 (u32, as Pl_hp_calc keeps them), AP at +0x1c and its maximum at +0x6a (u16). A record whose
+//   maximum is 0 is a member not met yet: left alone.
+// - One-hit kills: Em_status_w (0x7cf9c0): the enemies' status records, 20 of the same layout (the enemy HP window reads
+//   an object's through +0x16c, HP at +0x18): a live one's HP (above 1, its maximum set) kept at 1, so the next hit takes
+//   it to 0 and the game's own damage code makes the death.
+// - The warp: the game's own Warp_set(area, x, y, facing) (0x170270), which game_init calls for a loaded game and
+//   Pl_warp_set for an area's exits: it fills the warp request (0x76d360) and puts the game in its warp mode, whose
+//   Warp loads the area (Area_filecode_get, Cd_read_emi) and spawns the player there; to an area the game is in, it
+//   moves the player without a load. Natively it is entered from Pl_map_check (0x15e120), which the player's control
+//   calls every frame it has the pad: an override that answers Pl_map_check itself (the area map: X areas only, the map
+//   button) and, when a warp is asked for, jumps into Warp_set with its arguments instead, which returns to
+//   Pl_map_check's caller. So a warp is only made while the player is in control (never in an event or a battle).
+#include "bofdq_cheats.h"
+
+#include "bozo/ee/dispatcher.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+
+namespace bofdq::cheats
+{
+    namespace
+    {
+        constexpr uint32_t kParty = 0x2a3420, kRecord = 0x118, kMembers = 4;
+        constexpr uint32_t kEnemies = 0x7cf9c0, kEnemyCount = 20;
+        constexpr uint32_t kArea = 0x76d380;        // the area the game is in (u16; 0xffff before)
+        constexpr uint32_t kWarpSet = 0x170270;     // Warp_set
+        constexpr uint32_t kMapPadNow = 0x7fd9d0;   // (Pl_map_check's: the pad's buttons, the map's button)
+        constexpr uint32_t kMapPadButton = 0x7fd88e;
+        constexpr uint32_t kGameMode = 0x7fd76c;    // 8: the area map
+
+        bool fromEnvironment(const char *name)
+        {
+            const char *e = std::getenv(name);
+            return e && *e && *e != '0';
+        }
+        std::atomic<bool> g_on[3] = {fromEnvironment("BOFDQ_CHEAT_HP"), fromEnvironment("BOFDQ_CHEAT_AP"),
+                                     fromEnvironment("BOFDQ_CHEAT_KILLS")};
+
+        struct Request
+        {
+            bool pending = false;
+            uint16_t area = 0;
+            float x = 0, y = 0, facing = 0;
+        };
+        std::mutex g_lock;
+        Request g_request;
+        std::string g_status;
+        std::atomic<uint32_t> g_area{0xffff};
+        uint64_t g_frames = 0;
+
+        void setStatus(const std::string &s)
+        {
+            std::lock_guard<std::mutex> lock(g_lock);
+            g_status = s;
+        }
+
+        uint16_t read16(const uint8_t *ram, uint32_t a)
+        {
+            uint16_t v;
+            std::memcpy(&v, ram + a, 2);
+            return v;
+        }
+        uint32_t read32(const uint8_t *ram, uint32_t a)
+        {
+            uint32_t v;
+            std::memcpy(&v, ram + a, 4);
+            return v;
+        }
+
+        // BOFDQ_WARP=<area hex>[:<n>][,<area hex>[:<n>]...] (the n-th destination in that area, 0 by default) from
+        // BOFDQ_WARP_AT=<frame> (or at once), one every BOFDQ_WARP_EVERY=<frames> (600): warps for runs without a
+        // window, a sweep through the game's areas.
+        void warpFromEnvironment()
+        {
+            static size_t next = 0;
+            const char *e = std::getenv("BOFDQ_WARP");
+            if (!e || !*e)
+                return;
+            const char *at = std::getenv("BOFDQ_WARP_AT");
+            const char *every = std::getenv("BOFDQ_WARP_EVERY");
+            const uint64_t first = at ? std::strtoull(at, nullptr, 10) : 0;
+            const uint64_t period = every ? std::max<uint64_t>(1, std::strtoull(every, nullptr, 10)) : 600;
+            if (g_frames < first + next * period)
+                return;
+            const char *p = e;
+            for (size_t k = 0; k < next && p; ++k)
+            {
+                p = std::strchr(p, ',');
+                p = p ? p + 1 : nullptr;
+            }
+            if (!p || !*p)
+                return;
+            ++next;
+            char *end = nullptr;
+            const unsigned area = static_cast<unsigned>(std::strtoul(p, &end, 16));
+            unsigned nth = end && *end == ':' ? static_cast<unsigned>(std::strtoul(end + 1, nullptr, 10)) : 0u;
+            for (size_t i = 0; i < kWarpCount; ++i)
+                if (kWarps[i].to == area && nth-- == 0)
+                {
+                    requestWarp(i);
+                    std::printf("[bofdq:cheats] frame %llu: warp %zu to %s asked\n", (unsigned long long)g_frames, next,
+                                areaName(static_cast<uint16_t>(area)).c_str());
+                    return;
+                }
+            setStatus("BOFDQ_WARP: no destination in area " + areaName(static_cast<uint16_t>(area)));
+            std::fprintf(stderr, "[bofdq:cheats] BOFDQ_WARP: no destination in area %04x\n", area);
+        }
+
+        // Pl_map_check() (the player's control, each frame): the area map on its button (X areas), as the game does; a
+        // warp asked for: Warp_set(area, x, y, facing) entered instead, returning to the caller.
+        void plMapCheck(uint8_t *ram, R5900Context *ctx, Runtime *)
+        {
+            Request r;
+            {
+                std::lock_guard<std::mutex> lock(g_lock);
+                r = g_request;
+                g_request.pending = false;
+            }
+            if (r.pending)
+            {
+                ctx->r[4].ud[0] = r.area;
+                ctx->f[12] = r.x;
+                ctx->f[13] = r.y;
+                ctx->f[14] = r.facing;
+                ctx->pc = kWarpSet; // (ra is still the caller's: Warp_set returns there)
+                char text[128];
+                std::snprintf(text, sizeof text, "warped to %s (%.1f, %.1f)", areaName(r.area).c_str(), r.x, r.y);
+                setStatus(text);
+                std::printf("[bofdq:cheats] %s\n", text);
+                return;
+            }
+            uint32_t v0 = 0;
+            if ((read16(ram, kArea) & 0xf000u) == 0 && (read16(ram, kMapPadNow) & read16(ram, kMapPadButton)) != 0)
+            {
+                ram[kGameMode] = 8;
+                v0 = 1;
+            }
+            ctx->r[2].ud[0] = v0;
+            ctx->pc = ctx->r[31].uw[0];
+        }
+
+        // Obj_se_ctrl_tbl_ptr_get(id) (obj_se_ctrl: an object's sound list): Obj_se_ctrl_tbl[kind][index], as the game.
+        // An entry of -1 (past the end of its kind's table: a party member whose model was never set, as a warp ahead of
+        // the story leaves one, id 0x00ff in X040) is not dereferenced as a list (the game would read address -1): the
+        // slot's own address, whose -1 reads as an empty list.
+        void objSeCtrlTblPtrGet(uint8_t *ram, R5900Context *ctx, Runtime *)
+        {
+            const uint32_t id = ctx->r[4].uw[0] & 0xffffu;
+            const uint32_t table = read32(ram, 0x299b70u + ((id >> 12) & 0xfu) * 4u) & 0x1ffffffu;
+            const uint32_t slot = (table + (id & 0xfffu) * 4u) & 0x1ffffffu;
+            const uint32_t list = read32(ram, slot);
+            ctx->r[2].ud[0] = list == 0xffffffffu ? slot : list;
+            ctx->pc = ctx->r[31].uw[0];
+        }
+    } // namespace
+
+    bool enabled(Cheat cheat) { return g_on[static_cast<int>(cheat)].load(std::memory_order_relaxed); }
+    void setEnabled(Cheat cheat, bool on) { g_on[static_cast<int>(cheat)].store(on, std::memory_order_relaxed); }
+
+    void requestWarp(size_t index)
+    {
+        if (index >= kWarpCount)
+            return;
+        const Warp &w = kWarps[index];
+        requestWarpTo(w.to, w.x, w.y, w.facing);
+    }
+
+    void requestWarpTo(uint16_t area, float x, float y, float facing)
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_lock);
+            g_request = Request{true, area, x, y, facing};
+        }
+        setStatus("warp to " + areaName(area) + " asked: made when the player has control");
+    }
+
+    std::string warpStatus()
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        return g_status;
+    }
+
+    uint16_t area() { return static_cast<uint16_t>(g_area.load(std::memory_order_relaxed)); }
+
+    std::string areaName(uint16_t area)
+    {
+        if (area == 0xffff)
+            return "none";
+        char text[16];
+        std::snprintf(text, sizeof text, "%c%03u", "XTE?"[std::min(area >> 12, 3)], area & 0xfffu);
+        return text;
+    }
+
+    void apply(uint8_t *ram)
+    {
+        ++g_frames;
+        g_area.store(read16(ram, kArea), std::memory_order_relaxed);
+        warpFromEnvironment();
+        for (uint32_t m = 0; m < kMembers; ++m)
+        {
+            uint8_t *rec = ram + kParty + m * kRecord;
+            if (enabled(Cheat::InfiniteHp))
+            {
+                const uint32_t maxHp = read32(rec, 0x64);
+                if (maxHp && read32(rec, 0x18) < maxHp)
+                    std::memcpy(rec + 0x18, &maxHp, 4);
+            }
+            if (enabled(Cheat::InfiniteAp))
+            {
+                const uint16_t maxAp = read16(rec, 0x6a);
+                if (maxAp && read16(rec, 0x1c) < maxAp)
+                    std::memcpy(rec + 0x1c, &maxAp, 2);
+            }
+        }
+        if (enabled(Cheat::OneHitKills))
+            for (uint32_t e = 0; e < kEnemyCount; ++e)
+            {
+                uint8_t *rec = ram + kEnemies + e * kRecord;
+                const uint32_t one = 1;
+                if (read32(rec, 0x64) && read32(rec, 0x18) > 1)
+                    std::memcpy(rec + 0x18, &one, 4);
+            }
+    }
+
+    void install(bozo::port::Registry &registry) { registry.registerFunction(0x15e120, plMapCheck); /* Pl_map_check */ registry.registerFunction(0x1289a0, objSeCtrlTblPtrGet); /* Obj_se_ctrl_tbl_ptr_get */ }
+
+#ifndef BOFDQ_WITH_WINDOW
+    void registerMenu() {}
+#endif
+} // namespace bofdq::cheats

@@ -3,6 +3,7 @@
 // Native instruction sites: each `case 0x...u: // native site` below is listed for bozo-recomp by
 // tools/bofdq_overrides_list.py (a "native 0xADDR" external): the instruction is replaced by this handler, inline.
 #include "bofdq_port.h"
+#include "bofdq_cheats.h"
 #include "bofdq_gs.h"
 #include "bozo/ee/dispatcher.h"
 
@@ -72,6 +73,7 @@ namespace bofdq
 
     void install(Runtime &, bozo::port::Registry &r)
     {
+        bofdq::cheats::install(r); // the warp's entry (Pl_map_check)
         // libcdvd calls BozoEngine does not answer (its CD library reads the ISO at once: no drive to stop).
         r.registerFunction(0x117248, cdTrayReq); // sceCdTrayReq
         r.registerFunction(0x116ec0, returnOne); // sceCdStop (cd_move_stop)

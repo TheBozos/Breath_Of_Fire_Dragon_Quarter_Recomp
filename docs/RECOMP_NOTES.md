@@ -157,6 +157,22 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.
 
+## Cheats (runtime/bofdq_cheats.cpp; the window's Cheats tab)
+
+- **Warp** between areas and inside one: every area's exits are the destinations (`tools/bofdq_warps_gen.py` reads each
+  area module's `warp_tbl`, 16-byte entries: destination area, spawn x, y, facing; 281 destinations in 148 areas). Area
+  ids: kind << 12 | index (0 X, 1 T, 2 E; T007 is Ranger HQ 1F). The warp is the game's own `Warp_set(area, x, y,
+  facing)` (what `Pl_warp_set` calls at an exit, and `game_init` for a loaded game): `Pl_map_check`, which the player's
+  control calls each frame, is answered natively and, when a warp is asked for, jumps into `Warp_set` instead, so a
+  warp is made only while Ryu is under control. Without a window: `BOFDQ_WARP=<area hex>[:<n>][,...]`,
+  `BOFDQ_WARP_AT=<frame>`, `BOFDQ_WARP_EVERY=<frames>` (a sweep).
+- **Infinite HP / AP**: `Sv_pl_data`, the party's records (0x118 bytes: HP +0x18 / max +0x64, AP +0x1c / max +0x6a).
+- **One-hit kills**: `Em_status_w`, 20 enemy records of the same layout: a live one's HP kept at 1.
+- Warping ahead of the story can leave its state inconsistent: X040 activates party slots for members who have not
+  joined (character 0xff), whose model and sounds do not exist (the game reads address -1). `Obj_se_ctrl_tbl_ptr_get`
+  is answered natively so such a slot's sound list reads as empty, but its drawing still fails: warps are safe among
+  the areas the story has reached (X000..X030 swept from the first area).
+
 ## Movies (runtime/bofdq_movie.cpp)
 
 Sony's libmpeg sample player, as Twisted Metal: Black's (`read_mpeg`, `video_decode_*`, `audio_decode_*`,

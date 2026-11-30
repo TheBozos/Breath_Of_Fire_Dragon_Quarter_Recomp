@@ -124,6 +124,14 @@ add_custom_command(OUTPUT ${bofdq_vu1_cpp}
   DEPENDS ${bofdq_elf} ${CMAKE_SOURCE_DIR}/tools/bofdq_vu1_gen.py ${CMAKE_SOURCE_DIR}/tools/bofdq_vu0_pairs.py
   COMMENT "Translating the VU1 microprograms")
 list(APPEND bofdq_sources ${bofdq_vu1_cpp})
+
+# The warp cheat's destinations: every area's exits (tools/bofdq_warps_gen.py, from the areas' warp_tbl).
+set(bofdq_warps_cpp ${bofdq_prep}/bofdq_warps.cpp)
+add_custom_command(OUTPUT ${bofdq_warps_cpp}
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/bofdq_warps_gen.py ${BOFDQ_GAME_DIR} ${bofdq_warps_cpp}
+  DEPENDS ${bofdq_elf} ${CMAKE_SOURCE_DIR}/tools/bofdq_warps_gen.py ${CMAKE_SOURCE_DIR}/tools/bofdq_prepare.py
+  COMMENT "Listing the areas' exits")
+list(APPEND bofdq_sources ${bofdq_warps_cpp})
 # (hot: about 1,400 program runs a frame; the generated game code's -O1 is not enough for it)
 set_source_files_properties(${bofdq_vu1_cpp} PROPERTIES COMPILE_OPTIONS "-O2")
 add_custom_target(bofdq_generate DEPENDS ${bofdq_sources})
@@ -169,7 +177,7 @@ if(MINGW)
 endif()
 
 if(BOFDQ_WINDOW)
-  add_executable(bofdq runtime/bofdq_main.cpp ${bofdq_runtime_sources})
+  add_executable(bofdq runtime/bofdq_main.cpp runtime/app/bofdq_cheats_ui.cpp ${bofdq_runtime_sources})
   target_link_libraries(bofdq PRIVATE bofdq_game bozo_host bozo_app)
   target_include_directories(bofdq PRIVATE ${CMAKE_SOURCE_DIR}/runtime ${bofdq_audio_gen})
   add_dependencies(bofdq bofdq_native_audio)
