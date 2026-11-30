@@ -1,0 +1,42 @@
+// The story bot (BOFDQ_BOT=<script>): plays the game by a script of goals, steering Ryu with the stick against his
+// position each frame, for headless runs through the story (from a save state: --load-state). Script lines (# comments):
+//   go X Z [R] [N]     walk to (X, Z) of the area (the warp's units) along a path through its walls, until within R (8),
+//                      N frames at most (1800)
+//   exit AREA [N]      leave by the exit to AREA (hex, as the warp's): along a path through the area's walls to the exit
+//                      segment of its warp_tbl entry to AREA, then across it until the game is in AREA (N frames, 3600)
+//   talk X Z [N]       walk up to (X, Z) (someone, a panel), toward it with CROSS until a talk takes control (N, 1800)
+//   play [N] [BTN]     let an event play: CROSS every 30 frames until Ryu is under control again (N, 12000; then on),
+//                      BTN (UP, DOWN) pressed between: a menu answered with other than its first choice
+//   fight [N]          a battle: attack (CIRCLE), end the turn when nothing more is done (TRIANGLE) until it is over
+//                      (N, 6000); the cheats make it short
+//   press BTN [F]      hold a button (CROSS, CIRCLE, ..., UP) F frames (6), then release it as long
+//   npcs               log the people of the area (Hito_w) and where they stand
+//   wait N             nothing for N frames
+//   control [N]        wait until Ryu is under control (N, 6000)
+//   area AREA [N]      wait until the game is in AREA (N, 6000)
+//   warp AREA[:n]      the warp cheat to AREA's n-th destination, made at the next moment under control
+//   cheat NAME on|off  hp, ap, kills or dcounter
+//   save PATH          a save state at the next safe point
+//   end                the run stops here
+// Each step logs "[bofdq:bot]"; a step that times out logs why and the bot stops (the run goes on idle), unless it is
+// written with a "?" (go?, exit?, ...): then the script goes on.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace bozo::host
+{
+    class FreeHost;
+}
+
+namespace bofdq::bot
+{
+    // Installs the bot as player 1's controller when BOFDQ_BOT is set; false otherwise.
+    bool start(bozo::host::FreeHost &host);
+    // Once a frame on the game thread (the frame boundary): the bot's decisions for the next frame.
+    void frame(uint8_t *ram, uint64_t frameNumber);
+    // The player's control: Pl_map_check was called this frame (runtime/bofdq_cheats.cpp tells it).
+    void noteControl();
+    bool finished();
+} // namespace bofdq::bot

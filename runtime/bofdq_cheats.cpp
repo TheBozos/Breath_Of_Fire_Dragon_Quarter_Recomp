@@ -19,6 +19,7 @@
 //   Pl_map_check's caller. So a warp is only made while the player is in control (never in an event or a battle).
 #include "bofdq_cheats.h"
 
+#include "bofdq_bot.h"
 #include "bozo/ee/dispatcher.h"
 
 #include <algorithm>
@@ -124,6 +125,7 @@ namespace bofdq::cheats
         // warp asked for: Warp_set(area, x, y, facing) entered instead, returning to the caller.
         void plMapCheck(uint8_t *ram, R5900Context *ctx, Runtime *)
         {
+            bofdq::bot::noteControl(); // (Ryu is under the player's control this frame)
             Request r;
             {
                 std::lock_guard<std::mutex> lock(g_lock);

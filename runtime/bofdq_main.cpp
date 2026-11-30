@@ -7,6 +7,7 @@
 #include "bozo/host/free_host.h"
 #include "bozo/port.h"
 #include "bofdq_functions.h"
+#include "bofdq_bot.h"
 #include "bofdq_cheats.h"
 #include "bofdq_port.h"
 #include <algorithm>
@@ -112,6 +113,7 @@ int main(int argc, char **argv)
     d.setFunctions(bofdq_function_table, bofdq_function_count, bofdq_resume_table, bofdq_resume_count);
     bozo::port::Registry registry;
     bofdq::install(d.runtime(), registry);
+    bofdq::installState(*host.stateSections());
     std::string error;
     if (!host.setUp(d, bofdq_external_table, bofdq_external_count, &registry, error))
     {
@@ -154,6 +156,7 @@ int main(int argc, char **argv)
                 last[k] = v;
             }
         }
+        bofdq::bot::frame(d.runtime().memory.ram(), f);
         bofdq::cheats::apply(d.runtime().memory.ram()); // the frame boundary: the game thread
         pacer.frameEnd();
         if (f % 60 == 0)
@@ -174,6 +177,9 @@ int main(int argc, char **argv)
     if (window && options.padScript.empty())
         host.libraries().pad.input = &devices;
 #endif
+    // BOFDQ_BOT=<script>: the story bot as player 1 (runtime/bofdq_bot.h).
+    if (bofdq::bot::start(host))
+        std::printf("[bofdq] the story bot plays player 1\n");
     host.onAudio = [&](uint64_t, const int16_t *pcm, size_t count)
     {
         if (recording.isOpen())

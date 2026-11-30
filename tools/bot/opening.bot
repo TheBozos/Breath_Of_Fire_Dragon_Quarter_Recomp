@@ -1,0 +1,24 @@
+# The opening, from the first save state in Ranger HQ 1F (T007, Ryu under control) to the freight tunnel's tracks
+# (X010), for BOFDQ_BOT (runtime/bofdq_bot.h lists the steps). Checkpoints are saved under build/bot/.
+control
+exit 1008                 # out of the locker rooms
+play 3000
+save build/bot/t008.state
+go 120 310 4              # down to the offices
+play 600
+talk 229 354              # Bosch at Captain Zeno's door: the briefing
+play 1400
+play 4000 UP              # "Questions?": No Questions (UP from the first wraps to the last)
+save build/bot/briefed.state
+talk 142 309              # the Ranger in the office (bait and bombs): the lift's door opens after him
+play 3000
+go 120 280 4
+play 600
+exit 1009                 # the door the guard kept (a door object: CROSS)
+play 3000
+exit 100a
+play 3000
+exit 0010                 # the lift port's stairs: Bosch joins and leads
+play 6000
+save build/bot/x010.state
+end

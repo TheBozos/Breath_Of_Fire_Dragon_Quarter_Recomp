@@ -5,6 +5,7 @@
 #include "bozo/state.h"
 #include <cstddef>
 #include <cstdint>
+#include <string>
 
 namespace bofdq
 {
@@ -15,4 +16,8 @@ namespace bofdq
     size_t registerModules(Runtime &rt);
     // The IOP sound modules (runtime/bofdq_audio.cpp): module loads, SIF transfers, the driver's EE service.
     void installAudio(bozo::libs::Libraries &libraries, uint8_t *eeRam);
+    void audioState(bozo::state::Archive &a);
+    std::string audioUnsaveable();
+    // The port's save-state section (runtime/bofdq_state.cpp): the sound modules' IOP host, the texture store, VU1.
+    void installState(bozo::state::Sections &sections);
 } // namespace bofdq

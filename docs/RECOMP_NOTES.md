@@ -180,6 +180,48 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   is answered natively so such a slot's sound list reads as empty, but its drawing still fails: warps are safe among
   the areas the story has reached (X000..X030 swept from the first area).
 
+## The story bot (runtime/bofdq_bot.cpp, BOFDQ_BOT=<script>)
+
+Plays through the story headless from a save state (`--load-state`), as player 1's pad, by a script of goals (the
+steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npcs, save, cheat, ...). What it reads:
+- **Steering**: the game turns the stick into the leader's heading through the camera's yaw (`Angle_conv`: heading =
+  atan2(stick x, stick y) + pi + the float at 0x73b174). In the map's (x, z) the leader walks toward atan2(dx, dz) =
+  yaw - the stick's angle (0 up, clockwise), read each frame, so the camera's cuts inside an area need nothing.
+- **Walls**: the collision block at 0x7fcc10 (+0 vertices, x z floats; +4 their count; +8 segments, two u16 vertex
+  indices and a word; +0xc their count). A segment's word: 0x1000 a wall, 0x26NN a door inside the area, 0x21NN an exit
+  through the area's `warp_tbl` entry NN (the table at the area header's +0, header pointer at 0x76d390; an entry is the
+  destination area and where one arrives there). Paths: A* on a 4-unit grid of the cells 3.5 units clear of the walls,
+  around the people standing in the area; when the goal is in a wall (a door, someone behind a counter), to the nearest
+  cell reached, then straight on.
+- **Exits** that are no segment are door objects: where one arrives here from the other area (the warps' reverse entry)
+  is at the door; the leader walks there, then on, outward, with CROSS (such a door opens on CROSS).
+- **People**: `Hito_w`, 48 records of 0x1d0 bytes at 0x7f6ba0 (byte 0 the kind, 0 free; x +0x10, z +0x18).
+  In the dungeons the enemies on the map are `Hito_w` records too (kind 3).
+- **Segments, the rest of the kinds**: 0x1100 and 0x1200 are the dungeons' low walls and rails; 0x26NN is a door
+  inside the area when its `warp_tbl` entry leads back into it (a town's rooms), else an exit; 0x4NNN and 0x5NNN are
+  the dungeons' doors and shutters. A door opens on the game's "decide" (`Pl_decide_scr_check`: the pad's trigger
+  word at 0x7fd9cc against the mask at 0x7fd880, 0x4000 = CROSS) at the nearest line in front of the leader (its kind
+  byte, the word's second: 0x50/0x51 doors, with `Door_lock_check`; 0x40 another check). Away from a door, a
+  dungeon's CROSS is the field attack (`plmove_attack`, move state 4 of `pl_move`'s table at 0x28c6a0, which does not
+  call `Pl_map_check`): the bot presses CROSS only when held at a door. The door table: `door_work` bytes at 0x9765a0
+  (0x20 an automatic door, opened by `Door_move` within 30 units; 0x80 locked).
+- **Tutorial screens** ("TUTORIAL: Encounters", "Return to game") close on START, not CROSS: after 20 s without
+  control the bot presses START.
+- **Battles** (game mode 3): the enemies' units are `btl_enemy_count`'s table, 0x220-byte records at 0x54f3a0 (byte
+  0 bit 0 alive; x +0x10, z +0x18). Not found yet: which party unit is acting (the camera's look-at, 0x73b1c0, follows
+  the enemy as often as the unit) and how a battle is declared won (clearing the alive bits and the HP of
+  `Em_status_w` does not end it: the end is in the battle overlay). The bot attacks (CIRCLE) and ends the turn
+  (TRIANGLE); the freight tunnel's first battle, where the Nugget keeps out of reach, does not end that way yet.
+- **Control**: `Pl_map_check` (called each frame the player has control) tells the bot; a step's stick waits otherwise,
+  and messages are read on with CROSS. A menu's choice other than its first: `play N UP` (UP from the first wraps to the
+  last: Zeno's "No Questions"). A battle met on a walk (game mode 3) is fought (CIRCLE, TRIANGLE to end the turn).
+
+The opening, played this way from the first save (Ranger HQ 1F, T007): out of the locker rooms to T008; the guard
+("Captain Zeno is waiting for you"); Bosch at Zeno's door, the briefing (the high-speed lift, BioCorp's cargo), "No
+Questions"; the Ranger in the office (bait and bombs); the guarded door, now open, to T009; T00A; the lift port's
+stairs, where Bosch joins and leads; X010's tracks (`tools/bot/opening.bot`). Then by hand-made steps: X010's shutter
+(CROSS at it), the encounters tutorial (START), the first battle (Dukes and Nuggets), where the bot stops for now.
+
 ## Movies (runtime/bofdq_movie.cpp)
 
 Sony's libmpeg sample player, as Twisted Metal: Black's (`read_mpeg`, `video_decode_*`, `audio_decode_*`,

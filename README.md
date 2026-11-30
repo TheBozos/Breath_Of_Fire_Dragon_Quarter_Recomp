@@ -45,6 +45,14 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|
 | <img src="docs/screenshots/first_battle.png" width="420"> |
 
+| The story bot out of the locker rooms (Ranger HQ, T008) | Captain Zeno's briefing |
+|---|---|
+| <img src="docs/screenshots/ranger_hq_t008.png" width="420"> | <img src="docs/screenshots/zeno_briefing.png" width="420"> |
+
+| The lift port: Bosch joins | The tracks to the freight tunnel (X010), Bosch leading |
+|---|---|
+| <img src="docs/screenshots/bosch_joins.png" width="420"> | <img src="docs/screenshots/x010_tracks.png" width="420"> |
+
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
 ## Status
@@ -65,7 +73,9 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
 | Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
 | Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze | ✅ |
-| Save states, memory-card saves | ⏳ |
+| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus): Ranger HQ, Zeno's briefing, the lift port, into the freight tunnel (its battles next) | ⏳ |
+| Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |
+| Memory-card saves | ⏳ |
 | Linux build | ⏳ |
 
 ## Building

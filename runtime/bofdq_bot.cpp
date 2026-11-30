@@ -1,0 +1,943 @@
+// The story bot (bofdq_bot.h), after Onimusha_Recomp's oni_bot.cpp. Ryu's position is the player object's (Pl_w at
+// 0x7fc2a0: x at +0x10, z at +0x18, the warp's units); the area the game's (0x76d380). The stick is the camera's: the
+// bot steers by the angle it asks for and learns, frame by frame, how far the camera turns that from where Ryu goes.
+#include "bofdq_bot.h"
+
+#include "bofdq_cheats.h"
+
+#include "bozo/host/free_host.h"
+#include "bozo/libs/pad.h"
+
+#include <algorithm>
+#include <atomic>
+#include <filesystem>
+#include <queue>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace bofdq::bot
+{
+    namespace
+    {
+        using namespace bozo::libs;
+        constexpr uint32_t kPlayerX = 0x7fc2b0, kPlayerZ = 0x7fc2b8, kArea = 0x76d380, kGameMode = 0x7fd76c;
+        constexpr float kPi = 3.14159265f;
+
+        struct Step
+        {
+            std::string op;
+            std::vector<std::string> args;
+            int line = 0;
+            bool optional = false; // (written "op?": a time-out goes on to the next step)
+        };
+
+        std::atomic<uint16_t> g_buttons{0};
+        std::atomic<uint8_t> g_lx{0x80}, g_ly{0x80};
+
+        class BotPad final : public PadInput
+        {
+        public:
+            void read(uint32_t, int player, PadInputState &out) override
+            {
+                if (player != 0)
+                    return;
+                out.connected = true;
+                out.buttons = g_buttons.load(std::memory_order_relaxed);
+                out.lx = g_lx.load(std::memory_order_relaxed);
+                out.ly = g_ly.load(std::memory_order_relaxed);
+                for (int k = 0; k < 12; ++k)
+                    out.pressure[k] = (out.buttons & kPadPressureOrder[k]) ? 255 : 0;
+            }
+        };
+
+        BotPad g_pad;
+        bozo::host::FreeHost *g_host = nullptr;
+        std::vector<Step> g_steps;
+        size_t g_step = 0;
+        uint64_t g_frame = 0, g_stepStart = 0, g_lastControl = 0;
+        bool g_begun = false, g_finished = false, g_stopped = false;
+        int g_counter = 0;
+        bool g_inBattle = false;
+
+        // Steering: the game turns the stick into Ryu's heading through the camera's yaw (Angle_conv: heading =
+        // atan2(stick x, stick y) + pi + the yaw at 0x73b174); in the map's (x, z), Ryu walks toward atan2(dx, dz) =
+        // yaw - the stick's angle (0 up, clockwise). Read each frame, so the camera's cuts inside an area follow.
+        constexpr uint32_t kCameraYaw = 0x73b174, kCameraTarget = 0x73b1c0;
+        // The leader's record (Pl_w's first) and its move state (+4, pl_move's table at 0x28c6a0): 4 plmove_attack.
+        constexpr uint32_t kPlayer = 0x7fc2a0;
+        constexpr uint8_t kMoveAttack = 4;
+        float g_yaw = 0;
+        float g_lastX = 0, g_lastZ = 0;
+        bool g_steered = false;
+        int g_stuck = 0, g_tryDir = 0;
+
+        float readF(const uint8_t *ram, uint32_t a)
+        {
+            float f;
+            std::memcpy(&f, ram + a, 4);
+            return f;
+        }
+        uint16_t read16(const uint8_t *ram, uint32_t a)
+        {
+            uint16_t v;
+            std::memcpy(&v, ram + a, 2);
+            return v;
+        }
+        float wrap(float a)
+        {
+            while (a > kPi)
+                a -= 2 * kPi;
+            while (a < -kPi)
+                a += 2 * kPi;
+            return a;
+        }
+
+        uint16_t buttonOf(const std::string &name)
+        {
+            static const std::pair<const char *, uint16_t> names[] = {
+                {"CROSS", kPadCross}, {"CIRCLE", kPadCircle}, {"SQUARE", kPadSquare}, {"TRIANGLE", kPadTriangle},
+                {"START", kPadStart}, {"SELECT", kPadSelect}, {"UP", kPadUp}, {"DOWN", kPadDown}, {"LEFT", kPadLeft},
+                {"RIGHT", kPadRight}, {"L1", kPadL1}, {"R1", kPadR1}, {"L2", kPadL2}, {"R2", kPadR2}};
+            for (const auto &[n, b] : names)
+                if (name == n)
+                    return b;
+            return 0;
+        }
+
+        void log(const char *fmt, const std::string &detail = {})
+        {
+            std::printf("[bofdq:bot] frame %llu, step %zu (line %d, %s): %s%s\n", (unsigned long long)g_frame, g_step + 1,
+                        g_step < g_steps.size() ? g_steps[g_step].line : 0,
+                        g_step < g_steps.size() ? g_steps[g_step].op.c_str() : "end", fmt, detail.c_str());
+            std::fflush(stdout);
+        }
+
+        void release()
+        {
+            g_buttons.store(0, std::memory_order_relaxed);
+            g_lx.store(0x80, std::memory_order_relaxed);
+            g_ly.store(0x80, std::memory_order_relaxed);
+            g_steered = false;
+        }
+
+        // The stick toward the world angle `world` (atan2(dx, dz)), through the camera's yaw.
+        void steer(float world)
+        {
+            const float a = g_yaw - world;
+            g_lx.store(static_cast<uint8_t>(std::lround(128 + 127 * std::sin(a))), std::memory_order_relaxed);
+            g_ly.store(static_cast<uint8_t>(std::lround(128 - 127 * std::cos(a))), std::memory_order_relaxed);
+            g_steered = true;
+        }
+
+        // After a frame of steering: a stride, or a frame held (by a wall, a door, someone in the way).
+        void learn(float x, float z)
+        {
+            const float dx = x - g_lastX, dz = z - g_lastZ;
+            if (g_steered && dx * dx + dz * dz > 0.6f && dx * dx + dz * dz < 400.0f)
+                g_stuck = 0;
+            else if (g_steered)
+                ++g_stuck;
+            g_lastX = x;
+            g_lastZ = z;
+        }
+
+        // ---- The area's walls and exits (the collision block at 0x7fcc10: +0 the vertices, (x, z) floats, +4 their
+        // count; +8 the segments, 8 bytes: two vertex indices and a word, +0xc their count). A segment's word: 0x1000 a
+        // wall, 0x26NN a door, 0x21NN an exit through the area's warp_tbl entry NN (Pl_warp_set's index; the table at
+        // the area header's +0, 0x76d390). ----
+        constexpr uint32_t kCollision = 0x7fcc10, kAreaHeader = 0x76d390;
+        constexpr uint32_t kHito = 0x7f6ba0, kHitoSize = 0x1d0, kHitoCount = 48; // (the people: see people())
+        struct Segment
+        {
+            float x0, z0, x1, z1;
+            uint32_t kind;
+            bool door = false; // (set by loadNav: see isDoor)
+        };
+        struct Nav
+        {
+            uint16_t area = 0xffff;
+            std::vector<Segment> segments;
+            float minX = 0, minZ = 0;
+            int w = 0, h = 0;
+            std::vector<uint8_t> open;        // per cell: Ryu fits there
+            std::vector<uint8_t> nearSpecial; // per cell: a segment not a wall passes near (a step may cross it)
+            std::vector<uint8_t> shut;        // per segment: a door the leader was held at (not walked through again)
+        } g_nav;
+        constexpr float kCell = 4.0f, kClear = 3.5f;
+
+        uint32_t read32(const uint8_t *ram, uint32_t a)
+        {
+            uint32_t v;
+            std::memcpy(&v, ram + (a & 0x1ffffffu), 4);
+            return v;
+        }
+
+        float segmentDistance(const Segment &g, float x, float z)
+        {
+            const float dx = g.x1 - g.x0, dz = g.z1 - g.z0, len = dx * dx + dz * dz;
+            float t = len > 0 ? ((x - g.x0) * dx + (z - g.z0) * dz) / len : 0;
+            t = std::clamp(t, 0.0f, 1.0f);
+            const float px = g.x0 + t * dx - x, pz = g.z0 + t * dz - z;
+            return std::sqrt(px * px + pz * pz);
+        }
+        bool crosses(const Segment &g, float ax, float az, float bx, float bz)
+        {
+            auto side = [](float x0, float z0, float x1, float z1, float x, float z) { return (x1 - x0) * (z - z0) - (z1 - z0) * (x - x0); };
+            const float d1 = side(g.x0, g.z0, g.x1, g.z1, ax, az), d2 = side(g.x0, g.z0, g.x1, g.z1, bx, bz);
+            const float d3 = side(ax, az, bx, bz, g.x0, g.z0), d4 = side(ax, az, bx, bz, g.x1, g.z1);
+            return ((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0));
+        }
+        // 0x1NNN: walls (0x1000, and the low ones of the dungeons: 0x1100, 0x1200); the rest: exits, doors, shutters
+        // (0x21NN, 0x25NN, 0x26NN, 0x4NNN, 0x5NNN), which a path does not cross (beyond them: the void, or the next room).
+        bool isWall(const Segment &g) { return (g.kind & 0xf000u) == 0x1000u; }
+        // A door: walked through (it opens as one walks into it), unless found shut (Nav::shut). The dungeons' 0x4NNN and
+        // 0x5NNN, and a 0x26NN whose warp_tbl entry leads into the same area (a town's rooms; else it is an exit).
+        bool isDoor(const Segment &g) { return g.door; }
+
+        void loadNav(const uint8_t *ram, uint16_t area)
+        {
+            g_nav = Nav{};
+            g_nav.area = area;
+            const uint32_t vp = read32(ram, kCollision), vn = read32(ram, kCollision + 4);
+            const uint32_t sp = read32(ram, kCollision + 8), sn = read32(ram, kCollision + 12);
+            if (vn > 20000 || sn > 20000)
+                return;
+            float maxX = -1e9f, maxZ = -1e9f;
+            g_nav.minX = g_nav.minZ = 1e9f;
+            for (uint32_t i = 0; i < sn; ++i)
+            {
+                uint16_t a, b;
+                uint32_t kind;
+                std::memcpy(&a, ram + ((sp + 8 * i) & 0x1ffffffu), 2);
+                std::memcpy(&b, ram + ((sp + 8 * i + 2) & 0x1ffffffu), 2);
+                std::memcpy(&kind, ram + ((sp + 8 * i + 4) & 0x1ffffffu), 4);
+                if (a >= vn || b >= vn)
+                    continue;
+                Segment g{readF(ram, (vp + 8 * a) & 0x1ffffffu), readF(ram, (vp + 8 * a + 4) & 0x1ffffffu),
+                          readF(ram, (vp + 8 * b) & 0x1ffffffu), readF(ram, (vp + 8 * b + 4) & 0x1ffffffu), kind};
+                if ((kind & 0xf000u) == 0x4000u || (kind & 0xf000u) == 0x5000u)
+                    g.door = true;
+                else if ((kind & 0xff00u) == 0x2600u)
+                {
+                    const uint32_t header = read32(ram, kAreaHeader), table = header ? read32(ram, header) : 0;
+                    g.door = table && (read32(ram, table + 16 * (kind & 0xffu)) & 0xffffu) == area;
+                }
+                g_nav.segments.push_back(g);
+                g_nav.minX = std::min({g_nav.minX, g.x0, g.x1});
+                g_nav.minZ = std::min({g_nav.minZ, g.z0, g.z1});
+                maxX = std::max({maxX, g.x0, g.x1});
+                maxZ = std::max({maxZ, g.z0, g.z1});
+            }
+            if (g_nav.segments.empty())
+                return;
+            {
+                // The area's ways out, for the log: its special segments and its warp_tbl's destinations.
+                std::string text;
+                char item[96];
+                for (const Segment &g : g_nav.segments)
+                    if (!isWall(g))
+                    {
+                        std::snprintf(item, sizeof item, " %04x (%.0f, %.0f)-(%.0f, %.0f)", g.kind, g.x0, g.z0, g.x1, g.z1);
+                        text += item;
+                    }
+                const uint32_t header = read32(ram, kAreaHeader), table = header ? read32(ram, header) : 0;
+                text += "; warp_tbl";
+                for (uint32_t i = 0; table && i < 10; ++i)
+                {
+                    const uint32_t word = read32(ram, table + 16 * i);
+                    std::snprintf(item, sizeof item, " %u:%x", i, word);
+                    text += item;
+                }
+                log("ways out: ", text);
+            }
+            g_nav.w = std::min(1024, static_cast<int>((maxX - g_nav.minX) / kCell) + 2);
+            g_nav.h = std::min(1024, static_cast<int>((maxZ - g_nav.minZ) / kCell) + 2);
+            g_nav.open.assign(static_cast<size_t>(g_nav.w) * g_nav.h, 1);
+            // A cell is shut where a wall is nearer its centre than Ryu's clearance (each wall marks its cells).
+            for (const Segment &g : g_nav.segments)
+            {
+                if (!isWall(g))
+                    continue;
+                const int cx0 = std::max(0, static_cast<int>((std::min(g.x0, g.x1) - kClear - g_nav.minX) / kCell) - 1);
+                const int cx1 = std::min(g_nav.w - 1, static_cast<int>((std::max(g.x0, g.x1) + kClear - g_nav.minX) / kCell) + 1);
+                const int cz0 = std::max(0, static_cast<int>((std::min(g.z0, g.z1) - kClear - g_nav.minZ) / kCell) - 1);
+                const int cz1 = std::min(g_nav.h - 1, static_cast<int>((std::max(g.z0, g.z1) + kClear - g_nav.minZ) / kCell) + 1);
+                for (int cz = cz0; cz <= cz1; ++cz)
+                    for (int cx = cx0; cx <= cx1; ++cx)
+                        if (segmentDistance(g, g_nav.minX + (cx + 0.5f) * kCell, g_nav.minZ + (cz + 0.5f) * kCell) < kClear)
+                            g_nav.open[static_cast<size_t>(cz) * g_nav.w + cx] = 0;
+            }
+            g_nav.nearSpecial.assign(g_nav.open.size(), 0);
+            g_nav.shut.assign(g_nav.segments.size(), 0);
+            for (const Segment &g : g_nav.segments)
+            {
+                if (isWall(g))
+                    continue;
+                const int cx0 = std::max(0, static_cast<int>((std::min(g.x0, g.x1) - g_nav.minX) / kCell) - 2);
+                const int cx1 = std::min(g_nav.w - 1, static_cast<int>((std::max(g.x0, g.x1) - g_nav.minX) / kCell) + 2);
+                const int cz0 = std::max(0, static_cast<int>((std::min(g.z0, g.z1) - g_nav.minZ) / kCell) - 2);
+                const int cz1 = std::min(g_nav.h - 1, static_cast<int>((std::max(g.z0, g.z1) - g_nav.minZ) / kCell) + 2);
+                for (int cz = cz0; cz <= cz1; ++cz)
+                    for (int cx = cx0; cx <= cx1; ++cx)
+                        g_nav.nearSpecial[static_cast<size_t>(cz) * g_nav.w + cx] = 1;
+            }
+        }
+
+        // A path from (x, z) to (tx, tz) through open cells (A*, 8 neighbours, no step across a wall, around the people
+        // standing in the area but the one at the end): its waypoints, reduced to where the way turns. Where (tx, tz) is
+        // out of reach (a door in a wall, someone behind a counter), the path ends at the nearest cell reached, then
+        // straight on. Empty when there is none.
+        std::vector<std::pair<float, float>> plan(const uint8_t *ram, float x, float z, float tx, float tz)
+        {
+            std::vector<std::pair<float, float>> out;
+            if (g_nav.w == 0)
+                return out;
+            std::vector<uint8_t> grid = g_nav.open;
+            for (uint32_t k = 0; k < kHitoCount; ++k)
+            {
+                const uint32_t b = kHito + kHitoSize * k;
+                if (ram[b] == 0)
+                    continue;
+                const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
+                if ((px - tx) * (px - tx) + (pz - tz) * (pz - tz) < 144.0f || (px - x) * (px - x) + (pz - z) * (pz - z) < 49.0f)
+                    continue; // (the one to reach, or one Ryu is at already)
+                const int c0 = static_cast<int>((px - g_nav.minX) / kCell), r0 = static_cast<int>((pz - g_nav.minZ) / kCell);
+                for (int r = std::max(0, r0 - 2); r <= std::min(g_nav.h - 1, r0 + 2); ++r)
+                    for (int c = std::max(0, c0 - 2); c <= std::min(g_nav.w - 1, c0 + 2); ++c)
+                    {
+                        const float cx = g_nav.minX + (c + 0.5f) * kCell - px, cz = g_nav.minZ + (r + 0.5f) * kCell - pz;
+                        if (cx * cx + cz * cz < 49.0f)
+                            grid[static_cast<size_t>(r) * g_nav.w + c] = 0;
+                    }
+            }
+            auto cell = [](float v, float lo, int n) { return std::clamp(static_cast<int>((v - lo) / kCell), 0, n - 1); };
+            auto centre = [](int c, float lo) { return lo + (c + 0.5f) * kCell; };
+            // The nearest open cells to the ends (a spawn point may sit at a wall's clearance).
+            auto nearestOpen = [&](float px, float pz) {
+                const int c0 = cell(px, g_nav.minX, g_nav.w), r0 = cell(pz, g_nav.minZ, g_nav.h);
+                for (int radius = 0; radius < 6; ++radius)
+                    for (int dr = -radius; dr <= radius; ++dr)
+                        for (int dc = -radius; dc <= radius; ++dc)
+                        {
+                            const int c = c0 + dc, r = r0 + dr;
+                            if (c >= 0 && r >= 0 && c < g_nav.w && r < g_nav.h && grid[static_cast<size_t>(r) * g_nav.w + c])
+                                return r * g_nav.w + c;
+                        }
+                return -1;
+            };
+            const int from = nearestOpen(x, z);
+            int to = nearestOpen(tx, tz);
+            if (from < 0 || to < 0)
+                return out;
+            const int n = g_nav.w * g_nav.h;
+            std::vector<float> cost(n, 1e30f);
+            std::vector<int> back(n, -1);
+            using Node = std::pair<float, int>;
+            std::priority_queue<Node, std::vector<Node>, std::greater<Node>> open;
+            auto heuristic = [&](int i) {
+                const float dx = static_cast<float>(i % g_nav.w - to % g_nav.w), dz = static_cast<float>(i / g_nav.w - to / g_nav.w);
+                return std::sqrt(dx * dx + dz * dz);
+            };
+            cost[from] = 0;
+            open.push({heuristic(from), from});
+            while (!open.empty())
+            {
+                const int i = open.top().second;
+                open.pop();
+                if (i == to)
+                    break;
+                const int c = i % g_nav.w, r = i / g_nav.w;
+                for (int dr = -1; dr <= 1; ++dr)
+                    for (int dc = -1; dc <= 1; ++dc)
+                    {
+                        const int nc = c + dc, nr = r + dr;
+                        if ((!dc && !dr) || nc < 0 || nr < 0 || nc >= g_nav.w || nr >= g_nav.h)
+                            continue;
+                        const int j = nr * g_nav.w + nc;
+                        if (!grid[j])
+                            continue;
+                        if (dc && dr && (!grid[r * g_nav.w + nc] || !grid[nr * g_nav.w + c]))
+                            continue; // (no corner cut)
+                        float step = (dc && dr) ? 1.4142f : 1.0f;
+                        if (g_nav.nearSpecial[i] || g_nav.nearSpecial[j])
+                        {
+                            const float ax = centre(c, g_nav.minX), az = centre(r, g_nav.minZ);
+                            const float bx = centre(nc, g_nav.minX), bz = centre(nr, g_nav.minZ);
+                            bool across = false;
+                            float extra = 0;
+                            for (size_t k = 0; k < g_nav.segments.size(); ++k)
+                            {
+                                const Segment &g = g_nav.segments[k];
+                                if (isWall(g) || !crosses(g, ax, az, bx, bz))
+                                    continue;
+                                if (isDoor(g) && !g_nav.shut[k])
+                                    extra += 4.0f;
+                                else
+                                    across = true;
+                            }
+                            if (across)
+                                continue;
+                            step += extra;
+                        }
+                        if (cost[i] + step < cost[j])
+                        {
+                            cost[j] = cost[i] + step;
+                            back[j] = i;
+                            open.push({cost[j] + heuristic(j), j});
+                        }
+                    }
+            }
+            if (back[to] < 0 && to != from)
+            {
+                // Out of reach: the cell reached nearest the end.
+                int best = -1;
+                float nearest = 1e30f;
+                for (int i = 0; i < n; ++i)
+                    if (cost[i] < 1e29f && heuristic(i) < nearest)
+                        nearest = heuristic(i), best = i;
+                if (best < 0 || best == from)
+                    return out;
+                to = best;
+            }
+            std::vector<int> cells;
+            for (int i = to; i >= 0; i = back[i])
+            {
+                cells.push_back(i);
+                if (i == from)
+                    break;
+            }
+            std::reverse(cells.begin(), cells.end());
+            // Waypoints where the way turns.
+            for (size_t k = 1; k < cells.size(); ++k)
+            {
+                const bool last = k + 1 == cells.size();
+                if (!last)
+                {
+                    const int a = cells[k - 1], b = cells[k], c = cells[k + 1];
+                    if (b - a == c - b)
+                        continue;
+                }
+                out.push_back({centre(cells[k] % g_nav.w, g_nav.minX), centre(cells[k] / g_nav.w, g_nav.minZ)});
+            }
+            out.push_back({tx, tz});
+            return out;
+        }
+
+        // The exit segment of this area to `to` (its warp_tbl entry's destination): its middle, and the direction
+        // across it away from (x, z).
+        bool exitSegment(const uint8_t *ram, uint16_t to, float x, float z, float &mx, float &mz, float &across)
+        {
+            const uint32_t header = read32(ram, kAreaHeader), table = header ? read32(ram, header) : 0;
+            float best = 1e30f;
+            bool found = false;
+            for (const Segment &g : g_nav.segments)
+            {
+                if ((g.kind & 0xff00u) != 0x2100u || !table)
+                    continue;
+                const uint32_t index = g.kind & 0xffu;
+                const uint16_t dest = static_cast<uint16_t>(read32(ram, table + 16 * index) & 0xffffu);
+                if (dest != to)
+                    continue;
+                const float cx = (g.x0 + g.x1) / 2, cz = (g.z0 + g.z1) / 2;
+                const float d = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+                if (d < best)
+                {
+                    best = d;
+                    mx = cx;
+                    mz = cz;
+                    // The normal pointing away from Ryu's side.
+                    float nx = -(g.z1 - g.z0), nz = g.x1 - g.x0;
+                    if (nx * (cx - x) + nz * (cz - z) < 0)
+                        nx = -nx, nz = -nz;
+                    across = std::atan2(nx, nz);
+                    found = true;
+                }
+            }
+            if (found)
+                return true;
+            // No segment: a door that is an object. Where one arrives here from `to` (the other area's exit back, from
+            // the warps: at the door) and the way out, opposite the arrival's facing.
+            (void)table;
+            const uint16_t here = g_nav.area;
+            for (size_t i = 0; i < bofdq::cheats::kWarpCount; ++i)
+            {
+                const auto &w = bofdq::cheats::kWarps[i];
+                if (w.to != here || w.from != to)
+                    continue;
+                mx = w.x;
+                mz = w.y;
+                across = wrap(w.facing + kPi);
+                return true;
+            }
+            return false;
+        }
+
+        // The people of the area (Hito_w: 48 records of 0x1d0 bytes at 0x7f6ba0, byte 0 their kind, 0 free; the position
+        // at +0x10, +0x18), for the log.
+        std::string people(const uint8_t *ram)
+        {
+            std::string text;
+            char item[64];
+            for (uint32_t i = 0; i < kHitoCount; ++i)
+            {
+                const uint32_t b = kHito + kHitoSize * i;
+                if (ram[b] == 0)
+                    continue;
+                std::snprintf(item, sizeof item, " %u:%u (%.1f, %.1f)", i, ram[b], readF(ram, b + 0x10), readF(ram, b + 0x18));
+                text += item;
+            }
+            return text.empty() ? " none" : text;
+        }
+
+        bool nearDoor(float x, float z)
+        {
+            for (const Segment &g : g_nav.segments)
+                if ((g_nav.area >> 12) == 1 && (g.kind & 0xff00u) == 0x2600u && segmentDistance(g, x, z) < 10.0f) // (a town's: a dungeon's CROSS attacks)
+                    return true;
+            return false;
+        }
+
+        // The battle's enemies (btl_enemy_count's table: records of 0x220 bytes at 0x54f3a0, byte 0 bit 0 alive; x +0x10,
+        // z +0x18).
+        constexpr uint32_t kBattleUnits = 0x54f3a0, kBattleUnitSize = 0x220, kBattleUnitCount = 16;
+        // A battle's turn: the acting unit toward the nearest live enemy while it is out of reach, then attacks
+        // (CIRCLE: the attack list, its first); every 4th second the turn ended (TRIANGLE).
+        void battleInput(const uint8_t *ram, uint64_t t)
+        {
+            // The unit acting: the camera's look-at point (0x73b1c0, x y z), which follows it in battle.
+            const float x = readF(ram, kCameraTarget), z = readF(ram, kCameraTarget + 8);
+            float best = 1e30f, ex = x, ez = z;
+            for (uint32_t k = 0; k < kBattleUnitCount; ++k)
+            {
+                const uint32_t b = kBattleUnits + kBattleUnitSize * k;
+                if ((ram[b] & 1) == 0)
+                    continue;
+                const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
+                const float d = (px - x) * (px - x) + (pz - z) * (pz - z);
+                if (d < best)
+                    best = d, ex = px, ez = pz;
+            }
+            const uint64_t phase = t % 240;
+            if (t % 60 == 0 && std::getenv("BOFDQ_BOT_TRACE"))
+            {
+                char text[160];
+                std::snprintf(text, sizeof text, "battle: unit (%.1f, %.1f), leader (%.1f, %.1f), enemy (%.1f, %.1f) at %.1f, camera %.2f",
+                              x, z, readF(ram, kPlayerX), readF(ram, kPlayerZ), ex, ez, std::sqrt(best), g_yaw);
+                log("", text);
+            }
+            if (phase < 200 && best > 100.0f && best < 1e29f && phase % 60 < 40)
+            {
+                steer(std::atan2(ex - x, ez - z));
+                g_buttons.store(0, std::memory_order_relaxed);
+                return;
+            }
+            release();
+            g_buttons.store(phase < 200 ? (phase % 20 < 6 ? kPadCircle : 0) : (phase < 206 ? kPadTriangle : 0),
+                            std::memory_order_relaxed);
+        }
+
+        std::vector<std::pair<float, float>> g_path;
+        size_t g_waypoint = 0;
+        int g_replans = 0, g_heldReplans = 0;
+
+        long argInt(const Step &s, size_t k, long fallback)
+        {
+            return k < s.args.size() ? std::strtol(s.args[k].c_str(), nullptr, 0) : fallback;
+        }
+        float argFloat(const Step &s, size_t k, float fallback)
+        {
+            return k < s.args.size() ? std::strtof(s.args[k].c_str(), nullptr) : fallback;
+        }
+
+        bool underControl() { return g_frame - g_lastControl <= 2; }
+
+        void next(const char *why = "done")
+        {
+            release();
+            log(why);
+            ++g_step;
+            g_begun = false;
+            g_counter = 0;
+        }
+        void fail(const std::string &why)
+        {
+            release();
+            if (g_step < g_steps.size() && g_steps[g_step].optional)
+            {
+                log("gave up, on: ", why);
+                next("skipped");
+                return;
+            }
+            log("stopped: ", why);
+            g_stopped = true;
+        }
+
+        void load(const char *path)
+        {
+            std::ifstream in(path);
+            if (!in)
+            {
+                std::fprintf(stderr, "[bofdq:bot] cannot read %s\n", path);
+                return;
+            }
+            std::string text;
+            int line = 0;
+            while (std::getline(in, text))
+            {
+                ++line;
+                if (const auto hash = text.find('#'); hash != std::string::npos)
+                    text.resize(hash);
+                std::istringstream words(text);
+                Step s;
+                s.line = line;
+                if (!(words >> s.op))
+                    continue;
+                if (s.op.size() > 1 && s.op.back() == '?')
+                {
+                    s.op.pop_back();
+                    s.optional = true;
+                }
+                for (std::string w; words >> w;)
+                    s.args.push_back(w);
+                g_steps.push_back(s);
+            }
+            std::printf("[bofdq:bot] %zu steps from %s\n", g_steps.size(), path);
+        }
+
+        // The exit to `to` from the area the game is in: the spawn point here of `to`'s exit back (nearest found).
+        bool exitPoint(uint16_t here, uint16_t to, float &x, float &z, float &facing)
+        {
+            for (size_t i = 0; i < bofdq::cheats::kWarpCount; ++i)
+            {
+                const auto &w = bofdq::cheats::kWarps[i];
+                if (w.to == here && w.from == to)
+                {
+                    x = w.x;
+                    z = w.y;
+                    facing = w.facing;
+                    return true;
+                }
+            }
+            return false;
+        }
+    } // namespace
+
+    bool start(bozo::host::FreeHost &host)
+    {
+        const char *script = std::getenv("BOFDQ_BOT");
+        if (!script || !*script)
+            return false;
+        g_host = &host;
+        load(script);
+        host.libraries().pad.input = &g_pad;
+        return true;
+    }
+
+    void noteControl() { g_lastControl = g_frame; }
+    bool finished() { return g_finished; }
+
+    void frame(uint8_t *ram, uint64_t frameNumber)
+    {
+        g_frame = frameNumber;
+        const float x = readF(ram, kPlayerX), z = readF(ram, kPlayerZ);
+        g_yaw = readF(ram, kCameraYaw);
+        learn(x, z);
+        if (g_stopped || g_finished)
+            return;
+        if (g_step >= g_steps.size())
+        {
+            g_finished = true;
+            log("script over");
+            return;
+        }
+        const Step &s = g_steps[g_step];
+        if (!g_begun)
+        {
+            g_begun = true;
+            g_stepStart = g_frame;
+            g_stuck = 0;
+            g_tryDir = 0;
+            g_path.clear();
+            g_waypoint = 0;
+            log("begins");
+        }
+        const uint64_t age = g_frame - g_stepStart;
+        const uint16_t area = read16(ram, kArea);
+        const uint32_t mode = read16(ram, kGameMode) & 0xffu;
+        auto timedOut = [&](long limit) { return age > static_cast<uint64_t>(limit); };
+
+        // A battle in the middle of a walk (an enemy met on the way): fought as the fight step does, the step's clock
+        // stopped meanwhile.
+        if (mode == 3 && (s.op == "go" || s.op == "exit" || s.op == "talk"))
+        {
+            ++g_stepStart;
+            if (!g_inBattle)
+                log("a battle on the way");
+            g_inBattle = true;
+            battleInput(ram, g_frame);
+            return;
+        }
+        if (g_inBattle)
+        {
+            g_inBattle = false;
+            g_path.clear();
+            log("the battle is over");
+        }
+
+        if (s.op == "wait")
+        {
+            if (timedOut(argInt(s, 0, 60)))
+                next();
+        }
+        else if (s.op == "press")
+        {
+            const long hold = argInt(s, 1, 6);
+            const uint16_t b = buttonOf(s.args.empty() ? "" : s.args[0]);
+            g_buttons.store(static_cast<long>(age) < hold ? b : 0, std::memory_order_relaxed);
+            if (static_cast<long>(age) >= 2 * hold)
+                next();
+        }
+        else if (s.op == "control")
+        {
+            if (underControl())
+                next();
+            else if (timedOut(argInt(s, 0, 6000)))
+                fail("not under control");
+        }
+        else if (s.op == "area")
+        {
+            const uint16_t want = static_cast<uint16_t>(std::strtoul(s.args.empty() ? "0" : s.args[0].c_str(), nullptr, 16));
+            if (area == want)
+                next();
+            else if (timedOut(argInt(s, 1, 6000)))
+                fail("not in " + bofdq::cheats::areaName(want) + " (in " + bofdq::cheats::areaName(area) + ")");
+        }
+        else if (s.op == "play")
+        {
+            // CROSS every 30 frames (6 held) through the event's messages, until Ryu is under control for a second (not
+            // under control: CROSS again would talk again).
+            // A button named after the frames (UP, DOWN) is pressed before each CROSS: a menu's answer other than its first.
+            const uint16_t before = s.args.size() > 1 ? buttonOf(s.args[1]) : 0;
+            const uint64_t t = age % 30;
+            g_buttons.store(underControl() ? 0 : t < 6 ? kPadCross : (before && t >= 14 && t < 20) ? before : 0,
+                            std::memory_order_relaxed);
+            g_counter = underControl() ? g_counter + 1 : 0;
+            if (g_counter >= 60 && age > 60)
+                next();
+            else if (age >= static_cast<uint64_t>(argInt(s, 0, 12000)))
+                next("time up, the event goes on"); // (the next steps wait for control themselves)
+        }
+        else if (s.op == "fight")
+        {
+            // In battle (mode 3): attack with CIRCLE; every 4th second end the turn (TRIANGLE). Over once out of it.
+            const bool battle = mode == 3;
+            if (battle)
+            {
+                g_counter = 0;
+                battleInput(ram, age);
+            }
+            else
+            {
+                g_buttons.store(0, std::memory_order_relaxed);
+                if (++g_counter > 120 && age > 180)
+                    next(underControl() ? "done (under control)" : "done");
+            }
+            if (timedOut(argInt(s, 0, 6000)))
+                fail("the battle did not end");
+        }
+        else if (s.op == "go" || s.op == "exit" || s.op == "talk")
+        {
+            const bool exiting = s.op == "exit", talking = s.op == "talk";
+            uint16_t to = 0;
+            float tx = argFloat(s, 0, 0), tz = argFloat(s, 1, 0), across = 0;
+            if (exiting)
+            {
+                to = static_cast<uint16_t>(std::strtoul(s.args.empty() ? "0" : s.args[0].c_str(), nullptr, 16));
+                if (area == to)
+                {
+                    next();
+                    return;
+                }
+            }
+            const long limit = argInt(s, exiting ? 1 : talking ? 2 : 3, exiting ? 3600 : 1800);
+            if (timedOut(limit))
+            {
+                char text[96];
+                std::snprintf(text, sizeof text, "at (%.1f, %.1f), not (%.1f, %.1f)", x, z, tx, tz);
+                fail(text);
+                return;
+            }
+            if (age % 120 == 60 || std::getenv("BOFDQ_BOT_TRACE"))
+            {
+                char text[200];
+                std::snprintf(text, sizeof text, "at (%.1f, %.1f) for (%.1f, %.1f), waypoint %zu of %zu, %s, mode %u, camera %.2f, stick %u %u",
+                              x, z, tx, tz, g_waypoint, g_path.size(), underControl() ? "under control" : "not under control",
+                              mode, g_yaw, unsigned(g_lx.load()), unsigned(g_ly.load()));
+                log("", text);
+            }
+            if (!underControl() && talking && g_counter > 0)
+            {
+                next(); // (the talk began: a play step reads it)
+                return;
+            }
+            if (!underControl())
+            {
+                // (an event, a message, a load, a door: the stick waits, a message is read on; not while the leader
+                // attacks, a field attack being CROSS outside the towns: that would only attack again)
+                release();
+                const bool attacking = ram[kPlayer + 4] == kMoveAttack && g_frame - g_lastControl < 120; // (longer: a
+                // screen over the attack, a tutorial)
+                uint16_t press = mode == 0 && !attacking && g_frame - g_lastControl > 30 && age % 30 < 6 ? kPadCross : 0;
+                // 20 s without control and CROSS not helping: a screen closed by START (the dungeons' tutorials).
+                if (mode == 0 && g_frame - g_lastControl > 1200 && age % 120 >= 60 && age % 120 < 66)
+                {
+                    press = kPadStart;
+                    if (age % 120 == 60)
+                        log("no control for 20 s: START");
+                }
+                g_buttons.store(press, std::memory_order_relaxed);
+                return;
+            }
+            if (g_nav.area != area)
+                loadNav(ram, area);
+            if (exiting && !exitSegment(ram, to, x, z, tx, tz, across))
+            {
+                fail("no exit from " + bofdq::cheats::areaName(area) + " to " + bofdq::cheats::areaName(to));
+                return;
+            }
+            const float radius = exiting ? 3.0f : talking ? 12.0f : argFloat(s, 2, 8.0f);
+            const float dx = tx - x, dz = tz - z;
+            if (talking && (g_counter > 0 || dx * dx + dz * dz <= radius * radius))
+            {
+                // Near: toward the one to talk to, CROSS until the talk takes control.
+                g_counter = 1;
+                steer(std::atan2(dx, dz));
+                if (dx * dx + dz * dz < 25.0f)
+                    release();
+                g_buttons.store((age % 20) < 4 ? kPadCross : 0, std::memory_order_relaxed);
+                return;
+            }
+            if (dx * dx + dz * dz <= radius * radius)
+            {
+                if (!exiting)
+                {
+                    next();
+                    return;
+                }
+                // At the exit's middle: on across it (a door's CROSS on the way) until the area changes.
+                steer(across);
+                g_buttons.store((age % 30) < 6 ? kPadCross : 0, std::memory_order_relaxed);
+                return;
+            }
+            // The path: planned at the start, again when held (2 s without a stride) or every 10 s.
+            if (g_path.empty() || g_stuck > 120 || age % 600 == 0)
+            {
+                if (g_stuck > 120 && ++g_heldReplans >= 3)
+                {
+                    g_heldReplans = 0;
+                    // Held at a door: shut (locked, or opened elsewhere); the next path goes round it.
+                    for (size_t k = 0; k < g_nav.segments.size(); ++k)
+                        if (isDoor(g_nav.segments[k]) && !g_nav.shut[k] && segmentDistance(g_nav.segments[k], x, z) < 12.0f)
+                        {
+                            g_nav.shut[k] = 1;
+                            char text[96];
+                            std::snprintf(text, sizeof text, "the door %04x at (%.0f, %.0f) is shut", g_nav.segments[k].kind,
+                                          (g_nav.segments[k].x0 + g_nav.segments[k].x1) / 2,
+                                          (g_nav.segments[k].z0 + g_nav.segments[k].z1) / 2);
+                            log("", text);
+                        }
+                }
+                g_path = plan(ram, x, z, tx, tz);
+                g_waypoint = 0;
+                g_stuck = 0;
+                if (g_path.empty())
+                    g_path.push_back({tx, tz}); // (no way found: straight on)
+            }
+            while (g_waypoint + 1 < g_path.size())
+            {
+                const float wx = g_path[g_waypoint].first - x, wz = g_path[g_waypoint].second - z;
+                if (wx * wx + wz * wz > 9.0f)
+                    break;
+                ++g_waypoint;
+            }
+            const auto [wx, wz] = g_path[g_waypoint];
+            steer(std::atan2(wx - x, wz - z));
+            // (a door opens on CROSS; held a second, CROSS too: a door that is an object, a panel)
+            // Held at a door (the game's "decide", CROSS, facing it opens it: Pl_decide_scr_check), or in a town held
+            // anywhere (a door that is an object); a dungeon's CROSS elsewhere is an attack.
+            const bool town = (area >> 12) == 1;
+            bool atDoor = false;
+            for (const Segment &g : g_nav.segments)
+                if (isDoor(g) && segmentDistance(g, x, z) < 8.0f)
+                    atDoor = true;
+            g_buttons.store((nearDoor(x, z) || (g_stuck > 30 && (town || atDoor))) && (age % 30) < 6 ? kPadCross : 0,
+                            std::memory_order_relaxed);
+        }
+        else if (s.op == "npcs")
+        {
+            log("people:", people(ram));
+            next();
+        }
+        else if (s.op == "warp")
+        {
+            if (g_counter == 0)
+            {
+                const std::string &arg = s.args.empty() ? std::string("0") : s.args[0];
+                char *end = nullptr;
+                const unsigned want = static_cast<unsigned>(std::strtoul(arg.c_str(), &end, 16));
+                unsigned nth = end && *end == ':' ? static_cast<unsigned>(std::strtoul(end + 1, nullptr, 10)) : 0u;
+                size_t found = bofdq::cheats::kWarpCount;
+                for (size_t i = 0; i < bofdq::cheats::kWarpCount && found == bofdq::cheats::kWarpCount; ++i)
+                    if (bofdq::cheats::kWarps[i].to == want && nth-- == 0)
+                        found = i;
+                if (found == bofdq::cheats::kWarpCount)
+                {
+                    fail("no destination in " + arg);
+                    return;
+                }
+                bofdq::cheats::requestWarp(found);
+                g_counter = static_cast<int>(want) + 1;
+            }
+            else if (area == static_cast<uint16_t>(g_counter - 1) && underControl() && age > 120)
+                next();
+            else if (timedOut(3000))
+                fail("the warp was not made");
+        }
+        else if (s.op == "cheat")
+        {
+            const std::string name = s.args.empty() ? "" : s.args[0];
+            const bool on = s.args.size() < 2 || s.args[1] == "on";
+            using bofdq::cheats::Cheat;
+            if (name == "hp") bofdq::cheats::setEnabled(Cheat::InfiniteHp, on);
+            else if (name == "ap") bofdq::cheats::setEnabled(Cheat::InfiniteAp, on);
+            else if (name == "kills") bofdq::cheats::setEnabled(Cheat::OneHitKills, on);
+            else if (name == "dcounter") bofdq::cheats::setEnabled(Cheat::FreezeDCounter, on);
+            next();
+        }
+        else if (s.op == "save")
+        {
+            if (!s.args.empty())
+            {
+                std::error_code ignored; // (the state's folder made first)
+                const std::filesystem::path parent = std::filesystem::path(s.args[0]).parent_path();
+                if (!parent.empty())
+                    std::filesystem::create_directories(parent, ignored);
+                g_host->requestSave(s.args[0]);
+            }
+            next();
+        }
+        else if (s.op == "end")
+        {
+            g_finished = true;
+            log("end");
+        }
+        else
+            fail("unknown step " + s.op);
+    }
+} // namespace bofdq::bot
