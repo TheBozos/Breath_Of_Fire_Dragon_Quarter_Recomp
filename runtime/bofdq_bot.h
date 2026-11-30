@@ -4,6 +4,7 @@
 //                      N frames at most (1800)
 //   exit AREA [N]      leave by the exit to AREA (hex, as the warp's): along a path through the area's walls to the exit
 //                      segment of its warp_tbl entry to AREA, then across it until the game is in AREA (N frames, 3600)
+//   exit AREA N far    the same, by the way out to AREA farthest from where the step began (two ways to one area)
 //   talk X Z [N]       walk up to (X, Z) (someone, a panel), toward it with CROSS until a talk takes control (N, 1800)
 //   play [N] [BTN]     let an event play: CROSS every 30 frames until Ryu is under control again (N, 12000; then on),
 //                      BTN (UP, DOWN) pressed between: a menu answered with other than its first choice

@@ -431,21 +431,24 @@ namespace bofdq::bot
 
         // The exit segment of this area to `to` (its warp_tbl entry's destination): its middle, and the direction
         // across it away from (x, z).
-        bool exitSegment(const uint8_t *ram, uint16_t to, float x, float z, float &mx, float &mz, float &across)
+        // `far`: the one farthest from where the step began (an area with two ways to the same one: the other).
+        float g_startX = 0, g_startZ = 0;
+        bool exitSegment(const uint8_t *ram, uint16_t to, float x, float z, float &mx, float &mz, float &across, bool far = false)
         {
             const uint32_t header = read32(ram, kAreaHeader), table = header ? read32(ram, header) : 0;
             float best = 1e30f;
             bool found = false;
             for (const Segment &g : g_nav.segments)
             {
-                if ((g.kind & 0xff00u) != 0x2100u || !table)
+                if ((g.kind & 0xf000u) != 0x2000u || g.door || !table) // (a way out: 0x21NN an edge, 0x24NN/0x25NN a lift, 0x26NN a door, ...)
                     continue;
                 const uint32_t index = g.kind & 0xffu;
                 const uint16_t dest = static_cast<uint16_t>(read32(ram, table + 16 * index) & 0xffffu);
                 if (dest != to)
                     continue;
                 const float cx = (g.x0 + g.x1) / 2, cz = (g.z0 + g.z1) / 2;
-                const float d = (cx - x) * (cx - x) + (cz - z) * (cz - z);
+                const float d = far ? -((cx - g_startX) * (cx - g_startX) + (cz - g_startZ) * (cz - g_startZ))
+                                    : (cx - x) * (cx - x) + (cz - z) * (cz - z);
                 if (d < best)
                 {
                     best = d;
@@ -503,19 +506,26 @@ namespace bofdq::bot
             return false;
         }
 
-        // The battle's enemies (btl_enemy_count's table: records of 0x220 bytes at 0x54f3a0, byte 0 bit 0 alive; x +0x10,
-        // z +0x18).
-        constexpr uint32_t kBattleUnits = 0x54f3a0, kBattleUnitSize = 0x220, kBattleUnitCount = 16;
-        // A battle's turn: the acting unit toward the nearest live enemy while it is out of reach, then attacks
-        // (CIRCLE: the attack list, its first); every 4th second the turn ended (TRIANGLE).
+        // A battle's units (game00's Bpe_ptr_get): the party's 0..2, records of 0x1c0 bytes at 0x5508e0; the enemies'
+        // 3..12, records of 0x220 bytes at 0x54f3a0 (btl_enemy_count's table). Byte 0 bit 0: alive; x +0x10, z +0x18.
+        // The unit acting: the pointer at gp - 0x6e1c (0x2bb154).
+        constexpr uint32_t kBattleParty = 0x5508e0, kBattlePartySize = 0x1c0, kBattleEnemies = 0x54f3a0,
+                           kBattleEnemySize = 0x220, kBattleEnemyCount = 10, kBattleActing = 0x2bb154;
+        // A battle's turn: the party's acting unit toward the nearest live enemy while it is out of reach, then attacks
+        // (CIRCLE: the attack list, its first); every 4th second the turn ended (TRIANGLE). The enemies' turns: nothing.
         void battleInput(const uint8_t *ram, uint64_t t)
         {
-            // The unit acting: the camera's look-at point (0x73b1c0, x y z), which follows it in battle.
-            const float x = readF(ram, kCameraTarget), z = readF(ram, kCameraTarget + 8);
-            float best = 1e30f, ex = x, ez = z;
-            for (uint32_t k = 0; k < kBattleUnitCount; ++k)
+            const uint32_t acting = read32(ram, kBattleActing) & 0x1ffffffu;
+            if (acting < kBattleParty || acting >= kBattleParty + 3 * kBattlePartySize)
             {
-                const uint32_t b = kBattleUnits + kBattleUnitSize * k;
+                release();
+                return;
+            }
+            const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
+            float best = 1e30f, ex = x, ez = z;
+            for (uint32_t k = 0; k < kBattleEnemyCount; ++k)
+            {
+                const uint32_t b = kBattleEnemies + kBattleEnemySize * k;
                 if ((ram[b] & 1) == 0)
                     continue;
                 const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
@@ -527,18 +537,18 @@ namespace bofdq::bot
             if (t % 60 == 0 && std::getenv("BOFDQ_BOT_TRACE"))
             {
                 char text[160];
-                std::snprintf(text, sizeof text, "battle: unit (%.1f, %.1f), leader (%.1f, %.1f), enemy (%.1f, %.1f) at %.1f, camera %.2f",
-                              x, z, readF(ram, kPlayerX), readF(ram, kPlayerZ), ex, ez, std::sqrt(best), g_yaw);
+                std::snprintf(text, sizeof text, "battle: unit %u at (%.1f, %.1f), enemy (%.1f, %.1f) at %.1f, camera %.2f",
+                              (acting - kBattleParty) / kBattlePartySize, x, z, ex, ez, std::sqrt(best), g_yaw);
                 log("", text);
             }
-            if (phase < 200 && best > 100.0f && best < 1e29f && phase % 60 < 40)
+            if (phase < 200 && best > 64.0f && best < 1e29f && phase % 60 < 45)
             {
                 steer(std::atan2(ex - x, ez - z));
                 g_buttons.store(0, std::memory_order_relaxed);
                 return;
             }
             release();
-            g_buttons.store(phase < 200 ? (phase % 20 < 6 ? kPadCircle : 0) : (phase < 206 ? kPadTriangle : 0),
+            g_buttons.store(phase < 200 ? (phase % 20 < 6 ? kPadCircle : 0) : ((phase < 206 || (phase >= 215 && phase < 221)) ? kPadTriangle : 0), // (twice: an open list cancelled, then the turn ended)
                             std::memory_order_relaxed);
         }
 
@@ -665,6 +675,8 @@ namespace bofdq::bot
             g_tryDir = 0;
             g_path.clear();
             g_waypoint = 0;
+            g_startX = x;
+            g_startZ = z;
             log("begins");
         }
         const uint64_t age = g_frame - g_stepStart;
@@ -791,8 +803,7 @@ namespace bofdq::bot
                 // (an event, a message, a load, a door: the stick waits, a message is read on; not while the leader
                 // attacks, a field attack being CROSS outside the towns: that would only attack again)
                 release();
-                const bool attacking = ram[kPlayer + 4] == kMoveAttack && g_frame - g_lastControl < 120; // (longer: a
-                // screen over the attack, a tutorial)
+                const bool attacking = ram[kPlayer + 4] == kMoveAttack; // (a screen over an attack, a tutorial: START below)
                 uint16_t press = mode == 0 && !attacking && g_frame - g_lastControl > 30 && age % 30 < 6 ? kPadCross : 0;
                 // 20 s without control and CROSS not helping: a screen closed by START (the dungeons' tutorials).
                 if (mode == 0 && g_frame - g_lastControl > 1200 && age % 120 >= 60 && age % 120 < 66)
@@ -806,12 +817,13 @@ namespace bofdq::bot
             }
             if (g_nav.area != area)
                 loadNav(ram, area);
-            if (exiting && !exitSegment(ram, to, x, z, tx, tz, across))
+            const bool far = exiting && std::find(s.args.begin(), s.args.end(), "far") != s.args.end();
+            if (exiting && !exitSegment(ram, to, x, z, tx, tz, across, far))
             {
                 fail("no exit from " + bofdq::cheats::areaName(area) + " to " + bofdq::cheats::areaName(to));
                 return;
             }
-            const float radius = exiting ? 3.0f : talking ? 12.0f : argFloat(s, 2, 8.0f);
+            const float radius = exiting ? 6.0f : talking ? 12.0f : argFloat(s, 2, 8.0f);
             const float dx = tx - x, dz = tz - z;
             if (talking && (g_counter > 0 || dx * dx + dz * dz <= radius * radius))
             {

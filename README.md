@@ -53,6 +53,10 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/bosch_joins.png" width="420"> | <img src="docs/screenshots/x010_tracks.png" width="420"> |
 
+| A freight tunnel battle, played by the bot (Bosch's Thrust) | Lift to BioCorp 2 (X036) |
+|---|---|
+| <img src="docs/screenshots/tunnel_battle.png" width="420"> | <img src="docs/screenshots/x036_lift.png" width="420"> |
+
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
 ## Status

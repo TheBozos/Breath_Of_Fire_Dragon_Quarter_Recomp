@@ -180,6 +180,14 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   is answered natively so such a slot's sound list reads as empty, but its drawing still fails: warps are safe among
   the areas the story has reached (X000..X030 swept from the first area).
 
+## sqrt
+
+The game's `sqrt` (0x207c80) is libm's double one with software doubles: the argument in a0, the result in v0.
+BozoEngine binds `sqrt` by name to Twisted Metal: Black's float form (f12 -> f0) unless `softDouble` is set, which the
+port does: unset, it handed back its argument, a distance squared. Found at X036's lift (Lift to BioCorp 2): the walk
+off the lift (frames = sqrt(distance squared) / 0.2) ran 2000 frames instead of 100, past the map's edge, where the
+scenery's visibility block (Player_init's, 300-unit blocks at 0x73b330) held nothing: an empty grey area.
+
 ## The story bot (runtime/bofdq_bot.cpp, BOFDQ_BOT=<script>)
 
 Plays through the story headless from a save state (`--load-state`), as player 1's pad, by a script of goals (the
@@ -207,20 +215,20 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   (0x20 an automatic door, opened by `Door_move` within 30 units; 0x80 locked).
 - **Tutorial screens** ("TUTORIAL: Encounters", "Return to game") close on START, not CROSS: after 20 s without
   control the bot presses START.
-- **Battles** (game mode 3): the enemies' units are `btl_enemy_count`'s table, 0x220-byte records at 0x54f3a0 (byte
-  0 bit 0 alive; x +0x10, z +0x18). Not found yet: which party unit is acting (the camera's look-at, 0x73b1c0, follows
-  the enemy as often as the unit) and how a battle is declared won (clearing the alive bits and the HP of
-  `Em_status_w` does not end it: the end is in the battle overlay). The bot attacks (CIRCLE) and ends the turn
-  (TRIANGLE); the freight tunnel's first battle, where the Nugget keeps out of reach, does not end that way yet.
-- **Control**: `Pl_map_check` (called each frame the player has control) tells the bot; a step's stick waits otherwise,
-  and messages are read on with CROSS. A menu's choice other than its first: `play N UP` (UP from the first wraps to the
-  last: Zeno's "No Questions"). A battle met on a walk (game mode 3) is fought (CIRCLE, TRIANGLE to end the turn).
+- **Battles** (game mode 3) are game00's (`Game_battle`, phases from the table at 0x10777f0: battle_init, put, turn,
+  phase, move, comnd, select, action, loop, demo, end; its work at 0x550ee0, +0 the phase). The units (`Bpe_ptr_get`):
+  the party's 0..2, 0x1c0-byte records at 0x5508e0; the enemies' 3..12, 0x220-byte records at 0x54f3a0
+  (`btl_enemy_count`'s table). Byte 0 bit 0: alive; x +0x10, z +0x18. The unit acting: the pointer at gp - 0x6e1c
+  (0x2bb154; `_gp` = 0x2c1f70). The bot moves the acting party unit toward the nearest live enemy until within 8
+  units, attacks (CIRCLE, the first of the attack list), ends the turn (TRIANGLE) every 4 s, and leaves the enemies'
+  turns alone; the victory screens are read on with CROSS.
 
 The opening, played this way from the first save (Ranger HQ 1F, T007): out of the locker rooms to T008; the guard
 ("Captain Zeno is waiting for you"); Bosch at Zeno's door, the briefing (the high-speed lift, BioCorp's cargo), "No
 Questions"; the Ranger in the office (bait and bombs); the guarded door, now open, to T009; T00A; the lift port's
 stairs, where Bosch joins and leads; X010's tracks (`tools/bot/opening.bot`). Then by hand-made steps: X010's shutter
-(CROSS at it), the encounters tutorial (START), the first battle (Dukes and Nuggets), where the bot stops for now.
+(CROSS at it), the encounters tutorial (START), three battles (Dukes and Nuggets, won under the HP/AP/one-hit cheats),
+out to X036.
 
 ## Movies (runtime/bofdq_movie.cpp)
 

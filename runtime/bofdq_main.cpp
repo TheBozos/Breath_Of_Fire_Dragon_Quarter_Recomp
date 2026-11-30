@@ -110,6 +110,10 @@ int main(int argc, char **argv)
     host.libraries().mpegOptions.referenceLayout = false;
     host.libraries().mpegOptions.paced = true;
     host.libraries().mpegOptions.sdkNodata = false;
+    // The game's sqrt (0x207c80) is libm's double one, software doubles: the argument in a0, the result in v0 (not
+    // Twisted Metal: Black's float in f12 -> f0). Otherwise it hands back its argument: a distance squared (the lift's
+    // walk off in X036 ran 2000 frames instead of 100, off the map).
+    host.libraries().softDouble = true;
     d.setFunctions(bofdq_function_table, bofdq_function_count, bofdq_resume_table, bofdq_resume_count);
     bozo::port::Registry registry;
     bofdq::install(d.runtime(), registry);
