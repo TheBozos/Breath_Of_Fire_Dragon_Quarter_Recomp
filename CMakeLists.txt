@@ -48,7 +48,11 @@ execute_process(
 if(NOT bofdq_prepare_result EQUAL 0)
   message(FATAL_ERROR "tools/bofdq_prepare.py failed:\n${bofdq_prepare_output}")
 endif()
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/tools/bofdq_prepare.py ${bofdq_elf})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  ${CMAKE_SOURCE_DIR}/tools/bofdq_prepare.py ${CMAKE_SOURCE_DIR}/tools/wrap_elf.py ${bofdq_elf})
+# The overlay modules (game00.bin, commu00.bin, the magic, the areas): one generated image each, listed from the disc at
+# configure time (re-run cmake after changing tools/bofdq_prepare.py).
+include(${bofdq_prep}/bofdq_modules.cmake) # bofdq_modules: name:files ...
 
 file(GLOB bofdq_port_sources CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/runtime/bofdq_*.cpp)
 
@@ -60,6 +64,11 @@ add_custom_command(OUTPUT ${bofdq_externals}
   COMMAND bozo-externals ${bofdq_prep}/bofdq.elf ${bofdq_externals} --overrides ${bofdq_prep}/bofdq_overrides.txt
   DEPENDS bozo-externals ${bofdq_prep}/bofdq.elf ${CMAKE_SOURCE_DIR}/tools/bofdq_overrides_list.py ${bofdq_port_sources}
   COMMENT "Listing the externals of SLUS_204.99")
+# The overlays share the resident program's stubs and overrides, not its native instruction sites (resident addresses).
+set(bofdq_overlay_externals ${bofdq_prep}/bofdq_overlay_externals.txt)
+add_custom_command(OUTPUT ${bofdq_overlay_externals}
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/bofdq_overlay_externals.py ${bofdq_externals} ${bofdq_overlay_externals}
+  DEPENDS ${bofdq_externals} ${CMAKE_SOURCE_DIR}/tools/bofdq_overlay_externals.py)
 
 set(bofdq_chunks 32)
 set(bofdq_sources ${bofdq_gen}/bofdq_functions.h ${bofdq_gen}/bofdq_table.cpp)
@@ -76,6 +85,37 @@ add_custom_command(OUTPUT ${bofdq_sources}
           --no-comments --externals ${bofdq_externals} --report ${bofdq_prep}/bofdq_report.txt
   DEPENDS bozo-recomp ${bofdq_prep}/bofdq.elf ${bofdq_externals}
   COMMENT "Recompiling SLUS_204.99")
+
+# Each overlay module: its own prefix (its functions' names and tables), in as many files as its size asks.
+foreach(entry ${bofdq_modules})
+  string(REPLACE ":" ";" parts "${entry}")
+  list(GET parts 0 image)
+  list(GET parts 1 chunks)
+  set(files ${bofdq_gen}/${image}_functions.h ${bofdq_gen}/${image}_table.cpp)
+  math(EXPR last "${chunks} - 1")
+  foreach(i RANGE ${last})
+    if(i LESS 10)
+      list(APPEND files ${bofdq_gen}/${image}_00${i}.cpp)
+    else()
+      list(APPEND files ${bofdq_gen}/${image}_0${i}.cpp)
+    endif()
+  endforeach()
+  add_custom_command(OUTPUT ${files}
+    COMMAND bozo-recomp ${bofdq_prep}/${image}.elf ${bofdq_gen} --prefix ${image} --symbol-prefix ${image}_
+            --files ${chunks} --no-comments --externals ${bofdq_overlay_externals}
+            --report ${bofdq_prep}/${image}_report.txt
+    DEPENDS bozo-recomp ${bofdq_prep}/${image}.elf ${bofdq_overlay_externals}
+    COMMENT "Recompiling ${image}")
+  list(APPEND bofdq_sources ${files})
+endforeach()
+
+# The overlay registration: every module's tables, its identity and its address range (tools/bofdq_modules_gen.py).
+set(bofdq_modules_cpp ${bofdq_prep}/modules.cpp)
+add_custom_command(OUTPUT ${bofdq_modules_cpp}
+  COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tools/bofdq_modules_gen.py ${bofdq_prep}/bofdq_modules.txt ${bofdq_prep} ${bofdq_modules_cpp}
+  DEPENDS ${bofdq_prep}/bofdq_modules.txt ${CMAKE_SOURCE_DIR}/tools/bofdq_modules_gen.py
+  COMMENT "Listing the overlay modules")
+list(APPEND bofdq_sources ${bofdq_modules_cpp})
 add_custom_target(bofdq_generate DEPENDS ${bofdq_sources})
 
 add_library(bofdq_game STATIC ${bofdq_sources})

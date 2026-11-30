@@ -117,6 +117,8 @@ int main(int argc, char **argv)
         std::fprintf(stderr, "%s\n", error.c_str());
         return 2;
     }
+    const size_t modules = bofdq::registerModules(d.runtime());
+    std::printf("[bofdq] %zu overlay modules registered\n", modules);
 
     bozo::app::FramePacer pacer;
     pacer.setPaced(window);

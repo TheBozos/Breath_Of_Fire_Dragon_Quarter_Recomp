@@ -35,6 +35,9 @@ namespace bofdq
         // compiled code's instruction count instead).
         if (!std::getenv("BOFDQ_IOP_WORK_CLOCK"))
             sound->useWorkFreeClock();
+        // SNDDRV.IRX streams the voices and music (IMAGE/STREAM/*.ADS) itself through cdvdman (sceCdRead, its stream):
+        // the engine's native disc backend reads the disc image for it.
+        sound->useNativeDiscFiles();
         libraries.audioProvider = [](uint64_t cycle) { return sound->advanceTo(cycle); };
         libraries.sif.transfer = [](uint32_t address, const uint8_t *bytes, uint32_t count)
         { sound->writeBuffer(address, bytes, count); };

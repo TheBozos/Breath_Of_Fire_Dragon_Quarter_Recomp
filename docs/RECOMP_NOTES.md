@@ -17,8 +17,11 @@ found. Written as the work goes.
 - **Overlays**: 210 empty ELF sections name the code the game loads at run time, with their symbols (and relocation
   sections): `game00.bin` and `rtest00.bin` at `0x1000000`, `commu00.bin` and 84 `magic_*.bin` at `0x10c0000`, and the
   areas' 150 `xNNN.bin`, 40 `tNNN.bin` and 20 `eNNN.bin` at `0x1140000`. Their code is inside the disc's `.EMI`
-  archives (a header of 16-byte entries after a count and a 0x800 data start, e.g. `GAME00.EMI` begins with
-  `MATH_TBL`). The title and its menus run on the resident program: no overlay is needed to reach them.
+  archives: a count, the data's start (0x800), an 8-byte name (`GAME00.EMI`: `MATH_TBL`), then 16-byte entries (size,
+  2 KB sectors, type, load address), the data following one another, sector-aligned. A code entry is a CodeWarrior
+  **MWo3 module** (Onimusha's format: a 0x40-byte header with its load address, text, data and BSS sizes and its
+  name, the code from +0x80), linked at its slot and loaded there with its header. The title, its menus and the name
+  entry run on the resident program; `Scenario` then jumps into `game00.bin` (`0x1067e00`, `sce01`).
 - Same Capcom libraries as Onimusha: Warlords (721 function names shared): the task system (`Task_*`), the ordering
   table (`Ot_clear`, `Ot_draw`), `Moji_*` text, `Cd_*` reading, `Pad_*`, `Movie_play` (Sony's ezmpeg sample player),
   and the Capcom sound driver's EE client (`CpEEInit_RpcClient`, `CpCall_IOPSndDriver`).
@@ -32,6 +35,12 @@ found. Written as the work goes.
 - `tools/bofdq_prepare.py` (CMake, at configure time) writes `build/bozo/bofdq_prep/bofdq.elf`: the SHA-1 checked, the
   `main` section described as its EE code only (`0x100000`..`0x26e700`), the empty overlay sections not executable and
   their program headers dropped.
+- **Overlays**: the same script finds every MWo3 module in the disc's EMI archives (302 distinct: `game00`, `rtest00`,
+  `commu00`, 89 magic, 210 areas) and wraps each into its own ELF (`tools/wrap_elf.py`, Onimusha_Recomp's) with its ELF
+  section's FUNC symbols (all kept: every one ends in a return or a jump in the disc's bytes). Each is recompiled under
+  its own prefix (`game00` in 8 files), and `tools/bofdq_modules_gen.py` writes `bofdq::registerModules`: the runtime
+  calls a module's code only while its 64-byte header is at its load address (`FunctionTable::addModule`), so the
+  modules sharing a slot (0x1000000, 0x10c0000, 0x1140000) are told apart by what the game loaded there.
 - `tools/bofdq_overrides_list.py` lists the port's `registerFunction(0x...)` overrides and `case 0x...u: // native
   site` lines of `runtime/`; `bozo-externals` adds the library and kernel stubs from the ELF's symbols; `bozo-recomp`
   translates `bofdq.elf` into 32 files (`build/bozo/bofdq_gen/`).
@@ -75,6 +84,12 @@ Each was a stop of the headless runner.
    CONTINUE / OPTIONS.
 9. **New Game** (CROSS on NEW GAME): the code name registration screen (Ryu's ID card, the keyboard) on the resident
    program, no overlay yet. Its drawing needed the texture store, the CLUT grid, REGION_REPEAT and AFAIL (below).
+10. **Into the game**: after the name, `Scenario` jumps into `game00.bin` (`0x1067e00`): the overlay modules (Build).
+    The opening scene then starts the sound driver's streams: SNDDRV.IRX reads the disc itself through cdvdman
+    (`sceCdRead`, its stream), which BozoEngine's native disc backend answers (`useNativeDiscFiles`), and imports
+    sysclib's strstr, wmemcopy and wmemset, added to BozoEngine (TheBozos/BozoEngine#173; the submodule pins that
+    commit until it is merged). The opening text ("This is a tiny tale of time") and the first dialogue box draw; the
+    scene's 3D (VU1 programs: `MSCAL` counted, not run) does not yet.
 
 ## Drawing (runtime/bofdq_gs.cpp, runtime/bofdq_tex.cpp)
 
