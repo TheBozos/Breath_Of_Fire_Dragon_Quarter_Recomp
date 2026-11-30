@@ -107,9 +107,13 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
 - The characters are drawn into the frame with their texture slot (block 0x24c0, the title logo's slot in the menus).
   Their outlines are an inflated dark mesh drawn with the destination alpha test (TEST DATE, DATM 1: only over pixels
   whose alpha is 0x80 and up, i.e. not over the character, written with alpha 0); the renderer has no such test yet, so
-  those draws are left out. The characters' shapes are also drawn into an off-screen 16-bit buffer (FBP 0xc8) sampled
-  later (their shadows): draws into buffers other than the three shown (FBP 0x00, 0x38, 0x70) are left out for now
-  (drawn into the frame, that buffer's clear and passes had darkened the whole scene).
+  those draws are left out.
+- **Shadows**: the characters are also drawn into an off-screen 16-bit buffer (FBP 0xc8, block 0x1900, 512 x 256 by
+  its context's SCISSOR, its own XYOFFSET), which the floor's pass then reads as its texture (TEX0 at block 0x1900, set
+  by A+D packets VU1 kicks, with projected STQ). Natively that buffer is the renderer's auxiliary image 1
+  (`Material::target` / `source`, `fromFrame`): the draws into it put its pixels over the screen's space, the reads
+  sample it. Draws into other buffers than the three shown (FBP 0x00, 0x38, 0x70) and that one are left out (drawn into
+  the frame, the shadow buffer's clear and passes had darkened the whole scene).
 - `BOFDQ_VU1_TRACE=1` (programs as they change, UNPACK forms), `BOFDQ_SKIP_DRAWS=a-b,...` (the frame's draws left out),
   the draw log's `fbp`.
 - Speed (the opening at 60 frames a second; `PS2X_PROFILE=<from>:<to>:<file>` samples the window build): the programs

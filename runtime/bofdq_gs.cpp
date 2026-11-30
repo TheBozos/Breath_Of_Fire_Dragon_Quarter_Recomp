@@ -39,6 +39,10 @@ namespace bofdq::gs
             return level;
         }
 
+        // The shadows' buffer: FBP 0xc8 (block 0x1900), the renderer's auxiliary image 1.
+        constexpr uint32_t kShadowPage = 0xc8;
+        constexpr uint8_t kShadowImage = 1;
+
         struct GsVertex
         {
             float x, y, z, s, t, q, u, v, fog;
@@ -69,6 +73,9 @@ namespace bofdq::gs
             // TEST's AFAIL FB_ONLY / RGB_ONLY: the pixels the alpha test fails still write their colour (only Z is kept).
             // A batch that writes Z draws its colour without the test, then its depth alone with the test.
             bool depthPass = false;
+            // The batch draws into the shadows' buffer (its pixels, targetW x targetH, put over the screen's space).
+            bool toTarget = false;
+            float targetW = 512, targetH = 256;
             std::shared_ptr<const bozo::render::Texture> texture;
             std::vector<Vertex> batch;
             float clip[4] = {};
@@ -205,8 +212,8 @@ namespace bofdq::gs
                                     : tfx == 3 ? Material::TextureFunction::Highlight2
                                                : Material::TextureFunction::Modulate;
                 m.textureAlpha = (tex0 >> 34 & 1u) != 0;
-                gs.texture = bofdq::tex::fromTex0(tex0);
-                if (!gs.texture)
+                gs.texture = (tex0 & 0x3fffu) == kShadowPage * 32u ? nullptr : bofdq::tex::fromTex0(tex0);
+                if (!gs.texture && (tex0 & 0x3fffu) != kShadowPage * 32u) // (the shadows' buffer: the renderer's image)
                 {
                     ++gs.missingTextures;
                     gs.skip = true; // not uploaded (a frame buffer read back, or texels sent another way): not drawn yet
@@ -269,10 +276,30 @@ namespace bofdq::gs
             // The frame buffers the game shows are its three 512 x 224 CT32 buffers (FBP 0x00, 0x38, 0x70:
             // set_dbuff_sub's triple buffer). A draw into another buffer renders to a texture (the characters' shapes
             // into a 16-bit image at FBP 0xc8, sampled later for their shadows): not drawn into the frame yet.
+            // The shadows' buffer (FBP 0xc8, block 0x1900: CT16S, 512 x 256 by its context's SCISSOR) is the renderer's
+            // auxiliary image 1: the characters drawn into it, then read by the floor's projected pass (TEX0 at block
+            // 0x1900, from VU1's packets). Another buffer is not known: its draws are left out.
+            gs.toTarget = false;
             {
                 const uint32_t fbp = static_cast<uint32_t>(gs.frame[c] & 0x1ffu);
-                if (fbp != 0x00 && fbp != 0x38 && fbp != 0x70)
+                if (fbp == kShadowPage)
+                {
+                    const uint64_t sc = gs.scissor[c];
+                    gs.toTarget = true;
+                    gs.targetW = static_cast<float>(((sc >> 16) & 0x7ff) + 1);
+                    gs.targetH = static_cast<float>(((sc >> 48) & 0x7ff) + 1);
+                    m.target = kShadowImage;
+                    m.targetWidth = static_cast<uint16_t>(gs.targetW);
+                    m.targetHeight = static_cast<uint16_t>(gs.targetH);
+                }
+                else if (fbp != 0x00 && fbp != 0x38 && fbp != 0x70)
                     gs.skip = true;
+            }
+            if (tme && (gs.tex0[c] & 0x3fffu) == kShadowPage * 32u)
+            {
+                m.fromFrame = 1;
+                m.source = kShadowImage;
+                gs.texture = nullptr;
             }
             const bool zte = (test >> 16) & 1u;
             const uint32_t ztst = (test >> 17) & 3u;
@@ -303,14 +330,24 @@ namespace bofdq::gs
                 m.fog = true;
                 m.fogColour = static_cast<uint32_t>(gs.fogcol & 0xffffffu);
             }
-            // SCISSOR on the frame, in primitive coordinates.
+            // SCISSOR in the frame's primitive coordinates (the vertices are put there whatever the context's XYOFFSET:
+            // toVertex); a draw into the shadows' buffer is held to it whole.
             const uint64_t sc = gs.scissor[c];
-            const float ox = static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f;
-            const float oy = static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f;
-            gs.clip[0] = ox + static_cast<float>(sc & 0x7ff);
-            gs.clip[2] = ox + static_cast<float>((sc >> 16) & 0x7ff) + 1.0f;
-            gs.clip[1] = oy + static_cast<float>((sc >> 32) & 0x7ff);
-            gs.clip[3] = oy + static_cast<float>((sc >> 48) & 0x7ff) + 1.0f;
+            const bozo::render::Screen s = screen();
+            if (gs.toTarget)
+            {
+                gs.clip[0] = s.originX;
+                gs.clip[1] = s.originY;
+                gs.clip[2] = s.originX + s.width;
+                gs.clip[3] = s.originY + s.height;
+            }
+            else
+            {
+                gs.clip[0] = s.originX + static_cast<float>(sc & 0x7ff);
+                gs.clip[2] = s.originX + static_cast<float>((sc >> 16) & 0x7ff) + 1.0f;
+                gs.clip[1] = s.originY + static_cast<float>((sc >> 32) & 0x7ff);
+                gs.clip[3] = s.originY + static_cast<float>((sc >> 48) & 0x7ff) + 1.0f;
+            }
             gs.material = m;
         }
 
@@ -321,8 +358,15 @@ namespace bofdq::gs
             const bozo::render::Screen s = screen();
             Vertex v;
             // Each context's own XYOFFSET, put in the frame's (XYOFFSET_1's) primitive coordinates.
-            v.x = g.x - static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f + s.originX;
-            v.y = g.y - static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f + s.originY;
+            v.x = g.x - static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f;
+            v.y = g.y - static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f;
+            if (gs.toTarget) // the buffer's pixels over the screen's space (the renderer maps it onto the image)
+            {
+                v.x *= s.width / gs.targetW;
+                v.y *= s.height / gs.targetH;
+            }
+            v.x += s.originX;
+            v.y += s.originY;
             v.z = g.z;
             v.rgba = g.rgba;
             v.fog = g.fog / 255.0f;

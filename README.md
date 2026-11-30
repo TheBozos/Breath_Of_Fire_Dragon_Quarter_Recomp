@@ -51,7 +51,8 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Title screen and main menu (NEW GAME / CONTINUE / OPTIONS) | ✅ |
 | New Game: code name registration screen | ✅ |
 | The opening scene in 3D: rooms and characters (VU1 microprograms translated to C++) | ✅ |
-| Character outlines (destination alpha test), shadows (render to texture), full speed | ⏳ |
+| Shadows (render to texture), 60 fps in the opening | ✅ |
+| Character outlines (destination alpha test) | ⏳ |
 | Gameplay | ⏳ |
 | Save states, memory-card saves | ⏳ |
 | Linux build | ⏳ |
