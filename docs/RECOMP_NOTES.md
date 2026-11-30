@@ -166,8 +166,10 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   control calls each frame, is answered natively and, when a warp is asked for, jumps into `Warp_set` instead, so a
   warp is made only while Ryu is under control. Without a window: `BOFDQ_WARP=<area hex>[:<n>][,...]`,
   `BOFDQ_WARP_AT=<frame>`, `BOFDQ_WARP_EVERY=<frames>` (a sweep).
-- **Infinite HP / AP**: `Sv_pl_data`, the party's records (0x118 bytes: HP +0x18 / max +0x64, AP +0x1c / max +0x6a).
+- **Infinite HP / AP**: `Save_work` (0x765340; `Sv_pl_data` is only its starting copy), the party's records (0x118 bytes: HP +0x18 / max +0x64, AP +0x1c / max +0x6a).
 - **One-hit kills**: `Em_status_w`, 20 enemy records of the same layout: a live one's HP kept at 1.
+- Checked in the first battle (X001, Old Waste Shaft 6F, reached with the warp): a hit of 47 put back to Ryu's 120 the
+  next frame, each attack's 10 AP refilled, the enemy (110 HP) killed by Ryu's first Slice.
 - Warping ahead of the story can leave its state inconsistent: X040 activates party slots for members who have not
   joined (character 0xff), whose model and sounds do not exist (the game reads address -1). `Obj_se_ctrl_tbl_ptr_get`
   is answered natively so such a slot's sound list reads as empty, but its drawing still fails: warps are safe among

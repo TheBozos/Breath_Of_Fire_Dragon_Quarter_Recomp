@@ -1,6 +1,7 @@
 // Breath of Fire: Dragon Quarter's cheats (bofdq_cheats.h). Every address is the game's own, named by the ELF's symbols.
 //
-// - HP / AP: Sv_pl_data (0x2a3420): the party's records, 0x118 bytes each (Ryu, Nina, Lin, Bosch): HP at +0x18 and its
+// - HP / AP: Save_work (0x765340), the party as played (Sv_pl_data, 0x2a3420, is only its starting copy): 0x118-byte
+//   records (Ryu, Nina, Lin, Bosch): HP at +0x18 and its
 //   maximum at +0x64 (u32, as Pl_hp_calc keeps them), AP at +0x1c and its maximum at +0x6a (u16). A record whose
 //   maximum is 0 is a member not met yet: left alone.
 // - One-hit kills: Em_status_w (0x7cf9c0): the enemies' status records, 20 of the same layout (the enemy HP window reads
@@ -28,7 +29,7 @@ namespace bofdq::cheats
 {
     namespace
     {
-        constexpr uint32_t kParty = 0x2a3420, kRecord = 0x118, kMembers = 4;
+        constexpr uint32_t kParty = 0x765340, kRecord = 0x118, kMembers = 4; // Save_work: the party as played
         constexpr uint32_t kEnemies = 0x7cf9c0, kEnemyCount = 20;
         constexpr uint32_t kArea = 0x76d380;        // the area the game is in (u16; 0xffff before)
         constexpr uint32_t kWarpSet = 0x170270;     // Warp_set

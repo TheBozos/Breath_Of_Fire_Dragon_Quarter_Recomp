@@ -41,6 +41,10 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/ranger_hq.png" width="420"> | <img src="docs/screenshots/x030.png" width="420"> |
 
+| The first battle (Old Waste Shaft 6F) |
+|---|
+| <img src="docs/screenshots/first_battle.png" width="420"> |
+
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
 ## Status
@@ -59,6 +63,7 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Character outlines (destination alpha test, added to BozoEngine) | ✅ |
 | Gameplay | ⏳ |
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
+| Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
 | Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills | ✅ |
 | Save states, memory-card saves | ⏳ |
 | Linux build | ⏳ |
