@@ -112,6 +112,12 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   (drawn into the frame, that buffer's clear and passes had darkened the whole scene).
 - `BOFDQ_VU1_TRACE=1` (programs as they change, UNPACK forms), `BOFDQ_SKIP_DRAWS=a-b,...` (the frame's draws left out),
   the draw log's `fbp`.
+- Speed (the opening at 60 frames a second; `PS2X_PROFILE=<from>:<to>:<file>` samples the window build): the programs
+  compiled at -O2; in the five that read the MAC flags, only the pairs whose flags an FMAND / FMEQ can see (the 5 before
+  it) keep the exact arithmetic, the rest use the host's SSE (with ITOF / FTOI); the common UNPACK forms copied
+  straight; the texture store's same-format copies done 256-byte block by block; a texture decoded once per content
+  (the characters' shared slot, 0x24c0, swapped several times a frame) and the recent ones kept while nothing
+  changed.
 
 ## Drawing (runtime/bofdq_gs.cpp, runtime/bofdq_tex.cpp)
 

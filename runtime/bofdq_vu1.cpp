@@ -163,6 +163,36 @@ namespace bofdq::vu1
             if (wl > cl)
                 dataVectors = cl * (n / wl) + std::min(n % wl, cl);
             const size_t used = (static_cast<size_t>(bitsPerVector) * dataVectors + 31) / 32;
+            // The common form (most of the frame's unpacks): 32-bit fields, no mask, no mode, a skipping write. The
+            // fields copied straight, the rest repeated as the general path does.
+            if (vl != 3 && !masked && g_vu.mode == 0 && wl <= cl && used <= words)
+            {
+                const uint8_t *bytes = reinterpret_cast<const uint8_t *>(data);
+                for (uint32_t k = 0; k < n; ++k)
+                {
+                    const uint32_t qword = addr + (k / wl) * cl + k % wl;
+                    const size_t first = static_cast<size_t>(k) * fields;
+                    uint32_t out[4];
+                    for (uint32_t f = 0; f < 4; ++f)
+                    {
+                        const size_t at = first + (vn == 0 ? 0u : f <= vn ? f : f % fields);
+                        uint32_t v;
+                        if (vl == 0)
+                            std::memcpy(&v, bytes + at * 4, 4);
+                        else if (vl == 1)
+                        {
+                            uint16_t h;
+                            std::memcpy(&h, bytes + at * 2, 2);
+                            v = usn ? h : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(h)));
+                        }
+                        else
+                            v = usn ? bytes[at] : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(bytes[at])));
+                        out[f] = v;
+                    }
+                    std::memcpy(g_vu.mem.data() + (qword & 0x3ffu) * 16u, out, 16);
+                }
+                return used;
+            }
             uint32_t vector = 0;
             auto field = [&](uint32_t index) -> uint32_t
             {

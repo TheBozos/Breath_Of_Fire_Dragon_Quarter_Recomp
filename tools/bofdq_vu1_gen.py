@@ -293,7 +293,28 @@ def emit_program(name, mem, labels, lines):
                  for p in pairs.values())
     dynamic = any(p.branch and isinstance(p.branch[1], str) for p in pairs.values())
     finals = {pc + 8 for pc, p in pairs.items() if p.end}
+    # The MAC flags are read only by FMAND / FMEQ / FMOR, from the pair 4 cycles back: only the pairs up to 5 before a
+    # read need the exact (flag-setting) arithmetic, the rest take the fast path. Where a branch, an entry or a
+    # subroutine's return lands inside such a window, which pair ran 4 cycles back is not known here: the whole
+    # program stays exact. (A JR's target is a subroutine's return, past a BAL / JALR, counted as a target: BoF's
+    # programs jump through vi1 only, set by BAL vi1.)
+    exact = set()
+    if uses_mac:
+        targets = set(entries)
+        for q in pairs.values():
+            if q.branch and isinstance(q.branch[1], int):
+                targets.add(q.branch[1])
+            if getattr(q, "returns", False):
+                targets.add(q.pc + 16)
+        for pc, q in pairs.items():
+            if q.reads_mac:
+                window = {pc - 8 * k for k in range(0, 6)}
+                if (window - {pc - 40}) & targets:
+                    exact = set(pairs)
+                    break
+                exact |= window
     fast = re.compile(r"\b(add|sub|mul|madd|msub)\(ctx, ")
+    convert = re.compile(r"\b(itof|ftoi)\(")  # (bofdq_vu1.h's fast_itof / fast_ftoi)
     lines += [f"    uint32_t bofdq_vu1_{name}(R5900Context *ctx, Vu1Io &io, uint32_t pc)", "    {",
               "        Vec *vf = ctx->vu0_vf;", "        Vec &acc = ctx->vu0_acc;", "        uint32_t *vi = ctx->vi;",
               "        uint32_t q = ctx->vu0_q_bits, qPending = 0, qReadyAt = 0;", "        bool qWaiting = false;",
@@ -333,7 +354,9 @@ def emit_program(name, mem, labels, lines):
         if p.ubody:
             lines.append("        {")
             for b in p.ubody:
-                lines.append("            " + (b if uses_mac else fast.sub(lambda m: f"fast_{m.group(1)}(", b)))
+                if pc not in exact:
+                    b = convert.sub(lambda m: f"fast_{m.group(1)}(", fast.sub(lambda m: f"fast_{m.group(1)}(", b))
+                lines.append("            " + b)
             for c in p.commit:
                 if commit_in_upper(c):
                     lines.append("            " + c)

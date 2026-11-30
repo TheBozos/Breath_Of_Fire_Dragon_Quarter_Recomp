@@ -11,6 +11,7 @@
 #include "bofdq_gs.h"
 
 #include "bozo/ee/dispatcher.h"
+#include "bozo/hash.h"
 #include "bozo/render/texture.h"
 #include "bozo/state.h"
 
@@ -63,6 +64,8 @@ namespace bofdq::tex
         std::vector<uint32_t> g_mem(1u << 20);
         std::array<uint64_t, 512> g_pageGeneration{}; // per 8 KB page: the generation of its last change (0: never written)
         uint64_t g_generation = 1;
+        uint64_t g_changes = 0;      // bytes changed in the store, all told (the recent textures' quick check)
+        uint64_t g_clutVersion = 0;  // CLUT loads that changed the buffer
 
         constexpr uint8_t kBlock32[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21}, {2, 3, 6, 7, 18, 19, 22, 23},
                                             {8, 9, 12, 13, 24, 25, 28, 29}, {10, 11, 14, 15, 26, 27, 30, 31}};
@@ -164,7 +167,11 @@ namespace bofdq::tex
 
         // A write marks its page changed only when a value does change: the game sends its fonts and palettes again
         // every frame, and the same bytes keep their decoded textures.
-        void touch(uint32_t wordAddress) { g_pageGeneration[(wordAddress >> 11) & 511u] = g_generation; }
+        void touch(uint32_t wordAddress)
+        {
+            g_pageGeneration[(wordAddress >> 11) & 511u] = g_generation;
+            ++g_changes;
+        }
 
         void writePixel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, uint32_t v)
         {
@@ -399,11 +406,41 @@ namespace bofdq::tex
             uint64_t generation = 0, texa = 0;
         };
         std::unordered_map<uint64_t, Cached> g_cache;
+        std::unordered_map<uint64_t, std::shared_ptr<bozo::render::Texture>> g_byContent; // by the hash of what it reads
+        // The texture TEX0 names, decoded from the store (cached by page changes): fromTex0's slow path.
+        std::shared_ptr<const bozo::render::Texture> decode(uint64_t tex0);
     } // namespace
 
     std::shared_ptr<const bozo::render::Texture> fromTex0(uint64_t tex0)
     {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
+        const uint32_t psm = static_cast<uint32_t>(tex0 >> 20 & 0x3fu);
+        const uint32_t tw = 1u << (tex0 >> 26 & 0xfu), th = 1u << (tex0 >> 30 & 0xfu);
+        if (!bitsPerPixel(psm) || tw > 1024 || th > 1024)
+            return nullptr;
+        // The textures used lately: still good while nothing in the store, the CLUT buffer or TEXA changed since (a frame
+        // opens a batch per draw, most with a texture it drew a moment before).
+        struct Recent
+        {
+            uint64_t tex0 = ~0ull, texa = 0, changes = ~0ull, clut = ~0ull;
+            std::shared_ptr<const bozo::render::Texture> texture;
+        };
+        static Recent recent[64];
+        Recent &r = recent[(tex0 ^ (tex0 >> 14) ^ (tex0 >> 37) ^ (tex0 >> 56)) & 63u];
+        if (r.tex0 == tex0 && r.texa == g_texa && r.changes == g_changes && r.clut == g_clutVersion)
+            return r.texture;
+        r.tex0 = tex0;
+        r.texa = g_texa;
+        r.changes = g_changes;
+        r.clut = g_clutVersion;
+        r.texture = decode(tex0);
+        return r.texture;
+    }
+
+    namespace
+    {
+    std::shared_ptr<const bozo::render::Texture> decode(uint64_t tex0)
+    {
         const uint32_t tbp = static_cast<uint32_t>(tex0 & 0x3fffu);
         const uint32_t tbw = static_cast<uint32_t>(tex0 >> 14 & 0x3fu);
         const uint32_t psm = static_cast<uint32_t>(tex0 >> 20 & 0x3fu);
@@ -412,8 +449,6 @@ namespace bofdq::tex
         const uint32_t cpsm = clutFormat(tex0);
         const uint32_t csa = static_cast<uint32_t>(tex0 >> 56 & 0x1fu);
         const bool indexed = isIndexed(psm);
-        if (!bitsPerPixel(psm) || tw > 1024 || th > 1024)
-            return nullptr;
         const uint64_t texels = texelGeneration(tbp, tbw, psm, tw, th);
         if (!texels)
         {
@@ -429,6 +464,45 @@ namespace bofdq::tex
         Cached &cached = g_cache[key];
         if (cached.texture && cached.generation == newest && cached.texa == g_texa)
             return cached.texture;
+        // The same picture decoded before: the characters share one texture slot (block 0x24c0), each model's texels
+        // uploaded over the last one's, so the slot's bytes come back several times a frame. Known by the hash of the
+        // GS blocks it reads, its palette's colours, its shape and TEXA.
+        uint64_t content = 0;
+        {
+            uint32_t bw = 0, bh = 0;
+            switch (psm)
+            {
+            case 0x00: case 0x01: case 0x30: case 0x31: case 0x1b: case 0x24: case 0x2c: bw = 8; bh = 8; break;
+            case 0x02: case 0x0a: case 0x32: case 0x3a: bw = 16; bh = 8; break;
+            case 0x13: bw = 16; bh = 16; break;
+            default: bw = 32; bh = 16; break; // T4
+            }
+            const uint32_t buffer = std::max(tbw, 1u);
+            content = bozo::hash::xxh64(&tex0, 8, g_texa * 0x9e3779b97f4a7c15ull) ^ (static_cast<uint64_t>(psm) << 56);
+            for (uint32_t by = 0; by < th; by += bh)
+                for (uint32_t bx = 0; bx < tw; bx += bw)
+                {
+                    uint32_t at;
+                    switch (bw * 100 + bh)
+                    {
+                    case 808: at = addr32(tbp, buffer, bx, by) * 4u; break;
+                    case 1608: at = addr16(tbp, buffer, bx, by, psm == 0x0a || psm == 0x3a) * 2u; break;
+                    case 1616: at = addr8(tbp, buffer, bx, by); break;
+                    default: at = addr4(tbp, buffer, bx, by) / 2u; break;
+                    }
+                    content = bozo::hash::xxh64(memBytes() + (at & 0x3fff00u), 256, content);
+                }
+            if (indexed)
+                content = bozo::hash::xxh64(pal, (bitsPerPixel(psm) == 8 ? 256u : 16u) * 4u, content);
+            const auto known = g_byContent.find(content);
+            if (known != g_byContent.end())
+            {
+                cached.texture = known->second;
+                cached.generation = newest;
+                cached.texa = g_texa;
+                return cached.texture;
+            }
+        }
         auto t = std::make_shared<bozo::render::Texture>();
         t->width = tw;
         t->height = th;
@@ -452,6 +526,9 @@ namespace bofdq::tex
         static uint64_t version = 0;
         t->version = ++version;
         cached.texture = t;
+        if (g_byContent.size() >= 2048)
+            g_byContent.clear();
+        g_byContent[content] = t;
         cached.generation = newest;
         cached.texa = g_texa;
         if (trace())
@@ -476,6 +553,7 @@ namespace bofdq::tex
         }
         return t;
     }
+    } // namespace
 
     void setTexa(uint64_t texa)
     {
@@ -527,7 +605,12 @@ namespace bofdq::tex
                 slot.x = static_cast<uint32_t>(g_texclut >> 6 & 0x3fu) * 16u + k;
                 slot.y = static_cast<uint32_t>(g_texclut >> 12 & 0x3ffu);
             }
-            g_clut[eight && !csm2 ? k : gridIndex(base + k, csm2)] = slot; // (an 8-bit CSM1 load: the rectangle as the grid)
+            ClutSlot &to = g_clut[eight && !csm2 ? k : gridIndex(base + k, csm2)]; // (8-bit CSM1: the rectangle as the grid)
+            if (std::memcmp(&to, &slot, sizeof slot) != 0)
+            {
+                to = slot;
+                ++g_clutVersion;
+            }
         }
         return true;
     }
@@ -576,6 +659,50 @@ namespace bofdq::tex
         const uint32_t w = static_cast<uint32_t>(trxreg) & 0xfffu, h = static_cast<uint32_t>(trxreg >> 32) & 0xfffu;
         if (!bitsPerPixel(spsm) || !bitsPerPixel(dpsm) || !w || !h)
             return false;
+        // Same format, both rectangles on block boundaries (the game's copies every frame): block by block, 256 bytes
+        // each, in the same column order at both ends. Copied after a compare, a page marked only where bytes change.
+        {
+            uint32_t bw = 0, bh = 0;
+            switch (spsm)
+            {
+            case 0x00: case 0x30: bw = 8; bh = 8; break; // (not CT24: its copy keeps the destination's top bytes)
+            case 0x02: case 0x0a: case 0x32: case 0x3a: bw = 16; bh = 8; break;
+            case 0x13: bw = 16; bh = 16; break;
+            case 0x14: bw = 32; bh = 16; break;
+            default: break;
+            }
+            const bool aligned = bw && spsm == dpsm && sx % bw == 0 && sy % bh == 0 && dx % bw == 0 && dy % bh == 0 &&
+                                 w % bw == 0 && h % bh == 0;
+            const bool overlap = sbp == dbp; // (a buffer onto itself: left to the ordered path)
+            if (aligned && !overlap)
+            {
+                auto blockByte = [&](uint32_t bp, uint32_t bufw, uint32_t x, uint32_t y) -> uint32_t
+                {
+                    bufw = std::max(bufw, 1u);
+                    switch (spsm)
+                    {
+                    case 0x00: case 0x30: return (addr32(bp, bufw, x, y) * 4u) & ~255u;
+                    case 0x02: case 0x32: return (addr16(bp, bufw, x, y, false) * 2u) & ~255u;
+                    case 0x0a: case 0x3a: return (addr16(bp, bufw, x, y, true) * 2u) & ~255u;
+                    case 0x13: return addr8(bp, bufw, x, y) & ~255u;
+                    default: return (addr4(bp, bufw, x, y) / 2u) & ~255u;
+                    }
+                };
+                uint8_t *mem = memBytes();
+                for (uint32_t by = 0; by < h; by += bh)
+                    for (uint32_t bx = 0; bx < w; bx += bw)
+                    {
+                        const uint32_t from = blockByte(sbp, sbw, sx + bx, sy + by), to = blockByte(dbp, dbw, dx + bx, dy + by);
+                        if (std::memcmp(mem + to, mem + from, 256) != 0)
+                        {
+                            std::memcpy(mem + to, mem + from, 256);
+                            touch(to / 4u);
+                        }
+                    }
+                ++g_generation;
+                return true;
+            }
+        }
         // Row by row in the transfer's direction (TRXPOS DIR: bit 1 bottom to top, bit 0 right to left), as the GS
         // moves it: a buffer copied onto itself reads each row before it is overwritten.
         for (uint32_t r = 0; r < h; ++r)
@@ -598,6 +725,7 @@ namespace bofdq::tex
         if (a.loading())
         {
             g_cache.clear(); // decoded from the store it had
+            g_byContent.clear();
             for (ClutSlot &slot : g_clut)
                 slot = ClutSlot{}; // (the next loads fill it again)
         }

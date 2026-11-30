@@ -124,6 +124,8 @@ add_custom_command(OUTPUT ${bofdq_vu1_cpp}
   DEPENDS ${bofdq_elf} ${CMAKE_SOURCE_DIR}/tools/bofdq_vu1_gen.py ${CMAKE_SOURCE_DIR}/tools/bofdq_vu0_pairs.py
   COMMENT "Translating the VU1 microprograms")
 list(APPEND bofdq_sources ${bofdq_vu1_cpp})
+# (hot: about 1,400 program runs a frame; the generated game code's -O1 is not enough for it)
+set_source_files_properties(${bofdq_vu1_cpp} PROPERTIES COMPILE_OPTIONS "-O2")
 add_custom_target(bofdq_generate DEPENDS ${bofdq_sources})
 
 add_library(bofdq_game STATIC ${bofdq_sources})

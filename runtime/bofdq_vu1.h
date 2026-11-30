@@ -96,6 +96,23 @@ namespace bofdq::vu1
         fastStore(d, fastRange(_mm_sub_ps(fastLoad(a), fastRange(_mm_mul_ps(fastLoad(s), fastLoad(t))))), dest);
     }
 
+    // ITOF / FTOI in the host's arithmetic for the fast path: fixed point with `frac` fraction bits to float; float to
+    // fixed point, truncated toward zero and held to the int32 range as the PS2's FTOI saturates.
+    inline void fast_itof(Vec &d, Vec s, uint32_t dest, int frac)
+    {
+        const __m128 f = _mm_mul_ps(_mm_cvtepi32_ps(_mm_loadu_si128(reinterpret_cast<const __m128i *>(s.u))),
+                                    _mm_set1_ps(1.0f / static_cast<float>(1u << frac)));
+        fastStore(d, f, dest);
+    }
+    inline void fast_ftoi(Vec &d, Vec s, uint32_t dest, int frac)
+    {
+        const __m128 f = _mm_mul_ps(fastLoad(s), _mm_set1_ps(static_cast<float>(1u << frac)));
+        __m128i i = _mm_cvttps_epi32(f); // 0x80000000 for anything out of range
+        const __m128i over = _mm_castps_si128(_mm_cmpge_ps(f, _mm_set1_ps(2147483648.0f)));
+        i = _mm_or_si128(_mm_andnot_si128(over, i), _mm_and_si128(over, _mm_set1_epi32(0x7FFFFFFF)));
+        fastStore(d, _mm_castsi128_ps(i), dest);
+    }
+
     // The EFU (P's results), in the host's floats held to the PS2's range.
     inline float efuF(uint32_t bits)
     {
