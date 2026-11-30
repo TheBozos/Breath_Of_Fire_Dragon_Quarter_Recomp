@@ -29,7 +29,11 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/capcom_logo.png" width="420"> | <img src="docs/screenshots/main_menu.png" width="420"> |
 
-Both from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
+| New Game: code name registration |
+|---|
+| <img src="docs/screenshots/name_entry.png" width="420"> |
+
+All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
 ## Status
 
@@ -41,6 +45,7 @@ Both from the native window (`bofdq --hidden --capture-frame`): recompiled code,
 | Port build (`bofdq-headless`, `bofdq`) linked against BozoEngine | ✅ |
 | Boot, Capcom's sound driver, the Capcom logo, the opening movie | ✅ |
 | Title screen and main menu (NEW GAME / CONTINUE / OPTIONS) | ✅ |
+| New Game: code name registration screen | ✅ |
 | Gameplay | ⏳ |
 | Save states, memory-card saves | ⏳ |
 | Linux build | ⏳ |

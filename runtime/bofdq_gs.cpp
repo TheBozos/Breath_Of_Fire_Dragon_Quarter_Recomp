@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace bofdq::gs
@@ -64,6 +65,9 @@ namespace bofdq::gs
             uint64_t batchKey[11] = {};
             bool batchOpen = false, skip = false;
             Material material;
+            // TEST's AFAIL FB_ONLY / RGB_ONLY: the pixels the alpha test fails still write their colour (only Z is kept).
+            // A batch that writes Z draws its colour without the test, then its depth alone with the test.
+            bool depthPass = false;
             std::shared_ptr<const bozo::render::Texture> texture;
             std::vector<Vertex> batch;
             float clip[4] = {};
@@ -108,11 +112,66 @@ namespace bofdq::gs
             if (gs.batchOpen && !gs.batch.empty() && !gs.skip)
             {
                 PendingDraw d{{gs.clip[0], gs.clip[1], gs.clip[2], gs.clip[3]}, gs.material, std::move(gs.batch), gs.texture};
-                g_pending.push_back(std::move(d));
+                if (gs.depthPass)
+                {
+                    PendingDraw z = d;
+                    d.material.alphaTest = false;
+                    d.material.depthWrite = false;
+                    z.material.colourMask = 0;
+                    g_pending.push_back(std::move(d));
+                    g_pending.push_back(std::move(z));
+                }
+                else
+                    g_pending.push_back(std::move(d));
                 ++gs.batches;
             }
             gs.batch.clear();
             gs.batchOpen = false;
+        }
+
+        // REGION_REPEAT (CLAMP's WMS / WMT 3): the texel u read as (u & MINU) | MAXU, v as (v & MINV) | MAXV (the name
+        // entry screen's frames: a panel's left edge, then its middle columns 160..175 repeated across, then its right
+        // edge). The renderer samples a texture as it is, so the texture remapped that way is made here, by texture and
+        // CLAMP, and drawn with plain repeat.
+        std::shared_ptr<const bozo::render::Texture> regionRepeat(const std::shared_ptr<const bozo::render::Texture> &t,
+                                                                  uint64_t clamp)
+        {
+            struct Made
+            {
+                uint64_t version = 0;
+                std::shared_ptr<const bozo::render::Texture> texture;
+            };
+            static std::unordered_map<uint64_t, Made> made;
+            static uint64_t versions = 0;
+            if (made.size() > 1024)
+                made.clear();
+            const uint64_t key = t->key ^ (clamp * 0xc2b2ae3d27d4eb4full);
+            Made &m = made[key];
+            if (m.texture && m.version == t->version)
+                return m.texture;
+            const uint32_t wms = clamp & 3u, wmt = (clamp >> 2) & 3u;
+            const uint32_t mu = (clamp >> 4) & 0x3ffu, fu = (clamp >> 14) & 0x3ffu;
+            const uint32_t mv = (clamp >> 24) & 0x3ffu, fv = (clamp >> 34) & 0x3ffu;
+            const uint32_t w = t->width, h = t->height;
+            auto out = std::make_shared<bozo::render::Texture>();
+            out->width = w;
+            out->height = h;
+            out->rgba.resize(static_cast<size_t>(w) * h);
+            out->key = key;
+            out->asset = t->asset;
+            out->version = ++versions;
+            for (uint32_t y = 0; y < h; ++y)
+            {
+                const uint32_t sy = wmt == 3 ? ((y & mv) | fv) % h : y;
+                for (uint32_t x = 0; x < w; ++x)
+                {
+                    const uint32_t sx = wms == 3 ? ((x & mu) | fu) % w : x;
+                    out->rgba[static_cast<size_t>(y) * w + x] = t->rgba[static_cast<size_t>(sy) * w + sx];
+                }
+            }
+            m.version = t->version;
+            m.texture = out;
+            return out;
         }
 
         // The material from the GS registers of the primitive's context.
@@ -172,8 +231,11 @@ namespace bofdq::gs
                     bounds(wms, static_cast<uint32_t>(cl >> 4 & 0x3ff), static_cast<uint32_t>(cl >> 14 & 0x3ff), tw, m.uvBounds[0], m.uvBounds[2]);
                     bounds(wmt, static_cast<uint32_t>(cl >> 24 & 0x3ff), static_cast<uint32_t>(cl >> 34 & 0x3ff), th, m.uvBounds[1], m.uvBounds[3]);
                 }
-                else if (wms == 3 || wmt == 3)
-                    m.region = gs.clamp[c]; // REGION_REPEAT
+                if ((wms == 3 || wmt == 3) && gs.texture)
+                {
+                    m.region = gs.clamp[c]; // (the renderer's texture key)
+                    gs.texture = regionRepeat(gs.texture, gs.clamp[c]);
+                }
                 m.useQ = ((attr >> 8) & 1) == 0;
             }
             if (abe)
@@ -200,6 +262,17 @@ namespace bofdq::gs
             m.depthTest = zte && ztst >= 2;
             m.depthGreater = ztst == 3;
             m.depthWrite = zte && ((gs.zbuf[c] >> 32) & 1u) == 0;
+            // AFAIL (TEST bits 12-13): 1 FB_ONLY and 3 RGB_ONLY keep a failing pixel's colour, so the test decides only
+            // its depth (the name entry screen's clear: alpha 0 against "alpha >= 0x80", every pixel written black).
+            const uint32_t afail = static_cast<uint32_t>(test >> 12) & 3u;
+            gs.depthPass = false;
+            if (m.alphaTest && (afail == 1 || afail == 3))
+            {
+                if (m.depthWrite)
+                    gs.depthPass = true;
+                else
+                    m.alphaTest = false;
+            }
             const uint32_t fbmsk = static_cast<uint32_t>(gs.frame[c] >> 32);
             m.colourMask = 0;
             for (int k = 0; k < 4; ++k)
@@ -668,6 +741,13 @@ namespace bofdq::gs
     void publish()
     {
         flush();
+        // BOFDQ_GSMEM_AT=<frame>: the texture store at that frame to BOFDQ_GSMEM_FILE (default bofdq_gsmem.bin).
+        static const long long gsmemAt = [] { const char *e = std::getenv("BOFDQ_GSMEM_AT"); return e ? std::atoll(e) : -1LL; }();
+        if (static_cast<long long>(g_frames) == gsmemAt)
+        {
+            const char *file = std::getenv("BOFDQ_GSMEM_FILE");
+            bofdq::tex::dumpMemory(file ? file : "bofdq_gsmem.bin");
+        }
         auto &r = bozo::render::Renderer::instance();
         const bozo::render::Screen s = screen();
         if (!g_open)

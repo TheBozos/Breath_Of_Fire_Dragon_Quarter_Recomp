@@ -24,6 +24,8 @@ namespace bofdq::tex
     void setTexclut(uint64_t texclut);
     // A TEX0 (or TEX2) write: the palette loaded into the GS's CLUT buffer when its CLD asks for it. True when loaded.
     bool loadClut(uint64_t tex0);
+    // The texture store (4 MB, laid out as the GS's local memory) written to a file: BOFDQ_GSMEM_AT=<frame>.
+    void dumpMemory(const char *path);
     // The uploads in save states; the decoded textures are dropped on a load.
     void state(bozo::state::Archive &a);
     void install(bozo::port::Registry &registry);

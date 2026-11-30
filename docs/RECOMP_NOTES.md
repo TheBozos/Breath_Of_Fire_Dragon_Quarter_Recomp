@@ -73,6 +73,8 @@ Each was a stop of the headless runner.
    itself (native sites).
 8. **Main menu** (frame ~1250 with START at 400, 600 and 1000): the title, "PRESS START BUTTON", then NEW GAME /
    CONTINUE / OPTIONS.
+9. **New Game** (CROSS on NEW GAME): the code name registration screen (Ryu's ID card, the keyboard) on the resident
+   program, no overlay yet. Its drawing needed the texture store, the CLUT grid, REGION_REPEAT and AFAIL (below).
 
 ## Drawing (runtime/bofdq_gs.cpp, runtime/bofdq_tex.cpp)
 
@@ -84,18 +86,25 @@ Each was a stop of the headless runner.
   texture; RGBAQ, UV, XYZ2, UV, XYZ2).
 - A GIF path keeps its packet across transfers: a texture's IMAGE tag comes in one `DIRECT`, its texels in the next
   ones.
-- **Textures are uploaded a GS block at a time**: the game's VRAM manager sends each block (T4 32 x 16, T8 16 x 16, CT16
-  16 x 8, CT32 8 x 8) as its own transfer to its own block address. A TEX0 is decoded by finding each texel's block
-  with the GS's block order and page layout (TBW wide) and reading it from that block's upload; palettes the same way
-  (CSM1, CSA). TEXA (TA0 = TA1 = 0x80, AEM on) gives 16- and 24-bit texels and palettes their alpha.
-- **The CLUT buffer**: a TEX0 whose CLD asks for it loads the palette into the GS's buffer, and indexed textures read the
-  buffer. A T8 load (CSM1) takes the 16 x 16 palette row by row, with a T8 texel at its CSM1 slot (bits 3 and 4
-  swapped); a T4 load takes its 8 x 2 palette at CSA x 16. The main menu's font is a T4 drawn with CLD 0 right after a
-  T8 load: it reads the buffer's first row. The game uploads a window of one long palette, 16 entries further for each
-  item (gold for the menu, white for the copyright, dark blue for the glow), so that row is a 16-step ramp from clear
-  to opaque. Read in T8 order instead, the font came out grey on dark boxes.
+- **The texture store**: the game puts its images anywhere: a texture a GS block at a time (T4 32 x 16, T8 16 x 16,
+  CT16 16 x 8, CT32 8 x 8, each its own transfer), pictures in pieces at (x, y) offsets of a bigger one, palettes as
+  windows of a long one. The port keeps them where the game put them: 4 MB laid out as the GS's local memory (its page,
+  block and column arrangement per format; the tables are Amplitude_Recomp's), written by the IMAGE transfers,
+  `sceGsExecLoadImage` and local-to-local copies. A TEX0 is decoded from there to RGBA, cached until a page it reads
+  changes. Nothing is drawn into it. Alpha stays the GS's (0x80 opaque): the renderer scales a texel's by 255 / 128
+  (doubled as well, every half-clear texel drew twice too strong: the title's flares were long bars).
+- **The CLUT buffer**, a 16 x 16 grid of entries. A TEX0 whose CLD asks for it loads it: an 8-bit palette fills the
+  grid from the 16 x 16 rectangle at CBP; a 4-bit one its CSA's 8 x 2 tile. A texture reads it by its own TEX0's CSM:
+  CSM1 in CSM1 order (bits 3 and 4 swapped, CSA x 16 + the texel for 4-bit), CSM2 in a straight line. The game draws
+  its 4-bit images with CLD 0 right after an 8-bit load: the name entry's ID card and keyboard (CSM1, the CSA's tile)
+  and the main menu's font (CSM2, CSA 0: the grid's first row, a window of a long ramp uploaded 16 entries further for
+  each item: gold for the menu, white for the copyright).
 - REGION_CLAMP: the logo screens fill bands with one corner of their texture (u 0..512 held to texels 0..3): the
-  renderer's UV bounds.
+  renderer's UV bounds. REGION_REPEAT (u read as (u & MINU) | MAXU): the name entry's frames repeat a panel's middle
+  columns across; the renderer does not sample that way, so the port makes the remapped texture.
+- TEST's AFAIL FB_ONLY / RGB_ONLY: a pixel failing the alpha test still writes its colour, so the test only decides its
+  depth (a colour pass without the test, then a depth-only pass with it).
+- `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.
 

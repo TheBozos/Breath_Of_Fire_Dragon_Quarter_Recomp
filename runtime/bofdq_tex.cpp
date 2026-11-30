@@ -1,9 +1,13 @@
-// Breath of Fire: Dragon Quarter's textures (from Onimusha_Recomp's runtime/oni_tex.cpp, the same Capcom libraries): an
-// image the game uploads goes through libgraph's sceGsSetDefLoadImage(lp, dbp, dbw, psm, x, y, w, h) and
-// sceGsExecLoadImage(lp, src) (Load_image), or through a GIF IMAGE transfer in a chain the game sends (runtime/bofdq_gs.cpp). Natively there is no GS memory: the port answers those two calls by keeping each upload as it was given
-// (its destination block, format, rectangle and texel bytes, copied from EE memory), and a draw's TEX0 finds its texels
-// and its palette by their block address. A texture is decoded to RGBA once per TEX0 and re-decoded when an upload it
-// uses is replaced.
+// Breath of Fire: Dragon Quarter's textures. The game's images reach the GS three ways: libgraph's
+// sceGsSetDefLoadImage(lp, dbp, dbw, psm, x, y, w, h) + sceGsExecLoadImage(lp, src), GIF IMAGE transfers in the chains it
+// sends (runtime/bofdq_gs.cpp), and local-to-local copies (TRXDIR 2). The game places them freely: a texture a block at a
+// time, a picture in pieces at (x, y) offsets of a bigger one, a palette in a window of a long one, the same 4-bit image
+// read as 8-bit. So the port keeps the images where the game put them: a 4 MB store laid out as the GS's local memory
+// (its page, block and column arrangement for each format; the tables from Amplitude_Recomp's amp_gs_state.cpp), and a
+// draw's TEX0 is decoded from there to RGBA, cached until a page it reads is written again. Nothing is drawn into the
+// store (no rasterising: the draws are the renderer's).
+//
+// Alpha stays the GS's (0x80 is opaque): the renderer scales a texel's alpha by 255 / 128 itself.
 #include "bofdq_gs.h"
 
 #include "bozo/ee/dispatcher.h"
@@ -11,10 +15,10 @@
 #include "bozo/state.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <map>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -27,29 +31,11 @@ namespace bofdq::tex
         {
             uint32_t dbp = 0, dbw = 0, psm = 0, x = 0, y = 0, w = 0, h = 0;
         };
-        struct Upload
-        {
-            Params p;
-            std::vector<uint8_t> bytes;
-            uint64_t generation = 0;
-        };
-
-        // Save states (bozo/state.h): the parameters and uploads as their fields.
         void io(bozo::state::Archive &a, Params &p) { bozo::state::pod(a, p); }
-        void io(bozo::state::Archive &a, Upload &u) { bozo::state::fields(a, u.p, u.bytes, u.generation); }
 
         // The registry is the game thread's; locked so a reader on another thread stays possible.
         std::recursive_mutex g_lock;
         std::unordered_map<uint32_t, Params> g_packets; // load packet address -> its parameters
-        std::map<uint32_t, Upload> g_uploads;            // by destination block (x = y = 0 uploads; others logged)
-        uint64_t g_generation = 0;
-
-        struct Cached
-        {
-            std::shared_ptr<bozo::render::Texture> texture;
-            uint64_t pixels = 0, palette = 0, texa = 0;
-        };
-        std::unordered_map<uint64_t, Cached> g_cache;
 
         bool trace()
         {
@@ -63,28 +49,212 @@ namespace bofdq::tex
         {
             switch (psm)
             {
-            case 0x00: return 32; // CT32
-            case 0x01: return 24; // CT24
-            case 0x02: case 0x0a: return 16; // CT16, CT16S
-            case 0x13: return 8;  // T8
-            case 0x14: return 4;  // T4
+            case 0x00: case 0x30: return 32;                       // CT32, Z32
+            case 0x01: case 0x31: return 24;                       // CT24, Z24
+            case 0x02: case 0x0a: case 0x32: case 0x3a: return 16; // CT16, CT16S, Z16, Z16S
+            case 0x13: case 0x1b: return 8;                        // T8, T8H
+            case 0x14: case 0x24: case 0x2c: return 4;             // T4, T4HL, T4HH
+            default: return 0;
+            }
+        }
+        bool isIndexed(uint32_t psm) { return psm == 0x13 || psm == 0x14 || psm == 0x1b || psm == 0x24 || psm == 0x2c; }
+
+        // ---- The local memory (4 MB) and its arrangements ----
+        std::vector<uint32_t> g_mem(1u << 20);
+        std::array<uint64_t, 512> g_pageGeneration{}; // per 8 KB page: the generation of its last change (0: never written)
+        uint64_t g_generation = 1;
+
+        constexpr uint8_t kBlock32[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21}, {2, 3, 6, 7, 18, 19, 22, 23},
+                                            {8, 9, 12, 13, 24, 25, 28, 29}, {10, 11, 14, 15, 26, 27, 30, 31}};
+        constexpr uint8_t kBlock16[8][4] = {{0, 2, 8, 10},    {1, 3, 9, 11},    {4, 6, 12, 14},   {5, 7, 13, 15},
+                                            {16, 18, 24, 26}, {17, 19, 25, 27}, {20, 22, 28, 30}, {21, 23, 29, 31}};
+        constexpr uint8_t kBlock16S[8][4] = {{0, 2, 16, 18}, {1, 3, 17, 19}, {8, 10, 24, 26},  {9, 11, 25, 27},
+                                             {4, 6, 20, 22}, {5, 7, 21, 23}, {12, 14, 28, 30}, {13, 15, 29, 31}};
+        constexpr uint8_t kColumn32[8][8] = {{0, 1, 4, 5, 8, 9, 12, 13},       {2, 3, 6, 7, 10, 11, 14, 15},
+                                             {16, 17, 20, 21, 24, 25, 28, 29}, {18, 19, 22, 23, 26, 27, 30, 31},
+                                             {32, 33, 36, 37, 40, 41, 44, 45}, {34, 35, 38, 39, 42, 43, 46, 47},
+                                             {48, 49, 52, 53, 56, 57, 60, 61}, {50, 51, 54, 55, 58, 59, 62, 63}};
+        constexpr uint8_t kColumn16[8][16] = {
+            {0, 2, 8, 10, 16, 18, 24, 26, 1, 3, 9, 11, 17, 19, 25, 27},
+            {4, 6, 12, 14, 20, 22, 28, 30, 5, 7, 13, 15, 21, 23, 29, 31},
+            {32, 34, 40, 42, 48, 50, 56, 58, 33, 35, 41, 43, 49, 51, 57, 59},
+            {36, 38, 44, 46, 52, 54, 60, 62, 37, 39, 45, 47, 53, 55, 61, 63},
+            {64, 66, 72, 74, 80, 82, 88, 90, 65, 67, 73, 75, 81, 83, 89, 91},
+            {68, 70, 76, 78, 84, 86, 92, 94, 69, 71, 77, 79, 85, 87, 93, 95},
+            {96, 98, 104, 106, 112, 114, 120, 122, 97, 99, 105, 107, 113, 115, 121, 123},
+            {100, 102, 108, 110, 116, 118, 124, 126, 101, 103, 109, 111, 117, 119, 125, 127}};
+        constexpr uint8_t kColumn8[16][16] = {
+            {0, 4, 16, 20, 32, 36, 48, 52, 2, 6, 18, 22, 34, 38, 50, 54},
+            {8, 12, 24, 28, 40, 44, 56, 60, 10, 14, 26, 30, 42, 46, 58, 62},
+            {33, 37, 49, 53, 1, 5, 17, 21, 35, 39, 51, 55, 3, 7, 19, 23},
+            {41, 45, 57, 61, 9, 13, 25, 29, 43, 47, 59, 63, 11, 15, 27, 31},
+            {96, 100, 112, 116, 64, 68, 80, 84, 98, 102, 114, 118, 66, 70, 82, 86},
+            {104, 108, 120, 124, 72, 76, 88, 92, 106, 110, 122, 126, 74, 78, 90, 94},
+            {65, 69, 81, 85, 97, 101, 113, 117, 67, 71, 83, 87, 99, 103, 115, 119},
+            {73, 77, 89, 93, 105, 109, 121, 125, 75, 79, 91, 95, 107, 111, 123, 127},
+            {128, 132, 144, 148, 160, 164, 176, 180, 130, 134, 146, 150, 162, 166, 178, 182},
+            {136, 140, 152, 156, 168, 172, 184, 188, 138, 142, 154, 158, 170, 174, 186, 190},
+            {161, 165, 177, 181, 129, 133, 145, 149, 163, 167, 179, 183, 131, 135, 147, 151},
+            {169, 173, 185, 189, 137, 141, 153, 157, 171, 175, 187, 191, 139, 143, 155, 159},
+            {224, 228, 240, 244, 192, 196, 208, 212, 226, 230, 242, 246, 194, 198, 210, 214},
+            {232, 236, 248, 252, 200, 204, 216, 220, 234, 238, 250, 254, 202, 206, 218, 222},
+            {193, 197, 209, 213, 225, 229, 241, 245, 195, 199, 211, 215, 227, 231, 243, 247},
+            {201, 205, 217, 221, 233, 237, 249, 253, 203, 207, 219, 223, 235, 239, 251, 255}};
+        constexpr uint16_t kColumn4[16][32] = {
+            {0, 8, 32, 40, 64, 72, 96, 104, 2, 10, 34, 42, 66, 74, 98, 106, 4, 12, 36, 44, 68, 76, 100, 108, 6, 14, 38, 46, 70, 78, 102, 110},
+            {16, 24, 48, 56, 80, 88, 112, 120, 18, 26, 50, 58, 82, 90, 114, 122, 20, 28, 52, 60, 84, 92, 116, 124, 22, 30, 54, 62, 86, 94, 118, 126},
+            {65, 73, 97, 105, 1, 9, 33, 41, 67, 75, 99, 107, 3, 11, 35, 43, 69, 77, 101, 109, 5, 13, 37, 45, 71, 79, 103, 111, 7, 15, 39, 47},
+            {81, 89, 113, 121, 17, 25, 49, 57, 83, 91, 115, 123, 19, 27, 51, 59, 85, 93, 117, 125, 21, 29, 53, 61, 87, 95, 119, 127, 23, 31, 55, 63},
+            {192, 200, 224, 232, 128, 136, 160, 168, 194, 202, 226, 234, 130, 138, 162, 170, 196, 204, 228, 236, 132, 140, 164, 172, 198, 206, 230, 238, 134, 142, 166, 174},
+            {208, 216, 240, 248, 144, 152, 176, 184, 210, 218, 242, 250, 146, 154, 178, 186, 212, 220, 244, 252, 148, 156, 180, 188, 214, 222, 246, 254, 150, 158, 182, 190},
+            {129, 137, 161, 169, 193, 201, 225, 233, 131, 139, 163, 171, 195, 203, 227, 235, 133, 141, 165, 173, 197, 205, 229, 237, 135, 143, 167, 175, 199, 207, 231, 239},
+            {145, 153, 177, 185, 209, 217, 241, 249, 147, 155, 179, 187, 211, 219, 243, 251, 149, 157, 181, 189, 213, 221, 245, 253, 151, 159, 183, 191, 215, 223, 247, 255},
+            {256, 264, 288, 296, 320, 328, 352, 360, 258, 266, 290, 298, 322, 330, 354, 362, 260, 268, 292, 300, 324, 332, 356, 364, 262, 270, 294, 302, 326, 334, 358, 366},
+            {272, 280, 304, 312, 336, 344, 368, 376, 274, 282, 306, 314, 338, 346, 370, 378, 276, 284, 308, 316, 340, 348, 372, 380, 278, 286, 310, 318, 342, 350, 374, 382},
+            {321, 329, 353, 361, 257, 265, 289, 297, 323, 331, 355, 363, 259, 267, 291, 299, 325, 333, 357, 365, 261, 269, 293, 301, 327, 335, 359, 367, 263, 271, 295, 303},
+            {337, 345, 369, 377, 273, 281, 305, 313, 339, 347, 371, 379, 275, 283, 307, 315, 341, 349, 373, 381, 277, 285, 309, 317, 343, 351, 375, 383, 279, 287, 311, 319},
+            {448, 456, 480, 488, 384, 392, 416, 424, 450, 458, 482, 490, 386, 394, 418, 426, 452, 460, 484, 492, 388, 396, 420, 428, 454, 462, 486, 494, 390, 398, 422, 430},
+            {464, 472, 496, 504, 400, 408, 432, 440, 466, 474, 498, 506, 402, 410, 434, 442, 468, 476, 500, 508, 404, 412, 436, 444, 470, 478, 502, 510, 406, 414, 438, 446},
+            {385, 393, 417, 425, 449, 457, 481, 489, 387, 395, 419, 427, 451, 459, 483, 491, 389, 397, 421, 429, 453, 461, 485, 493, 391, 399, 423, 431, 455, 463, 487, 495},
+            {401, 409, 433, 441, 465, 473, 497, 505, 403, 411, 435, 443, 467, 475, 499, 507, 405, 413, 437, 445, 469, 477, 501, 509, 407, 415, 439, 447, 471, 479, 503, 511}};
+
+        // Each table a permutation (a mistyped entry would scramble textures silently): checked at start-up.
+        template <class T, size_t R, size_t C> bool permutation(const T (&t)[R][C])
+        {
+            std::vector<int> seen(R * C, 0);
+            for (size_t r = 0; r < R; ++r)
+                for (size_t c = 0; c < C; ++c)
+                    if (t[r][c] >= R * C || seen[t[r][c]]++)
+                        return false;
+            return true;
+        }
+        const bool g_tablesOk = [] {
+            const bool ok = permutation(kBlock32) && permutation(kBlock16) && permutation(kBlock16S) && permutation(kColumn32) &&
+                            permutation(kColumn16) && permutation(kColumn8) && permutation(kColumn4);
+            if (!ok)
+                std::fprintf(stderr, "[bofdq:tex] a GS layout table is not a permutation\n");
+            return ok;
+        }();
+
+        // Addresses: CT32 words, CT16 halfwords, T8 bytes, T4 nibbles; bp in 64-word blocks, bw in 64-pixel units.
+        uint32_t addr32(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+        {
+            const uint32_t block = bp + ((y >> 5) * bw << 5) + ((x >> 6) << 5) + kBlock32[(y >> 3) & 3][(x >> 3) & 7];
+            return ((block << 6) + kColumn32[y & 7][x & 7]) & 0xfffffu;
+        }
+        uint32_t addr16(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, bool s)
+        {
+            const uint32_t b = s ? kBlock16S[(y >> 3) & 7][(x >> 4) & 3] : kBlock16[(y >> 3) & 7][(x >> 4) & 3];
+            const uint32_t block = bp + ((y >> 6) * bw << 5) + ((x >> 6) << 5) + b;
+            return ((block << 7) + kColumn16[y & 7][x & 15]) & 0x1fffffu;
+        }
+        uint32_t addr8(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+        {
+            const uint32_t block = bp + ((y >> 6) * ((bw + 1) >> 1) << 5) + ((x >> 7) << 5) + kBlock32[(y >> 4) & 3][(x >> 4) & 7];
+            return ((block << 8) + kColumn8[y & 15][x & 15]) & 0x3fffffu;
+        }
+        uint32_t addr4(uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+        {
+            const uint32_t block = bp + ((y >> 7) * ((bw + 1) >> 1) << 5) + ((x >> 7) << 5) + kBlock16[(y >> 4) & 7][(x >> 5) & 3];
+            return ((block << 9) + kColumn4[y & 15][x & 31]) & 0x7fffffu;
+        }
+
+        uint8_t *memBytes() { return reinterpret_cast<uint8_t *>(g_mem.data()); }
+        uint16_t *mem16() { return reinterpret_cast<uint16_t *>(g_mem.data()); }
+
+        // A write marks its page changed only when a value does change: the game sends its fonts and palettes again
+        // every frame, and the same bytes keep their decoded textures.
+        void touch(uint32_t wordAddress) { g_pageGeneration[(wordAddress >> 11) & 511u] = g_generation; }
+
+        void writePixel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, uint32_t v)
+        {
+            auto put32 = [](uint32_t a, uint32_t value) {
+                if (g_mem[a] != value)
+                {
+                    g_mem[a] = value;
+                    touch(a);
+                }
+            };
+            switch (psm)
+            {
+            case 0x00: case 0x30: put32(addr32(bp, bw, x, y), v); break;
+            case 0x01: case 0x31: { const uint32_t a = addr32(bp, bw, x, y); put32(a, (g_mem[a] & 0xff000000u) | (v & 0xffffffu)); break; }
+            case 0x02: case 0x0a: case 0x32: case 0x3a:
+            {
+                const uint32_t a = addr16(bp, bw, x, y, psm == 0x0a || psm == 0x3a);
+                if (mem16()[a] != static_cast<uint16_t>(v))
+                {
+                    mem16()[a] = static_cast<uint16_t>(v);
+                    touch(a >> 1);
+                }
+                break;
+            }
+            case 0x13:
+            {
+                const uint32_t a = addr8(bp, bw, x, y);
+                if (memBytes()[a] != static_cast<uint8_t>(v))
+                {
+                    memBytes()[a] = static_cast<uint8_t>(v);
+                    touch(a >> 2);
+                }
+                break;
+            }
+            case 0x14:
+            {
+                const uint32_t a = addr4(bp, bw, x, y);
+                uint8_t &b = memBytes()[a >> 1];
+                const uint8_t n = (a & 1) ? static_cast<uint8_t>((b & 0x0fu) | (v << 4)) : static_cast<uint8_t>((b & 0xf0u) | (v & 0x0fu));
+                if (b != n)
+                {
+                    b = n;
+                    touch(a >> 3);
+                }
+                break;
+            }
+            case 0x1b: { const uint32_t a = addr32(bp, bw, x, y); put32(a, (g_mem[a] & 0x00ffffffu) | (v << 24)); break; }
+            case 0x24: { const uint32_t a = addr32(bp, bw, x, y); put32(a, (g_mem[a] & ~0x0f000000u) | ((v & 15u) << 24)); break; }
+            case 0x2c: { const uint32_t a = addr32(bp, bw, x, y); put32(a, (g_mem[a] & ~0xf0000000u) | ((v & 15u) << 28)); break; }
+            default: break;
+            }
+        }
+
+        uint32_t readPixel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y)
+        {
+            switch (psm)
+            {
+            case 0x00: case 0x01: case 0x30: case 0x31: return g_mem[addr32(bp, bw, x, y)];
+            case 0x02: case 0x0a: case 0x32: case 0x3a: return mem16()[addr16(bp, bw, x, y, psm == 0x0a || psm == 0x3a)];
+            case 0x13: return memBytes()[addr8(bp, bw, x, y)];
+            case 0x14: { const uint32_t a = addr4(bp, bw, x, y); return (memBytes()[a >> 1] >> ((a & 1) * 4)) & 15u; }
+            case 0x1b: return g_mem[addr32(bp, bw, x, y)] >> 24;
+            case 0x24: return (g_mem[addr32(bp, bw, x, y)] >> 24) & 15u;
+            case 0x2c: return g_mem[addr32(bp, bw, x, y)] >> 28;
             default: return 0;
             }
         }
 
-        // The block address of pixel (x, y) in a buffer of `dbw` 64-pixel columns starting at `dbp`, for the 32-bit
-        // formats (8 x 8-pixel blocks, 32 to a 64 x 32 page, in the GS's block order). Only block-aligned positions.
-        bool blockAt(uint32_t psm, uint32_t dbw, uint32_t x, uint32_t y, uint32_t &block)
+        // An image transfer's pixels (rows of w, packed as the transfer sends them: 4-bit pixels low nibble first, 24-bit
+        // ones three bytes) written at (x, y) of the buffer at dbp, dbw wide.
+        void writeImage(const Params &p, const uint8_t *src, uint64_t bytes)
         {
-            static const uint8_t order[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21},
-                                                {2, 3, 6, 7, 18, 19, 22, 23},
-                                                {8, 9, 12, 13, 24, 25, 28, 29},
-                                                {10, 11, 14, 15, 26, 27, 30, 31}};
-            if ((psm != 0x00 && psm != 0x01) || x % 8 || y % 8 || !dbw)
-                return false;
-            const uint32_t page = (y / 32) * dbw + x / 64;
-            block += page * 32 + order[(y % 32) / 8][(x % 64) / 8];
-            return true;
+            const uint32_t bpp = bitsPerPixel(p.psm), bw = std::max<uint32_t>(1u, p.dbw);
+            const uint64_t pixels = std::min<uint64_t>(static_cast<uint64_t>(p.w) * p.h, bytes * 8 / bpp);
+            for (uint64_t i = 0; i < pixels; ++i)
+            {
+                uint32_t v;
+                switch (bpp)
+                {
+                case 4: v = (src[i / 2] >> ((i & 1) * 4)) & 15u; break;
+                case 8: v = src[i]; break;
+                case 16: { uint16_t h; std::memcpy(&h, src + i * 2, 2); v = h; break; }
+                case 24: v = src[i * 3] | src[i * 3 + 1] << 8 | src[i * 3 + 2] << 16; break;
+                default: std::memcpy(&v, src + i * 4, 4); break;
+                }
+                writePixel(p.psm, p.dbp, bw, p.x + static_cast<uint32_t>(i % p.w), p.y + static_cast<uint32_t>(i / p.w), v);
+            }
+            ++g_generation;
+            if (trace())
+                std::printf("[bofdq:tex] upload block %#x bw %u psm %#x at (%u,%u) %ux%u\n", p.dbp, p.dbw, p.psm, p.x, p.y, p.w, p.h);
         }
 
         // sceGsSetDefLoadImage(lp, dbp, dbw, dpsm, x, y, w, h): the parameters are kept for the upload.
@@ -104,54 +274,7 @@ namespace bofdq::tex
             ctx->pc = ctx->r[31].uw[0];
         }
 
-        // An upload kept by its destination block (Params: the transfer's BITBLTBUF / TRXPOS / TRXREG).
-        void keep(const Params &p, const uint8_t *texels, uint64_t bytes)
-        {
-            // An upload at (x, y) of its buffer starts at another block: the palettes are packed four to a block group
-            // (8 x 2 each at (0,0), (8,0), (0,8), (8,8)), and a TEX0's CBP names that block.
-            // A wide 32-bit buffer filled a rectangle at a time (a movie's frame sent as macroblocks at their places): the
-            // rectangles composed into one image at the buffer's first block, as the GS's memory holds them.
-            if (p.psm == 0 && p.dbw >= 4 && (p.x || p.y || p.w < p.dbw * 64u))
-            {
-                Upload &c = g_uploads[p.dbp];
-                const uint32_t width = p.dbw * 64u;
-                if (c.p.psm != 0 || c.p.w != width || c.p.x || c.p.y || c.p.dbw != p.dbw)
-                {
-                    c.p = Params{p.dbp, p.dbw, 0, 0, 0, width, 0};
-                    c.bytes.clear();
-                }
-                if (p.x + p.w <= width)
-                {
-                    if (c.p.h < p.y + p.h)
-                    {
-                        c.p.h = p.y + p.h;
-                        c.bytes.resize(static_cast<size_t>(width) * c.p.h * 4u, 0);
-                    }
-                    for (uint32_t r = 0; r < p.h; ++r)
-                        std::memcpy(c.bytes.data() + (static_cast<size_t>(p.y + r) * width + p.x) * 4u,
-                                    texels + static_cast<size_t>(r) * p.w * 4u, static_cast<size_t>(p.w) * 4u);
-                    c.generation = ++g_generation;
-                }
-                if (!p.x && !p.y)
-                    return; // (the canvas is this block's image)
-            }
-            uint32_t block = p.dbp;
-            const bool placed = (p.x || p.y) && blockAt(p.psm, p.dbw, p.x, p.y, block);
-            if ((p.x || p.y) && !placed)
-            {
-                if (trace())
-                    std::printf("[bofdq:tex] upload at (%u,%u) of block %#x not kept\n", p.x, p.y, p.dbp);
-                return;
-            }
-            Upload &u = g_uploads[block];
-            u.p = p;
-            u.bytes.assign(texels, texels + bytes);
-            u.generation = ++g_generation;
-            if (trace())
-                std::printf("[bofdq:tex] upload block %#x bw %u psm %#x %ux%u\n", p.dbp, p.dbw, p.psm, p.w, p.h);
-        }
-
-        // sceGsExecLoadImage(lp, src): the upload's texels, copied as they are.
+        // sceGsExecLoadImage(lp, src): the upload's texels into the store.
         void execLoadImage(uint8_t *ram, R5900Context *ctx, Runtime *)
         {
             std::lock_guard<std::recursive_mutex> lock(g_lock);
@@ -163,7 +286,7 @@ namespace bofdq::tex
                 const uint32_t bpp = bitsPerPixel(p.psm);
                 const uint64_t bytes = (static_cast<uint64_t>(p.w) * p.h * bpp + 7) / 8;
                 if (bpp && bytes && src + bytes <= 0x2000000u)
-                    keep(p, ram + src, bytes);
+                    writeImage(p, ram + src, bytes);
                 else if (trace())
                     std::printf("[bofdq:tex] upload psm %#x %ux%u from %#x skipped\n", p.psm, p.w, p.h, src);
             }
@@ -171,138 +294,38 @@ namespace bofdq::tex
             ctx->pc = ctx->r[31].uw[0];
         }
 
-        uint32_t colour32(const uint8_t *p) // GS RGBA, alpha 0x80 = opaque -> 255
-        {
-            const uint32_t a = std::min<uint32_t>(255u, p[3] * 2u);
-            return p[0] | p[1] << 8 | p[2] << 16 | a << 24;
-        }
-
+        // ---- Colours, alpha as the GS's (0x80 opaque) ----
         // TEXA (the game's last write): the alpha of 16- and 24-bit texels, TA0 / TA1 by bit 15, AEM: black is clear.
         uint64_t g_texa = 0x0000008000000080ull;
 
-        uint32_t expand(uint32_t gsAlpha) { return std::min<uint32_t>(255u, gsAlpha * 2u); } // 0x80 = opaque
-
-        uint32_t colour16(uint16_t v)
+        uint32_t colour16(uint32_t v)
         {
             const uint32_t r = (v & 31u) << 3, g = (v >> 5 & 31u) << 3, b = (v >> 10 & 31u) << 3;
-            const bool aem = (g_texa >> 15) & 1u;
-            uint32_t a = expand(static_cast<uint32_t>((v & 0x8000u) ? (g_texa >> 32) & 0xffu : g_texa & 0xffu));
-            if (aem && !(v & 0x7fffu))
+            uint32_t a = static_cast<uint32_t>((v & 0x8000u) ? (g_texa >> 32) & 0xffu : g_texa & 0xffu);
+            if (((g_texa >> 15) & 1u) && !(v & 0x7fffu))
                 a = 0;
             return r | g << 8 | b << 16 | a << 24;
         }
-
-        uint32_t colour24(const uint8_t *p)
+        uint32_t colour24(uint32_t v)
         {
-            const bool aem = (g_texa >> 15) & 1u;
-            uint32_t a = expand(static_cast<uint32_t>(g_texa & 0xffu));
-            if (aem && !(p[0] | p[1] | p[2]))
+            uint32_t a = static_cast<uint32_t>(g_texa & 0xffu);
+            if (((g_texa >> 15) & 1u) && !(v & 0xffffffu))
                 a = 0;
-            return p[0] | p[1] << 8 | p[2] << 16 | a << 24;
+            return (v & 0xffffffu) | a << 24;
         }
+        uint32_t paletteColour(uint32_t cpsm, uint32_t raw) { return cpsm == 0x00 ? raw : colour16(raw); }
 
-        // A palette entry: CT32 or CT16, stored as the game uploaded it (CSM1: 16 x 16 for T8, 8 x 2 for T4).
-        // ---- The GS's block layout: a texture uploaded a block at a time (the game's VRAM manager sends each 32 x 16
-        // T4, 16 x 16 T8, 16 x 8 CT16 or 8 x 8 CT32 block as its own transfer, to its own block address) is put back
-        // together from the blocks its TEX0 covers. ----
-        struct Layout
-        {
-            uint32_t blockW, blockH, pageW, pageH;
-            const uint8_t (*order)[8]; // [row][column] of the blocks in a page
-        };
-        const uint8_t kOrder32[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21}, {2, 3, 6, 7, 18, 19, 22, 23},
-                                        {8, 9, 12, 13, 24, 25, 28, 29}, {10, 11, 14, 15, 26, 27, 30, 31}};
-        const uint8_t kOrder16[8][8] = {{0, 2, 8, 10}, {1, 3, 9, 11}, {4, 6, 12, 14}, {5, 7, 13, 15},
-                                        {16, 18, 24, 26}, {17, 19, 25, 27}, {20, 22, 28, 30}, {21, 23, 29, 31}};
-        bool layoutOf(uint32_t psm, Layout &l)
-        {
-            switch (psm)
-            {
-            case 0x00: case 0x01: l = {8, 8, 64, 32, kOrder32}; return true;   // CT32, CT24
-            case 0x02: case 0x0a: l = {16, 8, 64, 64, kOrder16}; return true;  // CT16, CT16S
-            case 0x13: l = {16, 16, 128, 64, kOrder32}; return true;           // T8
-            case 0x14: l = {32, 16, 128, 128, kOrder16}; return true;          // T4
-            default: return false;
-            }
-        }
-
-        // The raw texel (x, y) of a buffer at block `bp`, `bw` 64-pixel columns wide, in format `psm`: from a whole
-        // upload at `bp` that covers it, else from the block upload that holds it. False when nothing holds it.
-        bool rawTexel(uint32_t psm, uint32_t bp, uint32_t bw, uint32_t x, uint32_t y, uint32_t &out, uint64_t &generation)
-        {
-            const uint32_t bpp = bitsPerPixel(psm);
-            auto read = [&](const Upload &u, uint32_t ux, uint32_t uy)
-            {
-                const uint64_t bit = (static_cast<uint64_t>(uy) * u.p.w + ux) * bpp;
-                const size_t at = static_cast<size_t>(bit / 8);
-                if (at + (bpp + 7) / 8 > u.bytes.size())
-                    return false;
-                const uint8_t *b = u.bytes.data() + at;
-                switch (bpp)
-                {
-                case 4: out = (bit & 4) ? b[0] >> 4 : b[0] & 15u; break;
-                case 8: out = b[0]; break;
-                case 16: { uint16_t v; std::memcpy(&v, b, 2); out = v; break; }
-                case 24: out = b[0] | b[1] << 8 | b[2] << 16; break;
-                default: std::memcpy(&out, b, 4); break;
-                }
-                generation = std::max(generation, u.generation);
-                return true;
-            };
-            const auto whole = g_uploads.find(bp);
-            if (whole != g_uploads.end() && whole->second.p.psm == psm && !whole->second.p.x && !whole->second.p.y &&
-                x < whole->second.p.w && y < whole->second.p.h)
-                return read(whole->second, x, y);
-            Layout l;
-            if (!layoutOf(psm, l))
-                return false;
-            const uint32_t pagesAcross = std::max<uint32_t>(1u, bw * 64u / l.pageW);
-            const uint32_t page = (y / l.pageH) * pagesAcross + x / l.pageW;
-            const uint32_t block = bp + page * 32u + l.order[(y % l.pageH) / l.blockH][(x % l.pageW) / l.blockW];
-            const auto u = g_uploads.find(block);
-            if (u == g_uploads.end() || u->second.p.psm != psm || u->second.p.x || u->second.p.y)
-                return false;
-            const uint32_t bx = x % l.blockW, by = y % l.blockH;
-            if (bx >= u->second.p.w || by >= u->second.p.h)
-                return false;
-            return read(u->second, bx, by);
-        }
-
-        // A palette colour: the CT32 or CT16 texel (x, y) of a buffer at `cbp`, `bw` 64-pixel columns wide.
-        bool paletteColour(uint32_t cpsm, uint32_t cbp, uint32_t bw, uint32_t x, uint32_t y, uint32_t &colour,
-                           uint64_t &generation)
-        {
-            uint32_t v;
-            if (!rawTexel(cpsm, cbp, bw, x, y, v, generation))
-                return false;
-            if (cpsm == 0x00)
-            {
-                uint8_t b[4];
-                std::memcpy(b, &v, 4);
-                colour = colour32(b);
-            }
-            else
-                colour = colour16(static_cast<uint16_t>(v));
-            return true;
-        }
-
-        // A palette entry read straight from `cbp`, CSM1 (16 entries a row, in the GS's order), entry `index` (CSA x 16 +
-        // i): for a texture drawn before any CLUT load.
-        bool paletteEntry(uint32_t cpsm, uint32_t cbp, uint32_t index, uint32_t &colour, uint64_t &generation)
-        {
-            uint32_t x, y;
-            bozo::render::csm1Position(index & 0xffu, x, y);
-            y += (index >> 8) * 16u; // (a CT16 palette's CSA past 15: the next 16 rows)
-            return paletteColour(cpsm, cbp, 1, x, y, colour, generation);
-        }
-
-        // ---- The GS's CLUT buffer. A TEX0 (or TEX2) write whose CLD asks for it loads the palette into the buffer; the
-        // indexed textures read the buffer, not memory. CSM1: a T8 load takes the 16 x 16 rectangle at CBP row by row
-        // (a T8 texel v then reads the entry at its CSM1 position, bits 3 and 4 swapped); a T4 load takes the 8 x 2
-        // rectangle at CBP into entries CSA x 16 on. A T4 drawn without a load (CLD 0) after a T8 load reads the T8's
-        // entries CSA x 16 on: for CSA 0 the first row of the 16 x 16 palette, which the main menu's font uses (it uploads
-        // a window of a long palette, 16 entries further each time, and draws with the window's first row). Each entry
-        // keeps where it came from and is decoded at the draw, from the uploads. ----
+        // ---- The GS's CLUT buffer: a 16 x 16 grid of entries (two for CT16: CSA 16..31 the second). A TEX0 (or TEX2)
+        // write whose CLD asks for it loads it, and the indexed textures read it, not memory.
+        // - Loads, CSM1: an 8-bit palette fills the grid from the 16 x 16 rectangle at CBP; a 4-bit one fills the 8 x 2
+        //   tile of its CSA (the tile of entries CSA x 16 .. + 15 in CSM1 order) from the 8 x 2 rectangle at CBP. CSM2:
+        //   TEXCLUT's line (COU x 16, COV of a CBW-wide buffer) into the grid in a straight line.
+        // - Reads, by the drawing TEX0's CSM: CSM1 reads entry k (an 8-bit texel, or CSA x 16 + a 4-bit one) at its CSM1
+        //   place (bits 3 and 4 swapped); CSM2 reads the grid in a straight line.
+        // The game draws its 4-bit images with CLD 0 after an 8-bit load: the ID card and keyboard (CSM1, CSA picking a
+        // tile, index 0 clear in each) and the main menu's font (CSM2, CSA 0: the grid's first row, the window of a long
+        // ramp the game uploads 16 entries further for each item). Each entry keeps where it came from and is read at the
+        // draw. ----
         struct ClutSlot
         {
             uint32_t cbp = 0, cpsm = 0, bw = 1, x = 0, y = 0;
@@ -319,31 +342,63 @@ namespace bofdq::tex
             return y * 16u + x;
         }
 
-        // The palette an indexed texture reads (T8: 256 entries, T4: 16), the newest upload it came from, and a key of
-        // where each entry came from.
-        void palette(bool t8, uint32_t cpsm, uint32_t cbp, uint32_t csa, uint32_t *out, uint64_t &generation, uint64_t &key)
+        // Entry k's place in the grid: CSM1 order or a straight line.
+        uint32_t gridIndex(uint32_t k, bool csm2) { return csm2 ? k & 511u : (csm1Index(k) | (k & 0x100u)); }
+
+        uint32_t clutFormat(uint64_t tex0)
+        {
+            const uint32_t cpsm = static_cast<uint32_t>(tex0 >> 51 & 0xfu);
+            return cpsm == 0 || cpsm == 1 ? 0x00u : cpsm == 0xa ? 0x0au : 0x02u;
+        }
+
+        // The palette an indexed texture reads (8-bit: 256 entries, 4-bit: 16), the newest page change it read, and a
+        // key of where each entry came from.
+        void palette(bool eight, bool csm2, uint32_t cpsm, uint32_t cbp, uint32_t csa, uint32_t *out, uint64_t &generation,
+                     uint64_t &key)
         {
             uint64_t h = 1469598103934665603ull;
-            const uint32_t n = t8 ? 256u : 16u;
+            const uint32_t n = eight ? 256u : 16u;
             for (uint32_t v = 0; v < n; ++v)
             {
-                const ClutSlot &s = g_clut[t8 ? csm1Index(v) : (csa * 16u + v) & 511u];
-                uint32_t c = 0;
-                if (s.valid)
+                const ClutSlot &s = g_clut[gridIndex(eight ? v : csa * 16u + v, csm2)];
+                ClutSlot from = s;
+                if (!s.valid) // nothing loaded there: the TEX0's own palette, CSM1
                 {
-                    h = (h ^ (s.cbp | static_cast<uint64_t>(s.cpsm) << 14 | static_cast<uint64_t>(s.bw) << 18 |
-                              static_cast<uint64_t>(s.x) << 24 | static_cast<uint64_t>(s.y) << 40)) * 1099511628211ull;
-                    paletteColour(s.cpsm, s.cbp, s.bw, s.x, s.y, c, generation);
+                    from = ClutSlot{cbp, cpsm, 1, 0, 0, true};
+                    bozo::render::csm1Position((csa * 16u + v) & 0xffu, from.x, from.y);
+                    from.y += ((csa * 16u + v) >> 8) * 16u;
+                    h = (h ^ 0xffffffffffffffffull) * 1099511628211ull;
                 }
                 else
-                {
-                    h = (h ^ 0xffffffffffffffffull) * 1099511628211ull;
-                    paletteEntry(cpsm, cbp, csa * 16u + v, c, generation);
-                }
-                out[v] = c;
+                    h = (h ^ (s.cbp | static_cast<uint64_t>(s.cpsm) << 14 | static_cast<uint64_t>(s.bw) << 18 |
+                              static_cast<uint64_t>(s.x) << 24 | static_cast<uint64_t>(s.y) << 40)) * 1099511628211ull;
+                const uint32_t a = from.cpsm == 0x00 ? addr32(from.cbp, from.bw, from.x, from.y)
+                                                     : addr16(from.cbp, from.bw, from.x, from.y, from.cpsm == 0x0a) >> 1;
+                generation = std::max(generation, g_pageGeneration[(a >> 11) & 511u]);
+                out[v] = paletteColour(from.cpsm, readPixel(from.cpsm, from.cbp, from.bw, from.x, from.y));
             }
             key = h;
         }
+
+        // The newest page change over where a texture reads (its rows at its buffer width): 0 when nothing was ever
+        // written there.
+        uint64_t texelGeneration(uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t tw, uint32_t th)
+        {
+            const uint32_t bpp = bitsPerPixel(psm);
+            const uint32_t width = std::max(tw, std::max(tbw, 1u) * 64u);
+            const uint64_t bytes = static_cast<uint64_t>(width) * th * bpp / 8 + 8192;
+            uint64_t generation = 0;
+            for (uint64_t p = tbp / 32u; p <= (tbp * 256ull + bytes) / 8192u && p < 512u; ++p)
+                generation = std::max(generation, g_pageGeneration[p]);
+            return generation;
+        }
+
+        struct Cached
+        {
+            std::shared_ptr<bozo::render::Texture> texture;
+            uint64_t generation = 0, texa = 0;
+        };
+        std::unordered_map<uint64_t, Cached> g_cache;
     } // namespace
 
     std::shared_ptr<const bozo::render::Texture> fromTex0(uint64_t tex0)
@@ -354,78 +409,55 @@ namespace bofdq::tex
         const uint32_t psm = static_cast<uint32_t>(tex0 >> 20 & 0x3fu);
         const uint32_t tw = 1u << (tex0 >> 26 & 0xfu), th = 1u << (tex0 >> 30 & 0xfu);
         const uint32_t cbp = static_cast<uint32_t>(tex0 >> 37 & 0x3fffu);
-        const uint32_t cpsm = static_cast<uint32_t>(tex0 >> 51 & 0xfu) == 0 ? 0x00u : 0x02u;
+        const uint32_t cpsm = clutFormat(tex0);
         const uint32_t csa = static_cast<uint32_t>(tex0 >> 56 & 0x1fu);
-        const bool indexed = psm == 0x13 || psm == 0x14;
+        const bool indexed = isIndexed(psm);
         if (!bitsPerPixel(psm) || tw > 1024 || th > 1024)
             return nullptr;
-        // The uploads it can use, by their newest generation: the texture's blocks and its palette's.
-        uint64_t newest = 0;
-        bool any = false;
-        {
-            Layout l;
-            const uint32_t span = layoutOf(psm, l) ? std::max<uint32_t>(1u, (tw * th) / (l.blockW * l.blockH)) * 2u + 32u : 1u;
-            for (auto it = g_uploads.lower_bound(tbp); it != g_uploads.end() && it->first < tbp + span; ++it)
-                newest = std::max(newest, it->second.generation), any = true;
-        }
-        uint32_t pal[256] = {};
-        uint64_t palGeneration = 0, palKey = 0;
-        if (indexed)
-        {
-            palette(psm == 0x13, cpsm, cbp, csa, pal, palGeneration, palKey);
-            newest = std::max(newest, palGeneration);
-        }
-        if (!any)
+        const uint64_t texels = texelGeneration(tbp, tbw, psm, tw, th);
+        if (!texels)
         {
             if (trace())
-                std::printf("[bofdq:tex] no upload for TEX0 %016llx (block %#x)\n", (unsigned long long)tex0, tbp);
-            return nullptr;
+                std::printf("[bofdq:tex] nothing written for TEX0 %016llx (block %#x)\n", (unsigned long long)tex0, tbp);
+            return nullptr; // (a frame buffer read back, or texels sent another way: not drawn)
         }
+        uint32_t pal[256] = {};
+        uint64_t newest = texels, palKey = 0;
+        if (indexed)
+            palette(bitsPerPixel(psm) == 8, (tex0 >> 55 & 1u) != 0, cpsm, cbp, csa, pal, newest, palKey);
         const uint64_t key = (tex0 & 0x1fffffffffffffffull) ^ palKey * 0x9e3779b97f4a7c15ull; // without CLD, with the CLUT
         Cached &cached = g_cache[key];
-        if (cached.texture && cached.pixels == newest && cached.texa == g_texa)
+        if (cached.texture && cached.generation == newest && cached.texa == g_texa)
             return cached.texture;
         auto t = std::make_shared<bozo::render::Texture>();
         t->width = tw;
         t->height = th;
-        t->rgba.assign(static_cast<size_t>(tw) * th, 0);
+        t->rgba.resize(static_cast<size_t>(tw) * th);
         t->key = key ^ 0x626f665465780000ull;
         t->asset = true;
-        uint64_t used = palGeneration;
-        uint32_t missing = 0;
+        const uint32_t bw = std::max(tbw, 1u);
+        uint32_t *out = t->rgba.data();
         for (uint32_t y = 0; y < th; ++y)
             for (uint32_t x = 0; x < tw; ++x)
             {
-                uint32_t v, c = 0;
-                if (!rawTexel(psm, tbp, tbw ? tbw : 1, x, y, v, used))
-                {
-                    ++missing;
-                    continue;
-                }
+                const uint32_t v = readPixel(psm, tbp, bw, x, y);
                 switch (psm)
                 {
-                case 0x00: { uint8_t b[4]; std::memcpy(b, &v, 4); c = colour32(b); break; }
-                case 0x01:
-                {
-                    const uint8_t b[3] = {static_cast<uint8_t>(v), static_cast<uint8_t>(v >> 8), static_cast<uint8_t>(v >> 16)};
-                    c = colour24(b);
-                    break;
+                case 0x00: case 0x30: *out++ = v; break;
+                case 0x01: case 0x31: *out++ = colour24(v); break;
+                case 0x02: case 0x0a: case 0x32: case 0x3a: *out++ = colour16(v); break;
+                default: *out++ = pal[v & 0xffu]; break;
                 }
-                case 0x02: case 0x0a: c = colour16(static_cast<uint16_t>(v)); break;
-                case 0x13: case 0x14: c = pal[v & 0xffu]; break;
-                default: break;
-                }
-                t->rgba[static_cast<size_t>(y) * tw + x] = c;
             }
         static uint64_t version = 0;
         t->version = ++version;
         cached.texture = t;
-        cached.pixels = newest;
+        cached.generation = newest;
         cached.texa = g_texa;
         if (trace())
-            std::printf("[bofdq:tex] decoded TEX0 %016llx: %ux%u psm %#x tbw %u from block %#x, %u texels missing\n",
-                        (unsigned long long)tex0, tw, th, psm, tbw, tbp, missing);
-        // BOFDQ_TEX_DUMP=<folder>: every decoded texture as a PAM image (RGBA), named by its TEX0.
+            std::printf("[bofdq:tex] decoded TEX0 %016llx: %ux%u psm %#x tbw %u from block %#x\n", (unsigned long long)tex0, tw,
+                        th, psm, tbw, tbp);
+        // BOFDQ_TEX_DUMP=<folder>: every decoded texture as a PAM image (RGBA, alpha doubled to 0..255), named by its key.
         if (const char *dir = std::getenv("BOFDQ_TEX_DUMP"))
         {
             char name[512];
@@ -433,7 +465,12 @@ namespace bofdq::tex
             if (FILE *f = std::fopen(name, "wb"))
             {
                 std::fprintf(f, "P7\nWIDTH %u\nHEIGHT %u\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", tw, th);
-                std::fwrite(t->rgba.data(), 4, t->rgba.size(), f);
+                for (uint32_t c : t->rgba)
+                {
+                    const uint32_t a = std::min<uint32_t>(255u, (c >> 24) * 2u);
+                    const uint32_t o = (c & 0xffffffu) | a << 24;
+                    std::fwrite(&o, 4, 1, f);
+                }
                 std::fclose(f);
             }
         }
@@ -456,11 +493,11 @@ namespace bofdq::tex
     {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         const uint32_t psm = static_cast<uint32_t>(tex0 >> 20 & 0x3fu);
-        const bool t8 = psm == 0x13 || psm == 0x1b, t4 = psm == 0x14 || psm == 0x24 || psm == 0x2c;
-        if (!t8 && !t4)
+        if (!isIndexed(psm))
             return false;
+        const bool eight = bitsPerPixel(psm) == 8;
         const uint32_t cbp = static_cast<uint32_t>(tex0 >> 37 & 0x3fffu);
-        const uint32_t cpsm = static_cast<uint32_t>(tex0 >> 51 & 0xfu) == 0 ? 0x00u : 0x02u;
+        const uint32_t cpsm = clutFormat(tex0);
         const bool csm2 = (tex0 >> 55 & 1u) != 0;
         const uint32_t csa = static_cast<uint32_t>(tex0 >> 56 & 0x1fu);
         switch (tex0 >> 61)
@@ -472,7 +509,7 @@ namespace bofdq::tex
         case 5: if (cbp == g_cbp1) return false; g_cbp1 = cbp; break;
         default: return false; // 0: the buffer as it is
         }
-        const uint32_t n = t8 ? 256u : 16u, base = t8 ? 0u : csa * 16u;
+        const uint32_t n = eight ? 256u : 16u, base = eight ? 0u : csa * 16u;
         for (uint32_t k = 0; k < n; ++k)
         {
             ClutSlot slot;
@@ -481,18 +518,28 @@ namespace bofdq::tex
             slot.valid = true;
             if (!csm2) // CSM1: the rectangle row by row (16 x 16, or 8 x 2)
             {
-                slot.x = t8 ? k % 16u : k % 8u;
-                slot.y = t8 ? k / 16u : k / 8u;
+                slot.x = eight ? k % 16u : k % 8u;
+                slot.y = eight ? k / 16u : k / 8u;
             }
-            else // CSM2: a line of TEXCLUT's buffer (CBW, COU x 16, COV); a T8's entry k at k's CSM1 slot
+            else // CSM2: a line of TEXCLUT's buffer (CBW, COU x 16, COV), into the grid in a straight line
             {
                 slot.bw = std::max<uint32_t>(1u, static_cast<uint32_t>(g_texclut & 0x3fu));
                 slot.x = static_cast<uint32_t>(g_texclut >> 6 & 0x3fu) * 16u + k;
                 slot.y = static_cast<uint32_t>(g_texclut >> 12 & 0x3ffu);
             }
-            g_clut[(base + (t8 && csm2 ? csm1Index(k) : k)) & 511u] = slot;
+            g_clut[eight && !csm2 ? k : gridIndex(base + k, csm2)] = slot; // (an 8-bit CSM1 load: the rectangle as the grid)
         }
         return true;
+    }
+
+    void dumpMemory(const char *path)
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_lock);
+        if (FILE *f = std::fopen(path, "wb"))
+        {
+            std::fwrite(g_mem.data(), 4, g_mem.size(), f);
+            std::fclose(f);
+        }
     }
 
     void upload(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint8_t *texels, size_t bytes)
@@ -507,57 +554,14 @@ namespace bofdq::tex
         p.w = static_cast<uint32_t>(trxreg) & 0xfffu;
         p.h = static_cast<uint32_t>(trxreg >> 32) & 0xfffu;
         const uint32_t bpp = bitsPerPixel(p.psm);
-        const uint64_t need = (static_cast<uint64_t>(p.w) * p.h * bpp + 7) / 8;
-        if (!bpp || !need || bytes < need)
+        if (!bpp || !p.w || !p.h || !bytes)
         {
             if (trace())
                 std::printf("[bofdq:tex] GIF upload psm %#x %ux%u (%zu bytes) skipped\n", p.psm, p.w, p.h, bytes);
             return;
         }
-        keep(p, texels, need);
+        writeImage(p, texels, bytes);
     }
-
-    namespace
-    {
-        // Local-to-local destinations that hold another format than the kept image there: kept apart, by block and format.
-        std::map<uint64_t, Upload> g_scratch;
-
-        // A kept image of block `bp` in format `psm` (a whole upload at (0,0), `bw` wide), the upload's or the scratch's.
-        Upload *image(uint32_t bp, uint32_t bw, uint32_t psm)
-        {
-            auto u = g_uploads.find(bp);
-            if (u != g_uploads.end() && u->second.p.psm == psm && !u->second.p.x && !u->second.p.y && u->second.p.dbw == bw)
-                return &u->second;
-            auto s = g_scratch.find(uint64_t(bp) << 8 | psm);
-            return s == g_scratch.end() ? nullptr : &s->second;
-        }
-
-        uint32_t texel(const Upload &u, uint32_t bpp, uint32_t x, uint32_t y)
-        {
-            const size_t i = static_cast<size_t>(y) * u.p.w + x;
-            switch (bpp)
-            {
-            case 4: return (u.bytes[i / 2] >> ((i & 1) * 4)) & 0xfu;
-            case 8: return u.bytes[i];
-            case 16: { uint16_t v; std::memcpy(&v, &u.bytes[i * 2], 2); return v; }
-            case 24: return u.bytes[i * 3] | u.bytes[i * 3 + 1] << 8 | u.bytes[i * 3 + 2] << 16;
-            default: { uint32_t v; std::memcpy(&v, &u.bytes[i * 4], 4); return v; }
-            }
-        }
-
-        void setTexel(Upload &u, uint32_t bpp, uint32_t x, uint32_t y, uint32_t v)
-        {
-            const size_t i = static_cast<size_t>(y) * u.p.w + x;
-            switch (bpp)
-            {
-            case 4: u.bytes[i / 2] = static_cast<uint8_t>((u.bytes[i / 2] & ~(0xfu << ((i & 1) * 4))) | (v & 0xfu) << ((i & 1) * 4)); break;
-            case 8: u.bytes[i] = static_cast<uint8_t>(v); break;
-            case 16: { const uint16_t h = static_cast<uint16_t>(v); std::memcpy(&u.bytes[i * 2], &h, 2); break; }
-            case 24: u.bytes[i * 3] = v & 0xffu; u.bytes[i * 3 + 1] = (v >> 8) & 0xffu; u.bytes[i * 3 + 2] = (v >> 16) & 0xffu; break;
-            default: std::memcpy(&u.bytes[i * 4], &v, 4); break;
-            }
-        }
-    } // namespace
 
     bool copyLocal(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg)
     {
@@ -570,51 +574,30 @@ namespace bofdq::tex
         const uint32_t dx = static_cast<uint32_t>(trxpos >> 32) & 0x7ffu, dy = static_cast<uint32_t>(trxpos >> 48) & 0x7ffu;
         const uint32_t dir = static_cast<uint32_t>(trxpos >> 59) & 3u;
         const uint32_t w = static_cast<uint32_t>(trxreg) & 0xfffu, h = static_cast<uint32_t>(trxreg >> 32) & 0xfffu;
-        const uint32_t bpp = bitsPerPixel(spsm);
-        const Upload *src = image(sbp, sbw, spsm);
-        if (!bpp || spsm != dpsm || !w || !h || !src || sx + w > src->p.w || sy + h > src->p.h)
+        if (!bitsPerPixel(spsm) || !bitsPerPixel(dpsm) || !w || !h)
             return false;
-        Upload *dst = image(dbp, dbw, dpsm);
-        if (!dst)
-        {
-            // A scratch image the width of the buffer, grown to the rows written.
-            Upload &s = g_scratch[uint64_t(dbp) << 8 | dpsm];
-            s.p = Params{dbp, dbw, dpsm, 0, 0, std::max(dbw * 64u, dx + w), 0};
-            dst = &s;
-        }
-        const auto kept = g_uploads.find(dbp);
-        const bool upload = kept != g_uploads.end() && &kept->second == dst;
-        if (dx + w > dst->p.w)
-            return false;
-        if (dst->p.h < dy + h)
-        {
-            if (upload)
-                return false; // (an upload is not grown; a scratch image is)
-            dst->p.h = dy + h;
-            dst->bytes.resize((static_cast<size_t>(dst->p.w) * dst->p.h * bpp + 7) / 8, 0);
-        }
         // Row by row in the transfer's direction (TRXPOS DIR: bit 1 bottom to top, bit 0 right to left), as the GS
-        // moves it: a buffer copied onto itself (rows 2.. up by 2) reads each row before it is overwritten.
+        // moves it: a buffer copied onto itself reads each row before it is overwritten.
         for (uint32_t r = 0; r < h; ++r)
         {
             const uint32_t y = (dir & 2u) ? h - 1u - r : r;
             for (uint32_t c = 0; c < w; ++c)
             {
                 const uint32_t x = (dir & 1u) ? w - 1u - c : c;
-                setTexel(*dst, bpp, dx + x, dy + y, texel(*src, bpp, sx + x, sy + y));
+                writePixel(dpsm, dbp, std::max(dbw, 1u), dx + x, dy + y, readPixel(spsm, sbp, std::max(sbw, 1u), sx + x, sy + y));
             }
         }
-        dst->generation = ++g_generation;
+        ++g_generation;
         return true;
     }
 
     void state(bozo::state::Archive &a)
     {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
-        bozo::state::fields(a, g_packets, g_uploads, g_generation);
+        bozo::state::fields(a, g_packets, g_mem, g_pageGeneration, g_generation);
         if (a.loading())
         {
-            g_cache.clear(); // decoded from the uploads it had
+            g_cache.clear(); // decoded from the store it had
             for (ClutSlot &slot : g_clut)
                 slot = ClutSlot{}; // (the next loads fill it again)
         }
