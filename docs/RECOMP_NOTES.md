@@ -65,3 +65,45 @@ Each was a stop of the headless runner.
    IRX host; runtime/bofdq_audio.cpp answers `0x77777779` natively as `_CpDivideEECom` does: command 1 replies with the
    EE memory the request's word 2 points to; 2, 3 and 4 keep that word in `gEEStat` (`CpGetEEIOPStatus` =
    `0xd65380`, at +0x30, +0x20, +0x40).
+5. Every engine frame end: the `sceGsSyncV` override publishes the frame and calls `port::frameEnd` (BozoEngine's own
+   `sceGsSyncV` answers the field's parity but ends no frame).
+6. Frame ~300, the boot movies (`Demo_task` → `Movie_play(0x10b, 1)`, then `0x107`): runtime/bofdq_movie.cpp (below).
+7. Skipping a movie: `movie_term` repeats `TerminateThread` / `DeleteThread` until `DeleteThread` returns the thread's
+   id (BozoEngine returns 0: a native site counts 0 as the id, as Onimusha's `termAll`), and clears `D_CTRL.RELE`
+   itself (native sites).
+8. **Main menu** (frame ~1250 with START at 400, 600 and 1000): the title, "PRESS START BUTTON", then NEW GAME /
+   CONTINUE / OPTIONS.
+
+## Drawing (runtime/bofdq_gs.cpp, runtime/bofdq_tex.cpp)
+
+- The frame is **512 x 224** (field-height double/triple buffers, `set_dbuff_sub`, `Shift_triple_buff`; the scissor
+  ends at x 511; the GS's XYOFFSET is (2048 - 256, 2048 - 112), set by the draw environment, never in the packets), which
+  the display stretches to the screen with its lines doubled. The renderer's screen is that frame.
+- `Ot_draw`'s list: a few `ref` tags to VIF1, each a `FLUSH` + `DIRECT`: the context's registers by A+D (FRAME, ZBUF,
+  TEXA, PRMODECONT, TEST, ALPHA, CLAMP), then sprites as REGLIST packets (PRIM, TEX0 twice: the CLUT load, then the
+  texture; RGBAQ, UV, XYZ2, UV, XYZ2).
+- A GIF path keeps its packet across transfers: a texture's IMAGE tag comes in one `DIRECT`, its texels in the next
+  ones.
+- **Textures are uploaded a GS block at a time**: the game's VRAM manager sends each block (T4 32 x 16, T8 16 x 16, CT16
+  16 x 8, CT32 8 x 8) as its own transfer to its own block address. A TEX0 is decoded by finding each texel's block
+  with the GS's block order and page layout (TBW wide) and reading it from that block's upload; palettes the same way
+  (CSM1, CSA). TEXA (TA0 = TA1 = 0x80, AEM on) gives 16- and 24-bit texels and palettes their alpha.
+- REGION_CLAMP: the logo screens fill bands with one corner of their texture (u 0..512 held to texels 0..3): the
+  renderer's UV bounds.
+- `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
+  `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.
+
+## Movies (runtime/bofdq_movie.cpp)
+
+Sony's libmpeg sample player, as Twisted Metal: Black's (`read_mpeg`, `video_decode_*`, `audio_decode_*`,
+`video_output_buffer_*`, `vblankHandler`, `handler_endimage`). `Movie_play` starts `movie_thread` and sleeps until it
+ends; the frames go on only in `vblankHandler` (INTC vblank). Natively, as Onimusha_Recomp's player:
+- libmpeg without TMB's layout (`referenceLayout = false`), paced; its picture hook keeps the last picture.
+- `vblankHandler` (`0x20abc0`): the output buffer (`0xca0880`: +4 tags, +8 next, +0xc count, +0x10 size; a tag is
+  `0x4d040` bytes, its state then the even (+0x40) and odd (+0x26840) chains) followed as the game's handler does (even
+  field: state 2 → 1; odd: 1 → 0, the buffer freed, which `handler_endimage` did at the DMA's end), the picture drawn
+  over the frame, the frame published and ended.
+- `start_display` on at once (its `sceGsSyncV` spin would never see the field change), `end_display`, `videoCallback`
+  returns 1 (the decoder takes the video from the demux).
+- Per movie, `Movie_play`'s mode picks a skip mask and a pause mask (table `0x2ac6c0`): the boot movies skip with START
+  (`gp - 0x6c84`), no pause.

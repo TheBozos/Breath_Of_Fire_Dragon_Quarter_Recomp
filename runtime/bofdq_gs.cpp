@@ -390,6 +390,8 @@ namespace bofdq::gs
             case 0x53: // TRXDIR: host to local starts an IMAGE transfer; local to local copies between kept images
                 gs.image.clear();
                 gs.imaging = (value & 3) == 0;
+                if ((value & 3) == 2)
+                    flush(); // (as an upload: the draws before it used the old texels)
                 if ((value & 3) == 2 && !bofdq::tex::copyLocal(gs.bitbltbuf, gs.trxpos, gs.trxreg) && trace())
                     std::printf("[bofdq:gs] local->local bitbltbuf %016llx trxpos %016llx trxreg %016llx not made\n",
                                 (unsigned long long)gs.bitbltbuf, (unsigned long long)gs.trxpos, (unsigned long long)gs.trxreg);
@@ -441,6 +443,10 @@ namespace bofdq::gs
             const uint64_t need = ((gs.trxreg & 0xfff) * ((gs.trxreg >> 32) & 0xfff) * bpp + 7) / 8;
             if (gs.image.size() >= need) // the rectangle complete: kept as an upload
             {
+                // The draws before it used the texels it replaces (the game streams several images through one texture
+                // slot in a frame: the title's logo pieces, the text): the batch so far is closed, the next draw decodes
+                // the new texels.
+                flush();
                 bofdq::tex::upload(gs.bitbltbuf, gs.trxpos, gs.trxreg, gs.image.data(), gs.image.size());
                 ++gs.uploads;
                 gs.imaging = false;

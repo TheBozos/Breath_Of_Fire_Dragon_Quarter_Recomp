@@ -10,7 +10,7 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 ![Platform](https://img.shields.io/badge/platform-Windows%20(Linux%20later)-1b8cff)
 ![Compiler](https://img.shields.io/badge/compiler-GCC%20%7C%20Clang-1b8cff)
 ![Based on](https://img.shields.io/badge/based%20on-BozoEngine-17a35b)
-![Status](https://img.shields.io/badge/status-starting-e0a100)
+![Status](https://img.shields.io/badge/status-main%20menu-e0a100)
 
 </div>
 
@@ -23,16 +23,24 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 > |---|---|
 > | `SLUS_204.99` | `9f50a4f7919a6baf981a196f66c17b4bb4d2cae3` |
 
+## Screenshots
+
+| The Capcom logo | The main menu |
+|---|---|
+| <img src="docs/screenshots/capcom_logo.png" width="420"> | <img src="docs/screenshots/main_menu.png" width="420"> |
+
+Both from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
+
 ## Status
 
 | Milestone | |
 |---|:---:|
-| Disc layout, executable sections and IOP modules mapped | ⏳ |
-| Whole program recompiled by bozo-recomp | ⏳ |
-| Library symbol map for the executable | ⏳ |
-| Port build (`bofdq-headless`, `bofdq`) linked against BozoEngine | ⏳ |
-| Boot, memory-card check, logos | ⏳ |
-| Title screen and menus | ⏳ |
+| Disc layout, executable sections and IOP modules mapped | ✅ |
+| Whole program recompiled by bozo-recomp (resident code; overlays next) | ✅ |
+| Library symbol map for the executable (the ELF kept its symbols) | ✅ |
+| Port build (`bofdq-headless`, `bofdq`) linked against BozoEngine | ✅ |
+| Boot, Capcom's sound driver, the Capcom logo, the opening movie | ✅ |
+| Title screen and main menu (NEW GAME / CONTINUE / OPTIONS) | ✅ |
 | Gameplay | ⏳ |
 | Save states, memory-card saves | ⏳ |
 | Linux build | ⏳ |
