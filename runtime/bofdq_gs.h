@@ -20,6 +20,10 @@ namespace bofdq::tex
     bool copyLocal(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
     // TEXA as the game last wrote it (the alpha of 16- and 24-bit texels and palettes).
     void setTexa(uint64_t texa);
+    // TEXCLUT as the game last wrote it (a CSM2 palette's place).
+    void setTexclut(uint64_t texclut);
+    // A TEX0 (or TEX2) write: the palette loaded into the GS's CLUT buffer when its CLD asks for it. True when loaded.
+    bool loadClut(uint64_t tex0);
     // The uploads in save states; the decoded textures are dropped on a load.
     void state(bozo::state::Archive &a);
     void install(bozo::port::Registry &registry);

@@ -88,6 +88,12 @@ Each was a stop of the headless runner.
   16 x 8, CT32 8 x 8) as its own transfer to its own block address. A TEX0 is decoded by finding each texel's block
   with the GS's block order and page layout (TBW wide) and reading it from that block's upload; palettes the same way
   (CSM1, CSA). TEXA (TA0 = TA1 = 0x80, AEM on) gives 16- and 24-bit texels and palettes their alpha.
+- **The CLUT buffer**: a TEX0 whose CLD asks for it loads the palette into the GS's buffer, and indexed textures read the
+  buffer. A T8 load (CSM1) takes the 16 x 16 palette row by row, with a T8 texel at its CSM1 slot (bits 3 and 4
+  swapped); a T4 load takes its 8 x 2 palette at CSA x 16. The main menu's font is a T4 drawn with CLD 0 right after a
+  T8 load: it reads the buffer's first row. The game uploads a window of one long palette, 16 entries further for each
+  item (gold for the menu, white for the copyright, dark blue for the glow), so that row is a 16-step ramp from clear
+  to opaque. Read in T8 order instead, the font came out grey on dark boxes.
 - REGION_CLAMP: the logo screens fill bands with one corner of their texture (u 0..512 held to texels 0..3): the
   renderer's UV bounds.
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),

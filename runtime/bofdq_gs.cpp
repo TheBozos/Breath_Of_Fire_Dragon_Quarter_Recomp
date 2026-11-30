@@ -359,8 +359,21 @@ namespace bofdq::gs
             case 0x03: gs.uv = static_cast<uint32_t>(value); break;
             case 0x04: kickVertex(value & 0xffff, (value >> 16) & 0xffff, (value >> 32) & 0xffffff, (value >> 56) & 0xff, false); break;
             case 0x05: kickVertex(value & 0xffff, (value >> 16) & 0xffff, static_cast<uint32_t>(value >> 32), gs.fog, false); break;
-            case 0x06: gs.tex0[0] = value; break;
-            case 0x07: gs.tex0[1] = value; break;
+            case 0x06: case 0x07: // TEX0: its CLD may load the CLUT buffer (the open batch was decoded with the old one)
+                gs.tex0[reg - 0x06] = value;
+                if (bofdq::tex::loadClut(value))
+                    flush();
+                break;
+            case 0x16: case 0x17: // TEX2: TEX0's palette fields (and PSM), a CLUT load as TEX0's
+            {
+                const uint64_t fields = 0x3full << 20 | ~0ull << 37;
+                uint64_t &tex0 = gs.tex0[reg - 0x16];
+                tex0 = (tex0 & ~fields) | (value & fields);
+                if (bofdq::tex::loadClut(tex0))
+                    flush();
+                break;
+            }
+            case 0x1c: bofdq::tex::setTexclut(value); break;
             case 0x08: gs.clamp[0] = value; break;
             case 0x09: gs.clamp[1] = value; break;
             case 0x0a: gs.fog = static_cast<uint32_t>(value >> 56); break;
@@ -396,7 +409,7 @@ namespace bofdq::gs
                     std::printf("[bofdq:gs] local->local bitbltbuf %016llx trxpos %016llx trxreg %016llx not made\n",
                                 (unsigned long long)gs.bitbltbuf, (unsigned long long)gs.trxpos, (unsigned long long)gs.trxreg);
                 break;
-            default: break; // TEXFLUSH, TEX2, TEXCLUT, MIPTBP, DIMX, DTHE, COLCLAMP, PABE, FBA, SIGNAL, FINISH, LABEL...
+            default: break; // TEXFLUSH, MIPTBP, DIMX, DTHE, COLCLAMP, PABE, FBA, SIGNAL, FINISH, LABEL...
             }
         }
 

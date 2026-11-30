@@ -268,13 +268,12 @@ namespace bofdq::tex
             return read(u->second, bx, by);
         }
 
-        // A palette entry: CT32 or CT16 at `cbp`, CSM1 (16 entries a row, in the GS's order), entry `index` (CSA x 16 + i).
-        bool paletteEntry(uint32_t cpsm, uint32_t cbp, uint32_t index, uint32_t &colour, uint64_t &generation)
+        // A palette colour: the CT32 or CT16 texel (x, y) of a buffer at `cbp`, `bw` 64-pixel columns wide.
+        bool paletteColour(uint32_t cpsm, uint32_t cbp, uint32_t bw, uint32_t x, uint32_t y, uint32_t &colour,
+                           uint64_t &generation)
         {
-            uint32_t x, y, v;
-            bozo::render::csm1Position(index & 0xffu, x, y);
-            y += (index >> 8) * 16u; // (a CT16 palette's CSA past 15: the next 16 rows)
-            if (!rawTexel(cpsm, cbp, 1, x, y, v, generation))
+            uint32_t v;
+            if (!rawTexel(cpsm, cbp, bw, x, y, v, generation))
                 return false;
             if (cpsm == 0x00)
             {
@@ -285,6 +284,65 @@ namespace bofdq::tex
             else
                 colour = colour16(static_cast<uint16_t>(v));
             return true;
+        }
+
+        // A palette entry read straight from `cbp`, CSM1 (16 entries a row, in the GS's order), entry `index` (CSA x 16 +
+        // i): for a texture drawn before any CLUT load.
+        bool paletteEntry(uint32_t cpsm, uint32_t cbp, uint32_t index, uint32_t &colour, uint64_t &generation)
+        {
+            uint32_t x, y;
+            bozo::render::csm1Position(index & 0xffu, x, y);
+            y += (index >> 8) * 16u; // (a CT16 palette's CSA past 15: the next 16 rows)
+            return paletteColour(cpsm, cbp, 1, x, y, colour, generation);
+        }
+
+        // ---- The GS's CLUT buffer. A TEX0 (or TEX2) write whose CLD asks for it loads the palette into the buffer; the
+        // indexed textures read the buffer, not memory. CSM1: a T8 load takes the 16 x 16 rectangle at CBP row by row
+        // (a T8 texel v then reads the entry at its CSM1 position, bits 3 and 4 swapped); a T4 load takes the 8 x 2
+        // rectangle at CBP into entries CSA x 16 on. A T4 drawn without a load (CLD 0) after a T8 load reads the T8's
+        // entries CSA x 16 on: for CSA 0 the first row of the 16 x 16 palette, which the main menu's font uses (it uploads
+        // a window of a long palette, 16 entries further each time, and draws with the window's first row). Each entry
+        // keeps where it came from and is decoded at the draw, from the uploads. ----
+        struct ClutSlot
+        {
+            uint32_t cbp = 0, cpsm = 0, bw = 1, x = 0, y = 0;
+            bool valid = false;
+        };
+        ClutSlot g_clut[512]; // CT32: 256 entries (CSA 0..15), CT16: 512 (CSA 0..31)
+        uint32_t g_cbp0 = 0, g_cbp1 = 0;
+        uint64_t g_texclut = 0;
+
+        uint32_t csm1Index(uint32_t v)
+        {
+            uint32_t x, y;
+            bozo::render::csm1Position(v & 0xffu, x, y);
+            return y * 16u + x;
+        }
+
+        // The palette an indexed texture reads (T8: 256 entries, T4: 16), the newest upload it came from, and a key of
+        // where each entry came from.
+        void palette(bool t8, uint32_t cpsm, uint32_t cbp, uint32_t csa, uint32_t *out, uint64_t &generation, uint64_t &key)
+        {
+            uint64_t h = 1469598103934665603ull;
+            const uint32_t n = t8 ? 256u : 16u;
+            for (uint32_t v = 0; v < n; ++v)
+            {
+                const ClutSlot &s = g_clut[t8 ? csm1Index(v) : (csa * 16u + v) & 511u];
+                uint32_t c = 0;
+                if (s.valid)
+                {
+                    h = (h ^ (s.cbp | static_cast<uint64_t>(s.cpsm) << 14 | static_cast<uint64_t>(s.bw) << 18 |
+                              static_cast<uint64_t>(s.x) << 24 | static_cast<uint64_t>(s.y) << 40)) * 1099511628211ull;
+                    paletteColour(s.cpsm, s.cbp, s.bw, s.x, s.y, c, generation);
+                }
+                else
+                {
+                    h = (h ^ 0xffffffffffffffffull) * 1099511628211ull;
+                    paletteEntry(cpsm, cbp, csa * 16u + v, c, generation);
+                }
+                out[v] = c;
+            }
+            key = h;
         }
     } // namespace
 
@@ -309,9 +367,13 @@ namespace bofdq::tex
             const uint32_t span = layoutOf(psm, l) ? std::max<uint32_t>(1u, (tw * th) / (l.blockW * l.blockH)) * 2u + 32u : 1u;
             for (auto it = g_uploads.lower_bound(tbp); it != g_uploads.end() && it->first < tbp + span; ++it)
                 newest = std::max(newest, it->second.generation), any = true;
-            if (indexed)
-                for (auto it = g_uploads.lower_bound(cbp); it != g_uploads.end() && it->first < cbp + 4; ++it)
-                    newest = std::max(newest, it->second.generation);
+        }
+        uint32_t pal[256] = {};
+        uint64_t palGeneration = 0, palKey = 0;
+        if (indexed)
+        {
+            palette(psm == 0x13, cpsm, cbp, csa, pal, palGeneration, palKey);
+            newest = std::max(newest, palGeneration);
         }
         if (!any)
         {
@@ -319,7 +381,7 @@ namespace bofdq::tex
                 std::printf("[bofdq:tex] no upload for TEX0 %016llx (block %#x)\n", (unsigned long long)tex0, tbp);
             return nullptr;
         }
-        const uint64_t key = tex0 & 0x1fffffffffffffffull; // without CLD
+        const uint64_t key = (tex0 & 0x1fffffffffffffffull) ^ palKey * 0x9e3779b97f4a7c15ull; // without CLD, with the CLUT
         Cached &cached = g_cache[key];
         if (cached.texture && cached.pixels == newest && cached.texa == g_texa)
             return cached.texture;
@@ -329,7 +391,7 @@ namespace bofdq::tex
         t->rgba.assign(static_cast<size_t>(tw) * th, 0);
         t->key = key ^ 0x626f665465780000ull;
         t->asset = true;
-        uint64_t used = 0;
+        uint64_t used = palGeneration;
         uint32_t missing = 0;
         for (uint32_t y = 0; y < th; ++y)
             for (uint32_t x = 0; x < tw; ++x)
@@ -350,7 +412,7 @@ namespace bofdq::tex
                     break;
                 }
                 case 0x02: case 0x0a: c = colour16(static_cast<uint16_t>(v)); break;
-                case 0x13: case 0x14: paletteEntry(cpsm, cbp, csa * 16u + v, c, used); break;
+                case 0x13: case 0x14: c = pal[v & 0xffu]; break;
                 default: break;
                 }
                 t->rgba[static_cast<size_t>(y) * tw + x] = c;
@@ -382,6 +444,55 @@ namespace bofdq::tex
     {
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         g_texa = texa;
+    }
+
+    void setTexclut(uint64_t texclut)
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_lock);
+        g_texclut = texclut;
+    }
+
+    bool loadClut(uint64_t tex0)
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_lock);
+        const uint32_t psm = static_cast<uint32_t>(tex0 >> 20 & 0x3fu);
+        const bool t8 = psm == 0x13 || psm == 0x1b, t4 = psm == 0x14 || psm == 0x24 || psm == 0x2c;
+        if (!t8 && !t4)
+            return false;
+        const uint32_t cbp = static_cast<uint32_t>(tex0 >> 37 & 0x3fffu);
+        const uint32_t cpsm = static_cast<uint32_t>(tex0 >> 51 & 0xfu) == 0 ? 0x00u : 0x02u;
+        const bool csm2 = (tex0 >> 55 & 1u) != 0;
+        const uint32_t csa = static_cast<uint32_t>(tex0 >> 56 & 0x1fu);
+        switch (tex0 >> 61)
+        {
+        case 1: break;
+        case 2: g_cbp0 = cbp; break;
+        case 3: g_cbp1 = cbp; break;
+        case 4: if (cbp == g_cbp0) return false; g_cbp0 = cbp; break;
+        case 5: if (cbp == g_cbp1) return false; g_cbp1 = cbp; break;
+        default: return false; // 0: the buffer as it is
+        }
+        const uint32_t n = t8 ? 256u : 16u, base = t8 ? 0u : csa * 16u;
+        for (uint32_t k = 0; k < n; ++k)
+        {
+            ClutSlot slot;
+            slot.cbp = cbp;
+            slot.cpsm = cpsm;
+            slot.valid = true;
+            if (!csm2) // CSM1: the rectangle row by row (16 x 16, or 8 x 2)
+            {
+                slot.x = t8 ? k % 16u : k % 8u;
+                slot.y = t8 ? k / 16u : k / 8u;
+            }
+            else // CSM2: a line of TEXCLUT's buffer (CBW, COU x 16, COV); a T8's entry k at k's CSM1 slot
+            {
+                slot.bw = std::max<uint32_t>(1u, static_cast<uint32_t>(g_texclut & 0x3fu));
+                slot.x = static_cast<uint32_t>(g_texclut >> 6 & 0x3fu) * 16u + k;
+                slot.y = static_cast<uint32_t>(g_texclut >> 12 & 0x3ffu);
+            }
+            g_clut[(base + (t8 && csm2 ? csm1Index(k) : k)) & 511u] = slot;
+        }
+        return true;
     }
 
     void upload(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint8_t *texels, size_t bytes)
@@ -502,7 +613,11 @@ namespace bofdq::tex
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         bozo::state::fields(a, g_packets, g_uploads, g_generation);
         if (a.loading())
+        {
             g_cache.clear(); // decoded from the uploads it had
+            for (ClutSlot &slot : g_clut)
+                slot = ClutSlot{}; // (the next loads fill it again)
+        }
     }
 
     void install(bozo::port::Registry &r)
