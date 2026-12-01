@@ -1,0 +1,15 @@
+# From X014 (a save made on arriving from X011's upper part): across to the Danger Room by the door to X011's lower part,
+# its enemies beaten (its "! EMERGENCY" doors open), out to X011's lower part.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+go 320 1150 10 15000
+clear 220 15000
+save build/bot/x014_cleared.state
+exit 0011 6000
+play 6000
+save build/bot/x011_lower.state
+npcs
+wait 300
+end

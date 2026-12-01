@@ -514,11 +514,13 @@ namespace bofdq::bot
         // A battle's turn: the party's acting unit toward the nearest live enemy while it is farther than 8 units (until
         // held: the turn's move range, the ring drawn where it began), attacks while one is within 12 (CIRCLE: LV1
         // attack, 10 AP), and ends the turn when under 10 AP are left, when held out of reach, or after 10 s: TRIANGLE
-        // (Turn End: a list of End move, Skip order, Reset All, Cancel), CIRCLE half a second later (End move), again
-        // every 1.5 s (a notice up, "No target in attack range", takes the first TRIANGLE). The enemies' turns: nothing.
+        // (Turn End: a list of End move, Skip order, Reset All, Cancel), CIRCLE a third of a second later (End move: the
+        // command 6), each pressed only while the move phase waits for the pad, again after a second when the turn goes
+        // on. The enemies' turns: nothing.
         // The AP the member has: its Save_work record's (gp - 0x6e2c, 0x2bb144), which the battle's move phase keeps at
         // the turn's AP less what the walk cost.
-        constexpr uint32_t kBattleMember = 0x2bb144;
+        constexpr uint32_t kBattleMember = 0x2bb144, kBattleWork = 0x550ee0; // (+0 the phase: 4 move, 5 a command; +1 the
+        // command: 0..2 the attacks, 6 Turn End, 9 run away; +2 its step: 2 the move phase waiting for the pad)
         void battleInput(const uint8_t *ram, uint64_t t)
         {
             static uint32_t s_acting = 0;
@@ -528,7 +530,10 @@ namespace bofdq::bot
             const uint32_t acting = read32(ram, kBattleActing) & 0x1ffffffu;
             if (acting < kBattleParty || acting >= kBattleParty + 3 * kBattlePartySize)
             {
+                // An enemy's turn: nothing. The battle's end (phase 9 demo, 10 end: the results, an enemy that ran
+                // away, still named the unit acting): read on with CROSS.
                 release();
+                g_buttons.store(ram[kBattleWork] >= 9 && t % 30 < 6 ? kPadCross : 0, std::memory_order_relaxed);
                 s_acting = 0; // (the same member's next turn: a turn of its own)
                 return;
             }
@@ -549,11 +554,13 @@ namespace bofdq::bot
             const uint32_t member = read32(ram, kBattleMember) & 0x1ffffffu;
             const uint32_t ap = member ? read16(ram, member + 0x1c) : 0;
             const uint64_t age = t - s_since;
-            if (t % 60 == 0 && std::getenv("BOFDQ_BOT_TRACE"))
+            if (t % (std::getenv("BOFDQ_BOT_TRACE_BATTLE") ? 5 : 60) == 0 && std::getenv("BOFDQ_BOT_TRACE"))
             {
-                char text[160];
-                std::snprintf(text, sizeof text, "battle: unit %u at (%.1f, %.1f), AP %u, enemy (%.1f, %.1f) at %.1f, held %d, camera %.2f",
-                              (acting - kBattleParty) / kBattlePartySize, x, z, ap, ex, ez, std::sqrt(best), s_held, g_yaw);
+                char text[240];
+                std::snprintf(text, sizeof text, "battle: unit %u at (%.1f, %.1f), AP %u, enemy (%.1f, %.1f) at %.1f, held %d, age %llu, pad %04x, work %02x %02x %02x %02x %02x %02x %02x %02x",
+                              (acting - kBattleParty) / kBattlePartySize, x, z, ap, ex, ez, std::sqrt(best), s_held,
+                              (unsigned long long)age, unsigned(g_buttons.load()), ram[0x550ee0], ram[0x550ee1], ram[0x550ee2],
+                              ram[0x550ee3], ram[0x550ee4], ram[0x550ee5], ram[0x550ee6], ram[0x550ee7]);
                 log("", text);
             }
             const bool reach = best <= 144.0f;
@@ -568,13 +575,38 @@ namespace bofdq::bot
                 return;
             }
             release();
+            // Buttons only while the move phase waits for them (the battle work's phase 4, step 2): not into an attack
+            // under way or the turn's end.
+            // An attack's skill list (CIRCLE opened it: phase 5, an attack command, step 2): CIRCLE picks its first
+            // skill, TRIANGLE cancels it.
+            const bool idle = ram[kBattleWork] == 4 && ram[kBattleWork + 2] == 2;
+            const bool list = ram[kBattleWork] == 5 && ram[kBattleWork + 1] <= 2 && ram[kBattleWork + 2] == 2;
+            static uint64_t s_endAt = 0;
             if (!ending)
             {
-                g_buttons.store(age % 30 < 6 ? kPadCircle : 0, std::memory_order_relaxed);
+                s_endAt = 0;
+                g_buttons.store(age % 30 < 6 ? kPadCircle : 0, std::memory_order_relaxed); // (the attack, its skill, its target)
                 return;
             }
-            const uint64_t e = age % 90;
-            g_buttons.store(e < 6 ? kPadTriangle : e >= 30 && e < 36 ? kPadCircle : 0, std::memory_order_relaxed);
+            if (ram[kBattleWork] != 4)
+            {
+                // Out of the move phase: a skill list cancelled; an attack under way carried on (its target) until the
+                // move phase is back.
+                s_endAt = 0;
+                g_buttons.store(age % 30 < 6 ? (list ? kPadTriangle : kPadCircle) : 0, std::memory_order_relaxed);
+                return;
+            }
+            if (s_endAt == 0 || t - s_endAt >= 60)
+            {
+                if (!idle)
+                {
+                    g_buttons.store(0, std::memory_order_relaxed);
+                    return;
+                }
+                s_endAt = t;
+            }
+            const uint64_t e = t - s_endAt;
+            g_buttons.store(e < 6 ? kPadTriangle : e >= 20 && e < 26 ? kPadCircle : 0, std::memory_order_relaxed);
         }
 
         std::vector<std::pair<float, float>> g_path;

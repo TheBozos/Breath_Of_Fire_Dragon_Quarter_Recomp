@@ -223,13 +223,19 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   the party's 0..2, 0x1c0-byte records at 0x5508e0; the enemies' 3..12, 0x220-byte records at 0x54f3a0
   (`btl_enemy_count`'s table). Byte 0 bit 0: alive; x +0x10, z +0x18. The unit acting: the pointer at gp - 0x6e1c
   (0x2bb154; `_gp` = 0x2c1f70). The bot moves the acting party unit toward the nearest live enemy until within 8
-  units, attacks (CIRCLE: LV1 attack, 10 AP), and ends the turn with under 10 AP left, or after 4 s of it: TRIANGLE
-  (Turn End) opens a list (End move, Skip order, Reset All, Cancel on TRIANGLE again), CIRCLE picks End move. The
-  enemies' turns are left alone; the victory screens are read on with CROSS.
+  units (held by the turn's move range, the ring drawn where it began), attacks within 12 (CIRCLE: LV1 attack, its
+  skill list, its target), and ends the turn with under 10 AP left, held out of reach, or after 10 s. The battle work
+  says when: +0 the phase (4 move, 5 a command, 6 a target, 8 loop, 9 demo, 10 end), +1 the command (`battle_comnd`'s
+  table at 0x10778f0: 0..2 the attacks, 6 Turn End, 9 run away, 10 pass), +2 its step (2: waiting for the pad).
+  From the move phase waiting, TRIANGLE opens Turn End's list (End move, Skip order, Reset All, Cancel) and CIRCLE
+  picks End move (command 6); pressed blind, the TRIANGLE was lost in an attack's animation and the CIRCLE slashed
+  the air. The enemies' turns are left alone; the results (phase 9 and on, the unit acting still an enemy when it ran
+  away: "Duke Leader is all alone and feels scared") are read on with CROSS.
 - **Danger Rooms**: a room whose doors lock (`door_work` bit 0x80) with "! EMERGENCY" and a red light once its enemies
   are met; they open when every enemy of the room is beaten. The `clear R` step walks to the nearest map enemy
   (`Hito_w` kind 3) within R of where it began, field-attacks it (CROSS) and fights the battle, until none is left.
-  X014's room by the way to X011's lower part (door 5006 at (305, 1150)) is one.
+  X014's room by the way to X011's lower part (door 5006 at (305, 1150)) is one: its five enemies beaten (`clear
+  220`), the door opened.
 
 The opening, played this way from the first save (Ranger HQ 1F, T007): out of the locker rooms to T008; the guard
 ("Captain Zeno is waiting for you"); Bosch at Zeno's door, the briefing (the high-speed lift, BioCorp's cargo), "No
