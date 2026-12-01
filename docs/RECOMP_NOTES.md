@@ -295,11 +295,25 @@ its Danger Room, `clear 220`; the lift, "Lift: LowSector 4"), the Regents' meeti
 
 SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,
 then the data, 4 KB at a time, through the EE service 0x77777779's command 1). The game reuses that memory: the player
-models (OBJ/PLY0x.EMI) load over 0x1dad000, where the clips go. At the station it starts a clip there just after asking
-for a model there; on the console the disc read is still under way and the clip's headers are read first, but the
-port's reads are done at once: SNDDRV read the model's bytes as the headers and asked for a 3.5 GB piece (BozoEngine's
-check: "native library buffer outside RAM", sifcmd:16). Such a clip now plays a moment of silence (a 4 KB clip of
-zeros, ITEM001.EMI's headers). `BOFDQ_EECOM_TRACE=1` logs SNDDRV's commands and reads.
+models (OBJ/PLY0x.EMI) load over 0x1dad000, where the clips go (the spells' and items' archives, IMAGE/MAGIC/*.EMI).
+In the station's dragon battle (T006) the dragon's model (PLY02.EMI) loads there each time he acts, and in some
+battles the game later starts a clip from 0x1dad000 with no archive loaded there since: SNDDRV reads the model's bytes
+as the headers and asks for a 3.5 GB piece (BozoEngine's check: "native library buffer outside RAM", sifcmd:16). Such a
+clip plays a moment of silence (a 4 KB clip of zeros, ITEM001.EMI's headers). `BOFDQ_EECOM_TRACE=1` logs SNDDRV's
+commands and reads; `BOFDQ_WATCH=75c580,75c590` the loader's state and sector (below).
+
+It is not the disc's timing. The game's loader (`Cd_move` → `cd_move_emi`, `Cd_work` 0x75c580: +0 state, +0x10 the
+sector) reads a file 64 KB at a time into `Cd_buff` (0x73c500, two halves) with `sceCdRead`, polls `sceCdSync(1)` once
+a frame and copies or expands (lz77) each piece itself, so a file lands piece by piece over frames whatever the drive's
+pace. The clip that finds a model is started 150 to 230 frames after the model's load has ended (PLY02's load takes
+about 55 frames): with BozoEngine's timed reads (`CdState::timedCompletion`) and a seek model (a short seek of 30 ms,
+a long one of 100 ms; a local engine change, not released) the same runs lose the same clips. Runs (from the
+checkpoints): s21_t000 with `cheat hp on`, `exit 1006`, `play 15000`, `fight 60000`, `play 20000`: none lost (each PLY02
+load is followed by a spell's archive before the next clip there); s21_t000 with the s22 leg's cheats (HP, one-hit
+kills, AP, D-Counter): 11; s22_t006 with `cheat hp on`, `fight`: 1; with `cheat ap on`: 5. RAM at the lost clip: the
+model's bytes were at 0x1dad000 before that load began; `Sound_work` + 0x1b0 (0x52bac0) holds the stream's request (id
+2, 0x21dad000), and a table in the battle module (0x1143740, 0x1143d70..0x1143de0) points several sounds at 0x1dad000.
+Open: which battle code starts that clip, and whether the console plays it from the model's bytes too.
 
 ## Movies (runtime/bofdq_movie.cpp)
 
