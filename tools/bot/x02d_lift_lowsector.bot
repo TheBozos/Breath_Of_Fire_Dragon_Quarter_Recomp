@@ -1,0 +1,18 @@
+# X02D (-1120 m, "Lift: LowSector 4"), from its arrival from X02C: the Danger Room before the lift (its doors 5003,
+# 4003 and 5000 locked, "! EMERGENCY", until its enemies are beaten), then the lift (line 2801, warp_tbl entry 1, the
+# story's choice 0xf000: LowSector, T001), ridden by the decide (CROSS) facing its line; the Regents' meeting on the
+# way. Under the HP / AP / one-hit / D-Counter cheats.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go 760 520 10 20000
+clear 220 20000
+save build/bot/x02d_cleared.state
+exit 1001 8000
+play 20000
+save build/bot/lowsector.state
+npcs
+wait 300
+end

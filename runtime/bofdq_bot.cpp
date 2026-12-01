@@ -200,6 +200,30 @@ namespace bofdq::bot
         // 0x5NNN, and a 0x26NN whose warp_tbl entry leads into the same area (a town's rooms; else it is an exit).
         bool isDoor(const Segment &g) { return g.door; }
 
+        // A warp_tbl entry's destinations (Pl_warp_set): the entry's area, or, for 0xF00N, the story's choice of list N
+        // (the area header's +0x44: list pointers; a list's records of 0x14 bytes: a scenario flag, the area (+4), where
+        // one arrives (+8); the first whose flag is set (Sce_flag_chk) is taken, the flag -1 ending the list): all of
+        // them (X02D's lift to LowSector, 2801: entry 1, 0xf000).
+        std::vector<uint16_t> warpDestinations(const uint8_t *ram, uint32_t index)
+        {
+            const uint32_t header = read32(ram, kAreaHeader), table = header ? read32(ram, header) : 0;
+            if (!table)
+                return {};
+            const uint32_t word = read32(ram, table + 16 * index);
+            if (((word >> 12) & 0xfu) != 0xfu)
+                return {static_cast<uint16_t>(word & 0xffffu)};
+            std::vector<uint16_t> out;
+            const uint32_t lists = read32(ram, header + 0x44);
+            uint32_t record = lists ? read32(ram, lists + 4 * (word & 0xfffu)) : 0;
+            for (int n = 0; record && n < 16; ++n, record += 0x14)
+            {
+                out.push_back(static_cast<uint16_t>(read32(ram, record + 4) & 0xffffu));
+                if (read32(ram, record) == 0xffffffffu)
+                    break;
+            }
+            return out;
+        }
+
         void loadNav(const uint8_t *ram, uint16_t area)
         {
             g_nav = Nav{};
@@ -253,6 +277,12 @@ namespace bofdq::bot
                     const uint32_t word = read32(ram, table + 16 * i);
                     std::snprintf(item, sizeof item, " %u:%x", i, word);
                     text += item;
+                    if (((word >> 12) & 0xfu) == 0xfu && (word >> 16) == 0) // (a choice: its destinations)
+                        for (const uint16_t d : warpDestinations(ram, i))
+                        {
+                            std::snprintf(item, sizeof item, "/%x", d);
+                            text += item;
+                        }
                 }
                 log("ways out: ", text);
             }
@@ -430,7 +460,10 @@ namespace bofdq::bot
         }
 
         // The exit segment of this area to `to` (its warp_tbl entry's destination): its middle, and the direction
-        // across it away from (x, z).
+        // across it away from (x, z). A lift's or a ladder's line (0x22NN..0x25NN, 0x28NN, 0x29NN) is not crossed:
+        // crossing it shows a caution (plmove_main); the game's decide (CROSS) facing it, which the step presses at the
+        // middle, starts the ride (Pl_decide_scr_check: the move state 0xe, an elevator; 9, a ladder), whose end is
+        // the warp.
         // `far`: the one farthest from where the step began (an area with two ways to the same one: the other).
         float g_startX = 0, g_startZ = 0;
         bool exitSegment(const uint8_t *ram, uint16_t to, float x, float z, float &mx, float &mz, float &across, bool far = false)
@@ -442,9 +475,8 @@ namespace bofdq::bot
             {
                 if ((g.kind & 0xf000u) != 0x2000u || g.door || !table) // (a way out: 0x21NN an edge, 0x24NN/0x25NN a lift, 0x26NN a door, ...)
                     continue;
-                const uint32_t index = g.kind & 0xffu;
-                const uint16_t dest = static_cast<uint16_t>(read32(ram, table + 16 * index) & 0xffffu);
-                if (dest != to)
+                const auto dests = warpDestinations(ram, g.kind & 0xffu);
+                if (std::find(dests.begin(), dests.end(), to) == dests.end())
                     continue;
                 const float cx = (g.x0 + g.x1) / 2, cz = (g.z0 + g.z1) / 2;
                 const float d = far ? -((cx - g_startX) * (cx - g_startX) + (cz - g_startZ) * (cz - g_startZ))

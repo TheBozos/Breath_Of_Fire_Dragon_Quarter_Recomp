@@ -81,6 +81,14 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/dragon_battle.png" width="420"> | <img src="docs/screenshots/no_normal_ranger.png" width="420"> |
 
+| On toward LowSector: a Stinger (X00F) | The lift to LowSector, past X02D's Danger Room |
+|---|---|
+| <img src="docs/screenshots/stinger_battle.png" width="420"> | <img src="docs/screenshots/lift_lowsector.png" width="420"> |
+
+| The Regents' meeting, on the way up | LowSector (T001) |
+|---|---|
+| <img src="docs/screenshots/regents_orders.png" width="420"> | <img src="docs/screenshots/lowsector_arrival.png" width="420"> |
+
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
 ## Status
@@ -101,7 +109,7 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
 | Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
 | Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze | ✅ |
-| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening | ⏳ |
+| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector | ⏳ |
 | Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |
 | Memory-card saves | ⏳ |
 | Linux build | ⏳ |

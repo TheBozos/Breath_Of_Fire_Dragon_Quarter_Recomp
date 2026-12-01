@@ -257,7 +257,17 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   are met; they open when every enemy of the room is beaten. The `clear R` step walks to the nearest map enemy
   (`Hito_w` kind 3) within R of where it began, field-attacks it (CROSS) and fights the battle, until none is left.
   X014's room by the way to X011's lower part (door 5006 at (305, 1150)) is one: its five enemies beaten (`clear
-  220`), the door opened.
+  220`), the door opened. X02D's, before the lift to LowSector, too (doors 5003, 4003, 5000).
+- **Lifts and ladders** are lines too, not crossed: crossing one of kind byte 0x22..0x25, 0x28 or 0x29 only shows a
+  caution (`plmove_main` calls `Pl_caution_req`; 0x26 is ignored, the other 0x2N warp at once through `Pl_warp_set`).
+  The ride starts on the decide (CROSS) facing the line: `Pl_decide_scr_check` puts the leader in move state 0xe (the
+  elevator, `plmove_elevator_w`: 0x24/0x25, 0x28/0x29) or 9 (a ladder: 0x22/0x23), whose end is the line's warp. The
+  `exit` step presses CROSS across the exit's middle, so it rides them. X02D's lift (2801) walked onto from its side
+  did nothing until Ryu stood short of the line, facing it.
+- **A warp that is the story's choice**: a `warp_tbl` entry 0xF00N (`Pl_warp_set`) names list N (the area header's
+  +0x44: list pointers), records of 0x14 bytes: a scenario flag, the area (+4), where one arrives (+8, +0xc, +0x10);
+  the first whose flag is set (`Sce_flag_chk`) is taken, the flag -1 ending the list. X02D's lift: flag 0x48 to
+  LowSector (T001) at (640, 320), else T008. The bot's `exit` takes any of a list's areas.
 
 The opening, played this way from the first save (Ranger HQ 1F, T007): out of the locker rooms to T008; the guard
 ("Captain Zeno is waiting for you"); Bosch at Zeno's door, the briefing (the high-speed lift, BioCorp's cargo), "No
@@ -269,7 +279,8 @@ out to X036. On (the steps' areas by the warps' hex ids): X036's lift to X011's 
 Processor, twice), X086, the Genic Accumulator (X035, -1000 m), T01C, where the lift train leaves: its events run on
 through T005 (Trinity's attack, the fall) to the wreck, Ryu alone; the waste shaft (X000), the Cyclops (the first
 boss), Nina joining, X032, X033, X034 (Lin joining), X001, EndSector (T000; its 8-unit walkways need the 2-unit grid),
-the station (T006: Bosch's betrayal, the dragon's awakening and battle), X00E.
+the station (T006: Bosch's betrayal, the dragon's awakening and battle), X00E, X00F (a Stinger), X02C, X02D (-1120 m:
+its Danger Room, `clear 220`; the lift, "Lift: LowSector 4"), the Regents' meeting on the ride, LowSector (T001).
 
 ## A clip's header gone (runtime/bofdq_audio.cpp)
 
