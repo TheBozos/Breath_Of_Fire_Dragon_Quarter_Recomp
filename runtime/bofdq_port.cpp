@@ -7,6 +7,8 @@
 #include "bofdq_gs.h"
 #include "bozo/ee/dispatcher.h"
 
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace bofdq
@@ -69,6 +71,47 @@ namespace bofdq
             case 0x002667b4u: // native site: Mc_scshot_buff_copy+0x4, addiu v1,zero,0xff: the save's picture drawn (bofdq_scshot.cpp)
                 ctx->r[3].ud[0] = 0xff;
                 bofdq::scshot::arm(ram);
+                return true;
+            // BOFDQ_EECOM_TRACE=1 (with runtime/bofdq_audio.cpp's SNDDRV reads): the clips started from EE memory and the
+            // files asked for, with their callers.
+            case 0x0012d0f0u: // native site: Ads_play_on_memory+0x10, move s2,a0: the clip's EE address
+                ctx->r[18].ud[0] = ctx->r[4].ud[0];
+                if (std::getenv("BOFDQ_EECOM_TRACE"))
+                {
+                    // The battle's acting record (gp - 0x6e1c): +1 its kind, +0x1b0 the action, +0x1b2 its type.
+                    uint32_t record = 0;
+                    std::memcpy(&record, ram + ((ctx->r[28].uw[0] - 0x6e1c) & 0x1ffffffu), 4);
+                    uint16_t action = 0;
+                    uint8_t kind = 0, type = 0;
+                    if (record)
+                    {
+                        record &= 0x1ffffffu;
+                        kind = ram[record + 1];
+                        std::memcpy(&action, ram + record + 0x1b0, 2);
+                        type = ram[record + 0x1b2];
+                    }
+                    std::fprintf(stderr, "[bofdq:clip] vblank %llu Ads_play_on_memory(0x%x) from 0x%x; action %x type %x kind %x\n",
+                                 (unsigned long long)bozo::port::vblankCount(rt), ctx->r[4].uw[0], ctx->r[31].uw[0], action,
+                                 type, kind);
+                }
+                return true;
+            case 0x0011fc74u: // native site: Cd_read_emi+0x4, addiu a3,zero,1: the file asked for
+                ctx->r[7].ud[0] = 1;
+                if (std::getenv("BOFDQ_EECOM_TRACE"))
+                    std::fprintf(stderr, "[bofdq:clip] vblank %llu Cd_read_emi(0x%x) from 0x%x\n",
+                                 (unsigned long long)bozo::port::vblankCount(rt), ctx->r[4].uw[0] & 0xffffu,
+                                 ctx->r[31].uw[0]);
+                return true;
+            // A player model's load (OBJ/PLY0x.EMI) stages its compressed data over the spells' memory (0x1dad000, where
+            // a spell's archive puts its clip), but Battle_magic_load keeps the last spell archive it read (battle work
+            // + 0xdc, 0x550fbc) until the next unit's turn (btl_phase_000) and skips reading it again. The dragon dive
+            // reads its archive (MAGIC135), plays its clip from 0x1dad000, then loads the dragon's model (PLY02): a
+            // second dive in the same turn (AP left: the infinite AP cheat, or a state saved under it) played the
+            // model's bytes. The model's load forgets the spell archive, so the next spell reads its archive again.
+            case 0x00163298u: // native site: Pl_file_load_req+0x18, move s0,a0: the model's index
+                ctx->r[16].ud[0] = ctx->r[4].ud[0];
+                ram[0x550fbc] = 0xff; // (no spell archive: 0xffff)
+                ram[0x550fbd] = 0xff;
                 return true;
             case 0x0020abe4u: // native site: vblankHandler+0x24 (the movie player's), ld v0,CSR: CSR.FIELD (bit 13)
                 ctx->r[2].ud[0] = (bozo::port::vblankCount(rt) & 1u) << 13;
