@@ -50,6 +50,10 @@ found. Written as the work goes.
 - `scripts/build_runtime.sh` (cmake + ninja), `scripts/run.sh --frames N [--profile-io]`, both under the shared bench
   lock (`scripts/bench_run.sh [--alone] <minutes> "<why>" <command>`: builds take the bench alone).
 - `tools/bofdq_disasm.py <SLUS_204.99> <name | 0xADDR> [bytes]`: R5900 disassembly with the ELF's symbols.
+- The disc image (`BOFDQ_ISO`, `--iso`): everything past the executable is read through it (the CD library). The
+  runners stop at once without it: before, they started and ran on, every disc read left waiting (a battle's first
+  action never ended, phase 7 forever: seen in a git worktree, whose root has no image). A worktree builds with
+  `-DBOFDQ_GAME_DIR`, `-DBOFDQ_FFMPEG_ROOT` and `-DBOFDQ_ISO` pointing at the main checkout's.
 
 ## Boot, step by step
 
