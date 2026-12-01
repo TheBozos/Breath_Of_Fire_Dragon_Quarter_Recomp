@@ -307,7 +307,10 @@ boss), Nina joining, X032, X033, X034 (Lin joining), X001, EndSector (T000; its 
 the station (T006: Bosch's betrayal, the dragon's awakening and battle), X00E, X00F (a Stinger), X02C, X02D (-1120 m:
 its Danger Room, `clear 220`; the lift, "Lift: LowSector 4"), the Regents' meeting on the ride, LowSector (T001), the
 BioCorp Labs entrance (X02F: the card reader), the gas trap back in LowSector (three Ranger lieutenants, Nina's
-purification), the ID door (the BioCorp ID given by the item cheat), BioCorp Labs 1F (X016).
+purification), the ID door (the BioCorp ID given by the item cheat), BioCorp Labs (X016, its lift up to X017, X018,
+X02A at -990 m, X013), X047 (Patrollers and their Bouncers), its ladder (0x22) up through the cold levels: X048, X049,
+X04A (an icy Danger Room, a Howling), X04B, X01A, X002 (-890 m). Each leg is one `exit` to the next area's id: the lifts
+and ladders are ridden the same way.
 
 ## A clip's header gone (runtime/bofdq_audio.cpp)
 
