@@ -62,6 +62,12 @@ namespace bofdq::gs
             uint64_t bitbltbuf = 0, trxpos = 0, trxreg = 0;
             std::vector<uint8_t> image;
             bool imaging = false;
+            // An IMAGE packet ended before TRXREG's rectangle was whole (the save screen's pictures: 128 x 112 asked, 80
+            // rows sent): the rows received are kept before anything can read them (imageCut).
+            bool imageShort = false;
+            // The shadows' page (block 0x1900) was last written by a draw into it (the renderer's image 1), not by an
+            // upload (the save screen puts the saves' pictures there): what a TEX0 at that block samples.
+            bool shadowDrawn = true;
             uint32_t rgba = 0x80808080u;
             float s = 0, t = 0, q = 1.0f;
             uint32_t uv = 0, fog = 0xff;
@@ -115,6 +121,33 @@ namespace bofdq::gs
 
     namespace
     {
+        // The frame so far copied whole into one of the renderer's images (its own size: the frame's), at this place of
+        // the frame's draws: the memory card's picture (bofdq_scshot.cpp), taken before the frame's fade is drawn.
+        PendingDraw frameCopy(uint8_t image)
+        {
+            const bozo::render::Screen s = screen();
+            Material m;
+            m.textured = false;
+            m.depthTest = false;
+            m.depthWrite = false;
+            m.blend = Material::Blend::Opaque;
+            m.target = image;
+            m.fromFrame = 1;
+            m.source = 0;
+            m.nearest = true;
+            const float xy[6][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1}};
+            std::vector<Vertex> v(6);
+            for (size_t i = 0; i < 6; ++i)
+            {
+                v[i].x = s.originX + xy[i][0] * s.width;
+                v[i].y = s.originY + xy[i][1] * s.height;
+                v[i].u = xy[i][0];
+                v[i].v = xy[i][1];
+                v[i].rgba = 0x80808080u;
+            }
+            return {{s.originX, s.originY, s.originX + s.width, s.originY + s.height}, m, std::move(v), nullptr};
+        }
+
         void flush()
         {
             Gs &gs = g_gs;
@@ -184,10 +217,47 @@ namespace bofdq::gs
             return out;
         }
 
+        // A host-to-local transfer's texels (gs.image, its rectangle's rows: all of them, or as many as came) kept as an
+        // upload; an upload into the shadows' page makes it a texture again (gs.shadowDrawn).
+        void keepImage(uint64_t trxreg)
+        {
+            Gs &gs = g_gs;
+            // The draws before it used the texels it replaces (the game streams several images through one texture slot
+            // in a frame: the title's logo pieces, the text): the batch so far is closed, the next draw decodes the new
+            // texels.
+            flush();
+            bofdq::tex::upload(gs.bitbltbuf, gs.trxpos, trxreg, gs.image.data(), gs.image.size());
+            ++gs.uploads;
+            if (((gs.bitbltbuf >> 32) & 0x3fffu) == kShadowPage * 32u)
+                gs.shadowDrawn = false;
+        }
+
+        // An IMAGE packet that ended short of its rectangle (imageShort), before anything reads the GS memory (a draw, the
+        // next transfer, the frame's end): its whole rows written, as the GS writes texels as they come. The transfer stays
+        // open (its next IMAGE packet completes it).
+        void imageCut()
+        {
+            Gs &gs = g_gs;
+            if (!gs.imageShort)
+                return;
+            gs.imageShort = false;
+            const uint32_t psm = (gs.bitbltbuf >> 56) & 0x3f;
+            const uint32_t bpp = psm == 0 ? 32 : psm == 1 ? 24 : (psm == 2 || psm == 0xa) ? 16 : psm == 0x13 ? 8 : psm == 0x14 ? 4 : 32;
+            const uint64_t rowBytes = ((gs.trxreg & 0xfff) * bpp + 7) / 8;
+            const uint64_t rows = rowBytes ? gs.image.size() / rowBytes : 0;
+            if (!gs.imaging || !rows)
+                return;
+            keepImage((gs.trxreg & ~(0xfffull << 32)) | rows << 32);
+            if (trace())
+                std::printf("[bofdq:gs] IMAGE transfer ended short: %llu of %llu rows kept\n", (unsigned long long)rows,
+                            (unsigned long long)((gs.trxreg >> 32) & 0xfff));
+        }
+
         // The material from the GS registers of the primitive's context.
         void openBatch()
         {
             Gs &gs = g_gs;
+            imageCut(); // (the texels it may read)
             const int c = context();
             const uint64_t attr = attributes();
             const uint64_t key[11] = {attr & 0x7f8, gs.tex0[c], gs.tex1[c], gs.clamp[c], gs.alpha[c], gs.test[c], gs.zbuf[c],
@@ -212,8 +282,9 @@ namespace bofdq::gs
                                     : tfx == 3 ? Material::TextureFunction::Highlight2
                                                : Material::TextureFunction::Modulate;
                 m.textureAlpha = (tex0 >> 34 & 1u) != 0;
-                gs.texture = (tex0 & 0x3fffu) == kShadowPage * 32u ? nullptr : bofdq::tex::fromTex0(tex0);
-                if (!gs.texture && (tex0 & 0x3fffu) != kShadowPage * 32u) // (the shadows' buffer: the renderer's image)
+                const bool shadows = (tex0 & 0x3fffu) == kShadowPage * 32u && gs.shadowDrawn;
+                gs.texture = shadows ? nullptr : bofdq::tex::fromTex0(tex0);
+                if (!gs.texture && !shadows) // (the shadows' buffer: the renderer's image)
                 {
                     ++gs.missingTextures;
                     gs.skip = true; // not uploaded (a frame buffer read back, or texels sent another way): not drawn yet
@@ -286,6 +357,7 @@ namespace bofdq::gs
                 {
                     const uint64_t sc = gs.scissor[c];
                     gs.toTarget = true;
+                    gs.shadowDrawn = true;
                     gs.targetW = static_cast<float>(((sc >> 16) & 0x7ff) + 1);
                     gs.targetH = static_cast<float>(((sc >> 48) & 0x7ff) + 1);
                     m.target = kShadowImage;
@@ -293,9 +365,15 @@ namespace bofdq::gs
                     m.targetHeight = static_cast<uint16_t>(gs.targetH);
                 }
                 else if (fbp != 0x00 && fbp != 0x38 && fbp != 0x70)
+                {
+                    // The memory card's picture (Mc_scshot_buff_copy's sprite, bofdq_scshot.cpp): natively the frame so
+                    // far copied into the renderer's image, here in the stream (the batch before was flushed above).
+                    if (bofdq::scshot::drawn(gs.frame[c]))
+                        g_pending.push_back(frameCopy(bofdq::scshot::kImage));
                     gs.skip = true;
+                }
             }
-            if (tme && (gs.tex0[c] & 0x3fffu) == kShadowPage * 32u)
+            if (tme && (gs.tex0[c] & 0x3fffu) == kShadowPage * 32u && gs.shadowDrawn)
             {
                 m.fromFrame = 1;
                 m.source = kShadowImage;
@@ -536,6 +614,7 @@ namespace bofdq::gs
             case 0x51: gs.trxpos = value; break;
             case 0x52: gs.trxreg = value; break;
             case 0x53: // TRXDIR: host to local starts an IMAGE transfer; local to local copies between kept images
+                imageCut(); // (the one before, if it ended short)
                 gs.image.clear();
                 gs.imaging = (value & 3) == 0;
                 if ((value & 3) == 2)
@@ -585,18 +664,14 @@ namespace bofdq::gs
             Gs &gs = g_gs;
             if (!gs.imaging)
                 return;
+            gs.imageShort = false; // (the transfer goes on)
             gs.image.insert(gs.image.end(), reinterpret_cast<const uint8_t *>(q), reinterpret_cast<const uint8_t *>(q) + 16);
             const uint32_t psm = (gs.bitbltbuf >> 56) & 0x3f;
             const uint32_t bpp = psm == 0 ? 32 : psm == 1 ? 24 : (psm == 2 || psm == 0xa) ? 16 : psm == 0x13 ? 8 : psm == 0x14 ? 4 : 32;
             const uint64_t need = ((gs.trxreg & 0xfff) * ((gs.trxreg >> 32) & 0xfff) * bpp + 7) / 8;
             if (gs.image.size() >= need) // the rectangle complete: kept as an upload
             {
-                // The draws before it used the texels it replaces (the game streams several images through one texture
-                // slot in a frame: the title's logo pieces, the text): the batch so far is closed, the next draw decodes
-                // the new texels.
-                flush();
-                bofdq::tex::upload(gs.bitbltbuf, gs.trxpos, gs.trxreg, gs.image.data(), gs.image.size());
-                ++gs.uploads;
+                keepImage(gs.trxreg);
                 gs.imaging = false;
                 gs.image.clear();
             }
@@ -635,7 +710,11 @@ namespace bofdq::gs
             else
                 imageData(q);
             if (++p.k >= p.total)
+            {
                 p.inPacket = false;
+                if (p.flg >= 2 && g_gs.imaging && !g_gs.image.empty())
+                    g_gs.imageShort = true; // (the rectangle not whole yet: kept as it is unless more comes first)
+            }
         }
 
         const uint8_t *qwordAt(uint8_t *ram, uint8_t *spr, uint32_t address)
@@ -786,6 +865,7 @@ namespace bofdq::gs
 
     void publish()
     {
+        imageCut(); // (a transfer that ended short: its rows kept by the frame's end)
         flush();
         // BOFDQ_GSMEM_AT=<frame>: the texture store at that frame to BOFDQ_GSMEM_FILE (default bofdq_gsmem.bin).
         static const long long gsmemAt = [] { const char *e = std::getenv("BOFDQ_GSMEM_AT"); return e ? std::atoll(e) : -1LL; }();

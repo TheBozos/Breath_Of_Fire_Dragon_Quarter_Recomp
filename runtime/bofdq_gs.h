@@ -18,6 +18,11 @@ namespace bofdq::tex
     void upload(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint8_t *texels, size_t bytes);
     // A GIF local-to-local transfer (TRXDIR 2) between two kept images of the same format. False when it could not be made.
     bool copyLocal(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg);
+    // A GS-to-host transfer (TRXDIR 1) from the store: w x h pixels at (x, y) of the buffer at sbp, sbw wide, into out
+    // packed as the transfer sends them (rows of w; 16-bit pixels two bytes, 24-bit three, 32-bit four). The colour
+    // formats only; false for another or when out is too small.
+    bool download(uint32_t sbp, uint32_t sbw, uint32_t psm, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *out,
+                  size_t bytes);
     // TEXA as the game last wrote it (the alpha of 16- and 24-bit texels and palettes).
     void setTexa(uint64_t texa);
     // TEXCLUT as the game last wrote it (a CSM2 palette's place).
@@ -43,6 +48,23 @@ namespace bofdq::gs
     void publish();
     bozo::render::Screen screen();
 } // namespace bofdq::gs
+
+namespace bofdq::scshot
+{
+    // The memory card's picture of the game (runtime/bofdq_scshot.cpp): Mc_scshot_buff_copy's draw of the frame into the
+    // GS memory (natively a copy of the frame so far into the renderer's image kImage, where the GS stream draws it, read
+    // back at the frame's end), Mc_scshot_send_to_memory's read of it to the save's buffer (an override: the store-image
+    // from the texture store).
+    constexpr uint8_t kImage = 2; // the renderer's auxiliary image the frame is copied into (1: the shadows')
+    // Mc_scshot_buff_copy's native site: the picture's draw is coming (its place, from the game's RAM).
+    void arm(uint8_t *ram);
+    // A draw into a buffer the port does not draw (FRAME): true when it is the picture's (the GS reader copies the frame
+    // so far into kImage there).
+    bool drawn(uint64_t frame);
+    // The frame's end (published): the copy read back into the GS memory and the save's buffer.
+    void frameEnd(uint8_t *ram);
+    void install(bozo::port::Registry &registry);
+} // namespace bofdq::scshot
 
 namespace bofdq::movie
 {
