@@ -646,6 +646,26 @@ namespace bofdq::tex
         writeImage(p, texels, bytes);
     }
 
+    bool download(uint32_t sbp, uint32_t sbw, uint32_t psm, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *out,
+                  size_t bytes)
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_lock);
+        const uint32_t bpp = isIndexed(psm) ? 0u : bitsPerPixel(psm), bw = std::max<uint32_t>(1u, sbw);
+        if (bpp < 16 || static_cast<uint64_t>(w) * h * (bpp / 8u) > bytes)
+            return false;
+        for (uint32_t j = 0; j < h; ++j)
+            for (uint32_t i = 0; i < w; ++i)
+            {
+                const uint32_t v = readPixel(psm, sbp, bw, x + i, y + j);
+                uint8_t *to = out + (static_cast<size_t>(j) * w + i) * (bpp / 8u);
+                for (uint32_t k = 0; k < bpp / 8u; ++k)
+                    to[k] = static_cast<uint8_t>(v >> (8u * k));
+            }
+        if (trace())
+            std::printf("[bofdq:tex] download block %#x bw %u psm %#x at (%u,%u) %ux%u\n", sbp, sbw, psm, x, y, w, h);
+        return true;
+    }
+
     bool copyLocal(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg)
     {
         std::lock_guard<std::recursive_mutex> lock(g_lock);

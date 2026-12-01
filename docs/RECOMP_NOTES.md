@@ -152,6 +152,21 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   columns across; the renderer does not sample that way, so the port makes the remapped texture.
 - TEST's AFAIL FB_ONLY / RGB_ONLY: a pixel failing the alpha test still writes its colour, so the test only decides its
   depth (a colour pass without the test, then a depth-only pass with it).
+- An IMAGE transfer may send fewer rows than its TRXREG asks (the save screen's pictures: 128 x 112 asked, 80 rows
+  sent): the GS writes texels as they come, so the rows received are kept before anything reads them (a draw, the next
+  TRXDIR, the frame's end).
+- The shadows' page (block 0x1900) is the renderer's image 1 only while a draw into it wrote it last: the save and
+  load screens upload the saves' pictures there (CT16S, 128 x 80 each, side by side) and draw them as a texture.
+- **The memory card's picture** (runtime/bofdq_scshot.cpp): START in the field fades out (`black_fade_out16`, a tile
+  subtracting up to 0xff), then the field is drawn one frame more, in whose list `Mc_scshot_buff_copy` puts a sprite
+  drawing the frame (v 32..192 of the 512 x 224) into a CT16S 128 x 80 picture at the objects' texture page (block
+  0x24c0 at X014), and `black_fade_in8` a black tile after it; `Mc_scshot_send_to_memory` stores that picture to
+  0x1e30000 (`sceGsExecStoreImage`, 0x5000 bytes, A1B5G5R5), which the saves write. The presented picture is black
+  there (Renderer::readPicture is no use): natively, at the sprite's place in the stream, the frame so far is copied
+  into the renderer's image 2, read back at the frame's end (Renderer::readImage, BozoEngine 0.7.3), averaged to 128 x
+  80 into the texture store at the sprite's place, then stored to 0x1e30000. Headless (nothing presents): an empty
+  picture (0: no colour, alpha bit clear), not the characters' texels the store holds there. `BOFDQ_SCSHOT_DUMP=<ppm>`
+  writes the image read back.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.

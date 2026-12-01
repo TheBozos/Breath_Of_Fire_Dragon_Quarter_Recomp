@@ -9,6 +9,7 @@
 #include "bofdq_functions.h"
 #include "bofdq_bot.h"
 #include "bofdq_cheats.h"
+#include "bofdq_gs.h"
 #include "bofdq_port.h"
 #include <algorithm>
 #include <chrono>
@@ -162,6 +163,7 @@ int main(int argc, char **argv)
         }
         bofdq::bot::frame(d.runtime().memory.ram(), f);
         bofdq::cheats::apply(d.runtime().memory.ram()); // the frame boundary: the game thread
+        bofdq::scshot::frameEnd(d.runtime().memory.ram()); // the memory card's picture, once its frame is published
         pacer.frameEnd();
         if (f % 60 == 0)
             std::printf("[bofdq] frame=%llu pc=%x cycles=%llu\n", (unsigned long long)f, ctx->pc,

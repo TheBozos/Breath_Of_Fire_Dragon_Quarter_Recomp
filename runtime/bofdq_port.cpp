@@ -66,6 +66,10 @@ namespace bofdq
                 ctx->r[2].ud[0] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(
                     ctx->r[2].uw[0] + static_cast<uint32_t>(bofdq::cheats::dCounterDelta(ctx->r[16].sw[0])))));
                 return true;
+            case 0x002667b4u: // native site: Mc_scshot_buff_copy+0x4, addiu v1,zero,0xff: the save's picture drawn (bofdq_scshot.cpp)
+                ctx->r[3].ud[0] = 0xff;
+                bofdq::scshot::arm(ram);
+                return true;
             case 0x0020abe4u: // native site: vblankHandler+0x24 (the movie player's), ld v0,CSR: CSR.FIELD (bit 13)
                 ctx->r[2].ud[0] = (bozo::port::vblankCount(rt) & 1u) << 13;
                 return true;
@@ -85,6 +89,7 @@ namespace bofdq
         // sceVpu0Reset (dma_init): resets VIF0 and VU0 through their registers. VU0's programs are native: nothing to reset.
         r.registerFunction(0x103ea0, returnZero);
         bofdq::gs::install(r); // the frame's packets read natively, the textures, the frame boundary
+        bofdq::scshot::install(r); // the memory card's picture (Mc_scshot_send_to_memory)
         r.nativeGraphics(&nativeInstruction);
     }
 } // namespace bofdq
