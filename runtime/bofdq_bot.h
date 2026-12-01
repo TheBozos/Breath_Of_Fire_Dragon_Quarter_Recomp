@@ -17,6 +17,8 @@
 //                      "! EMERGENCY" doors open once its enemies are beaten
 //   press BTN [F]      hold a button (CROSS, CIRCLE, ..., UP) F frames (6), then release it as long
 //   npcs               log the people of the area (Hito_w) and where they stand
+//   items              log the inventory (kind:id xcount)
+//   give KIND ID [N]   the item cheat: N (1) of the item (kind, id) put into the inventory
 //   wait N             nothing for N frames
 //   control [N]        wait until Ryu is under control (N, 6000)
 //   area AREA [N]      wait until the game is in AREA (N, 6000)

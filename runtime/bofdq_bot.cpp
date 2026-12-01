@@ -789,9 +789,9 @@ namespace bofdq::bot
         const uint32_t mode = read16(ram, kGameMode) & 0xffu;
         auto timedOut = [&](long limit) { return age > static_cast<uint64_t>(limit); };
 
-        // A battle in the middle of a walk (an enemy met on the way): fought as the fight step does, the step's clock
-        // stopped meanwhile.
-        if (mode == 3 && (s.op == "go" || s.op == "exit" || s.op == "talk" || s.op == "clear"))
+        // A battle in the middle of a walk (an enemy met on the way) or of an event (the gas trap's Rangers): fought as
+        // the fight step does, the step's clock stopped meanwhile.
+        if (mode == 3 && (s.op == "go" || s.op == "exit" || s.op == "talk" || s.op == "clear" || s.op == "play"))
         {
             ++g_stepStart;
             if (!g_inBattle)
@@ -948,12 +948,20 @@ namespace bofdq::bot
                 const bool attacking = ram[kPlayer + 4] == kMoveAttack; // (a screen over an attack, a tutorial: START below)
                 uint16_t press = mode == 0 && !attacking && g_frame - g_lastControl > 30 && age % 30 < 6 ? kPadCross : 0;
                 // 20 s without control and CROSS not helping: a screen closed by START (the dungeons' tutorials).
-                // (START in the field opens the camp menu, whose save thumbnail the port cannot read back yet)
                 if (mode == 0 && g_frame - std::max(g_lastControl, g_battleOver) > 1200 && age % 120 >= 60 && age % 120 < 66)
                 {
                     press = kPadStart;
                     if (age % 120 == 60)
                         log("no control for 20 s: START");
+                }
+                // The camp menu (game mode 1, game_field_status: what START in the field opens, as that rule can, a
+                // message re-read with CROSS at a door keeping control away): closed with TRIANGLE, its cancel, out of
+                // any of its lists. (CROSS would pick in it.)
+                if (mode == 1)
+                {
+                    press = age % 30 < 6 ? kPadTriangle : 0;
+                    if (age % 300 == 0)
+                        log("in the camp menu: TRIANGLE");
                 }
                 g_buttons.store(press, std::memory_order_relaxed);
                 return;
@@ -1048,6 +1056,27 @@ namespace bofdq::bot
         else if (s.op == "npcs")
         {
             log("people:", people(ram));
+            next();
+        }
+        else if (s.op == "items")
+        {
+            // Save_work's inventory (kind:id xcount), as the cheats read it at the last frame's end.
+            std::string text;
+            char item[32];
+            for (const auto &it : bofdq::cheats::inventory())
+            {
+                std::snprintf(item, sizeof item, " %u:%u x%u", it.kind, it.id, it.count);
+                text += item;
+            }
+            log("items:", text.empty() ? " none" : text);
+            next();
+        }
+        else if (s.op == "give")
+        {
+            // The item cheat: N of (kind, id) into the inventory.
+            bofdq::cheats::giveItem(static_cast<uint8_t>(std::strtoul(s.args.size() > 0 ? s.args[0].c_str() : "0", nullptr, 0)),
+                                    static_cast<uint8_t>(std::strtoul(s.args.size() > 1 ? s.args[1].c_str() : "0", nullptr, 0)),
+                                    static_cast<int>(argFloat(s, 2, 1.0f)));
             next();
         }
         else if (s.op == "warp")

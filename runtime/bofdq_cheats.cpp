@@ -30,6 +30,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vector>
 
 namespace bofdq::cheats
 {
@@ -43,6 +44,7 @@ namespace bofdq::cheats
         constexpr uint32_t kMapPadNow = 0x7fd9d0;   // (Pl_map_check's: the pad's buttons, the map's button)
         constexpr uint32_t kMapPadButton = 0x7fd88e;
         constexpr uint32_t kGameMode = 0x7fd76c;    // 8: the area map, 3: a battle
+        constexpr uint32_t kItems = 0x76582a, kItemSlots = 0x7657b8; // Save_work's inventory: 4-byte slots, their number
         constexpr uint32_t kTurnAp = 0x550f6a, kTurnWalked = 0x550f00, kTurnMember = 0x2bb144; // (a battle's turn)
 
         bool fromEnvironment(const char *name)
@@ -65,6 +67,14 @@ namespace bofdq::cheats
         std::string g_status;
         std::atomic<uint32_t> g_area{0xffff};
         uint64_t g_frames = 0;
+        struct Give
+        {
+            uint8_t kind, id;
+            int count;
+        };
+        std::vector<Give> g_gives;           // (g_lock)
+        std::vector<Item> g_inventory;       // (g_lock: the last frame's)
+        std::string g_itemStatus;            // (g_lock)
 
         void setStatus(const std::string &s)
         {
@@ -214,6 +224,103 @@ namespace bofdq::cheats
         return text;
     }
 
+    std::vector<Item> inventory()
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        return g_inventory;
+    }
+
+    void giveItem(uint8_t kind, uint8_t id, int count)
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        if (id == 0 || count <= 0)
+        {
+            g_itemStatus = "an item's id is 1 or more, its count too";
+            return;
+        }
+        g_gives.push_back({kind, id, count});
+    }
+
+    std::string itemStatus()
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        return g_itemStatus;
+    }
+
+    namespace
+    {
+        // BOFDQ_GIVE_ITEM=<kind>:<id>[:<n>][,...]: given once, at the first frame in an area.
+        void itemsFromEnvironment(uint16_t area)
+        {
+            static bool done = false;
+            const char *e = std::getenv("BOFDQ_GIVE_ITEM");
+            if (done || !e || !*e || area == 0xffff)
+                return;
+            done = true;
+            for (const char *p = e; *p;)
+            {
+                char *end = nullptr;
+                const unsigned kind = static_cast<unsigned>(std::strtoul(p, &end, 0));
+                unsigned id = 0, n = 1;
+                if (end && *end == ':')
+                    id = static_cast<unsigned>(std::strtoul(end + 1, &end, 0));
+                if (end && *end == ':')
+                    n = static_cast<unsigned>(std::strtoul(end + 1, &end, 0));
+                giveItem(static_cast<uint8_t>(kind), static_cast<uint8_t>(id), static_cast<int>(n));
+                p = end && *end == ',' ? end + 1 : (end ? end : p + std::strlen(p));
+                if (end && *end && *end != ',')
+                    break;
+            }
+        }
+
+        // The gives asked for, into Save_work's inventory (on the item's stack, else the first empty slot), and the
+        // inventory as it is now.
+        void applyItems(uint8_t *ram)
+        {
+            const uint32_t slots = std::min<uint32_t>(read16(ram, kItemSlots), 256);
+            std::lock_guard<std::mutex> lock(g_lock);
+            for (const Give &g : g_gives)
+            {
+                int left = g.count;
+                for (uint32_t i = 0; i < slots && left > 0; ++i) // (its stacks first)
+                {
+                    uint8_t *slot = ram + kItems + 4 * i;
+                    if (slot[0] == g.kind && slot[1] == g.id && slot[2] < 10)
+                    {
+                        const int add = std::min(left, 10 - slot[2]);
+                        slot[2] = static_cast<uint8_t>(slot[2] + add);
+                        left -= add;
+                    }
+                }
+                for (uint32_t i = 0; i < slots && left > 0; ++i)
+                {
+                    uint8_t *slot = ram + kItems + 4 * i;
+                    if (slot[1] != 0)
+                        continue;
+                    const int add = std::min(left, 10);
+                    slot[0] = g.kind;
+                    slot[1] = g.id;
+                    slot[2] = static_cast<uint8_t>(add);
+                    slot[3] = 0;
+                    left -= add;
+                }
+                char text[128];
+                std::snprintf(text, sizeof text, "item %u:%u: %d given%s", g.kind, g.id, g.count - left,
+                              left > 0 ? " (the inventory is full)" : "");
+                g_itemStatus = text;
+                std::printf("[bofdq:cheats] %s\n", text);
+            }
+            g_gives.clear();
+            g_inventory.clear();
+            for (uint32_t i = 0; i < slots; ++i)
+            {
+                const uint8_t *slot = ram + kItems + 4 * i;
+                if (slot[1] != 0)
+                    g_inventory.push_back({slot[1], slot[0], slot[2]});
+            }
+        }
+    } // namespace
+
     void apply(uint8_t *ram)
     {
         ++g_frames;
@@ -226,6 +333,8 @@ namespace bofdq::cheats
             g_dCounter.store(v, std::memory_order_relaxed);
         }
         warpFromEnvironment();
+        itemsFromEnvironment(read16(ram, kArea));
+        applyItems(ram);
         for (uint32_t m = 0; m < kMembers; ++m)
         {
             uint8_t *rec = ram + kParty + m * kRecord;

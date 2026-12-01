@@ -4,6 +4,7 @@
 #include "bozo/app/settings_tabs.h"
 #include "imgui.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -73,6 +74,41 @@ namespace bofdq::cheats
             const std::string status = warpStatus();
             if (!status.empty())
                 ImGui::TextWrapped("%s", status.c_str());
+
+            ImGui::SeparatorText("Items");
+            static int kind = 0, id = 1, count = 1;
+            ImGui::SetNextItemWidth(90);
+            ImGui::InputInt("Kind", &kind);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(90);
+            ImGui::InputInt("Id", &id);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(90);
+            ImGui::InputInt("Count", &count);
+            kind = std::clamp(kind, 0, 255);
+            id = std::clamp(id, 1, 255);
+            count = std::clamp(count, 1, 99);
+            ImGui::SameLine();
+            if (ImGui::Button("Give"))
+                giveItem(static_cast<uint8_t>(kind), static_cast<uint8_t>(id), count);
+            ImGui::TextDisabled("An item by its kind and id, as the inventory below lists them (kind:id x count). Up to 10");
+            ImGui::TextDisabled("a stack; the next empty slot otherwise. Key items given ahead of the story can skip its events.");
+            const std::string items = itemStatus();
+            if (!items.empty())
+                ImGui::TextWrapped("%s", items.c_str());
+            if (ImGui::TreeNode("Inventory"))
+            {
+                for (const Item &it : inventory())
+                {
+                    ImGui::Text("%u:%u x%u", it.kind, it.id, it.count);
+                    ImGui::SameLine();
+                    ImGui::PushID(it.kind * 256 + it.id);
+                    if (ImGui::SmallButton("+1"))
+                        giveItem(it.kind, it.id, 1);
+                    ImGui::PopID();
+                }
+                ImGui::TreePop();
+            }
         });
     }
 } // namespace bofdq::cheats

@@ -191,6 +191,13 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   a native site that adds nothing positive while the freeze is on (a decrease still applies). The tab shows the value
   and resets it to 0%. `BOFDQ_CHEAT_DCOUNTER=1` without a window. (Not exercised yet: the counter starts later in the
   story than the saves reached here.)
+- **Items**: `Save_work`'s inventory, 4-byte slots at 0x76582a (the item's kind, its id, its count, a byte; id 0 an
+  empty slot), as many as the u16 at 0x7657b8. `Item_pop(kind, id, mode)` finds an item's slot (a stack holds 10);
+  `Item_data_get(kind, id)` reads its data by the kind's low 4 bits (0: 20-byte records at 0x2a73d0, 1: 28 at 0x2a7ae0,
+  2: 12 at 0x2a8330, 3: 16 at 0x2a86b0); the names are message text (`Get_item_msg`, `Get_name_str2`). The cheat puts N
+  of (kind, id) on its stack or into the first empty slot at a frame's end: the Cheats tab (kind, id, count; the
+  inventory listed with a +1 each), `BOFDQ_GIVE_ITEM=<kind>:<id>[:<n>][,...]`, the bot's `give` (and `items`, which
+  logs the inventory).
 - Checked in the first battle (X001, Old Waste Shaft 6F, reached with the warp): a hit of 47 put back to Ryu's 120 the
   next frame, each attack's 10 AP refilled, the enemy (110 HP) killed by Ryu's first Slice.
 - Warping ahead of the story can leave its state inconsistent: X040 activates party slots for members who have not
@@ -232,7 +239,9 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   call `Pl_map_check`): the bot presses CROSS only when held at a door. The door table: `door_work` bytes at 0x9765a0
   (0x20 an automatic door, opened by `Door_move` within 30 units; 0x80 locked).
 - **Tutorial screens** ("TUTORIAL: Encounters", "Return to game") close on START, not CROSS: after 20 s without
-  control the bot presses START.
+  control the bot presses START. In the field START opens the camp menu (game mode 1): the bot closes it with
+  TRIANGLE (CROSS picks in it). A door's message ("You need the "BioCorp ID" to unlock the door.") re-read with
+  CROSS while facing the door reopens at once: control never comes back, so a script reads it once.
 - **Battles** (game mode 3) are game00's (`Game_battle`, phases from the table at 0x10777f0: battle_init, put, turn,
   phase, move, comnd, select, action, loop, demo, end; its work at 0x550ee0, +0 the phase). The units (`Bpe_ptr_get`):
   the party's 0..2, 0x1c0-byte records at 0x5508e0; the enemies' 3..12, 0x220-byte records at 0x54f3a0

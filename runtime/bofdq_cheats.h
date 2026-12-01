@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace bofdq::cheats
 {
@@ -46,6 +47,19 @@ namespace bofdq::cheats
     int32_t dCounterDelta(int32_t delta);
     // "X034", "T007", "E001".
     std::string areaName(uint16_t area);
+
+    // Items: Save_work's inventory, 4-byte slots at 0x76582a (the item's kind, its id, its count, a byte; id 0 an empty
+    // slot; the kind's low 4 bits pick its data table, Item_data_get(kind, id)), as many as the u16 at 0x7657b8;
+    // Item_pop finds an item's slot by (kind, id), a stack holding 10. The slots as of the last frame:
+    struct Item
+    {
+        uint8_t id, kind, count;
+    };
+    std::vector<Item> inventory();
+    // N of an item (kind, id) put in at the next frame's end: on its stack (to 10) or into the first empty slot.
+    // BOFDQ_GIVE_ITEM=<kind>:<id>[:<n>][,...] without a window (given at the first frame in an area).
+    void giveItem(uint8_t kind, uint8_t id, int count);
+    std::string itemStatus();
 
     // The game thread's frame end: the enabled cheats' writes.
     void apply(uint8_t *ram);
