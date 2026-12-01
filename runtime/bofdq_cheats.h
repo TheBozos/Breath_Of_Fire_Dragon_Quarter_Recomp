@@ -16,7 +16,7 @@ namespace bofdq::cheats
     enum class Cheat
     {
         InfiniteHp, // the party's HP kept at its maximum
-        InfiniteAp, // the party's AP kept at its maximum
+        InfiniteAp, // the party's AP kept at its maximum (not Ryu's while he is the dragon)
         OneHitKills, // every enemy's HP kept at 1: the next hit kills it (the game's own death)
         FreezeDCounter, // the D-Counter never rises (Dragon_counter_addition adds nothing positive)
     };

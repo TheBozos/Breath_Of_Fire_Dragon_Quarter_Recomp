@@ -6,6 +6,11 @@
 //   maximum is 0 is a member not met yet: left alone. In a battle the member acting has its AP rewritten each frame of
 //   its move (game00's btl_move_000_20): the turn's AP (the battle work's +0x8a, 0x550f6a) less what the walk so far
 //   cost (+0x20, 0x550f00), into the record (gp - 0x6e2c, 0x2bb144): the turn's AP kept at the cost plus the maximum.
+//   Not while Ryu is the dragon: his turns go straight to an action that spends all his AP, and he acts again while
+//   any is left, so refilled he acts forever. The game marks the dragon in the battle work's flags (+0xc, 0x550eec:
+//   0x4000) and in his battle unit (0x1c0-byte records at 0x5508e0: the form at +0x114 (u16) and +0x176, 4; its
+//   Save_work record at +0x16c): game00's specal_dragon_dive (D-Dive) and Battle021_init (the station's battle) set
+//   both, specal_cool_down clears them. Those records' AP is left alone while both say so.
 // - One-hit kills: Em_status_w (0x7cf9c0): the enemies' status records, 20 of the same layout (the enemy HP window reads
 //   an object's through +0x16c, HP at +0x18): a live one's HP (above 1, its maximum set) kept at 1, so the next hit takes
 //   it to 0 and the game's own damage code makes the death.
@@ -47,6 +52,9 @@ namespace bofdq::cheats
         constexpr uint32_t kItems = 0x76582a, kItemSlots = 0x7657b8; // Save_work's inventory: 4-byte slots, their number
         constexpr uint32_t kKeys = 0x7657fa, kKeyCount = 48; // the key items (kind 4): their ids, a byte each, 0 free
         constexpr uint32_t kTurnAp = 0x550f6a, kTurnWalked = 0x550f00, kTurnMember = 0x2bb144; // (a battle's turn)
+        constexpr uint32_t kBattleFlags = 0x550eec, kBattleDragon = 0x4000; // the battle work's +0xc: the dragon's in it
+        constexpr uint32_t kUnits = 0x5508e0, kUnit = 0x1c0, kPartyUnits = 3;     // the party's battle units
+        constexpr uint16_t kDragonForm = 4;                                      // a unit's form (+0x114): the dragon
 
         bool fromEnvironment(const char *name)
         {
@@ -160,6 +168,21 @@ namespace bofdq::cheats
                 }
             setStatus("BOFDQ_WARP: no destination in area " + areaName(static_cast<uint16_t>(area)));
             std::fprintf(stderr, "[bofdq:cheats] BOFDQ_WARP: no destination in area %04x\n", area);
+        }
+
+        // The Save_work record of the party member who is the dragon in this battle (D-Dive, or the station's battle),
+        // else 0: the battle work's dragon flag, and the unit whose form is the dragon's.
+        uint32_t dragonRecord(const uint8_t *ram)
+        {
+            if (ram[kGameMode] != 3 || (read32(ram, kBattleFlags) & kBattleDragon) == 0)
+                return 0;
+            for (uint32_t u = 0; u < kPartyUnits; ++u)
+            {
+                const uint32_t unit = kUnits + u * kUnit;
+                if ((ram[unit] & 1) && read16(ram, unit + 0x114) == kDragonForm)
+                    return read32(ram, unit + 0x16c) & 0x1ffffffu;
+            }
+            return 0;
         }
 
         // Pl_map_check() (the player's control, each frame): the area map on its button (X areas), as the game does; a
@@ -393,6 +416,7 @@ namespace bofdq::cheats
         warpFromEnvironment();
         itemsFromEnvironment(read16(ram, kArea));
         applyItems(ram);
+        const uint32_t dragon = dragonRecord(ram); // (its AP left alone: the dragon acts while any is left)
         for (uint32_t m = 0; m < kMembers; ++m)
         {
             uint8_t *rec = ram + kParty + m * kRecord;
@@ -402,7 +426,7 @@ namespace bofdq::cheats
                 if (maxHp && read32(rec, 0x18) < maxHp)
                     std::memcpy(rec + 0x18, &maxHp, 4);
             }
-            if (enabled(Cheat::InfiniteAp))
+            if (enabled(Cheat::InfiniteAp) && kParty + m * kRecord != dragon)
             {
                 const uint16_t maxAp = read16(rec, 0x6a);
                 if (maxAp && read16(rec, 0x1c) < maxAp)
@@ -412,7 +436,8 @@ namespace bofdq::cheats
         if (enabled(Cheat::InfiniteAp) && ram[kGameMode] == 3)
         {
             const uint32_t member = read32(ram, kTurnMember) & 0x1ffffffu;
-            if (member >= kParty && member < kParty + kMembers * kRecord && (member - kParty) % kRecord == 0)
+            if (member >= kParty && member < kParty + kMembers * kRecord && (member - kParty) % kRecord == 0 &&
+                member != dragon)
             {
                 const uint16_t want = static_cast<uint16_t>(read16(ram, kTurnWalked) + read16(ram, member + 0x6a));
                 if (read16(ram, member + 0x6a) && read16(ram, kTurnAp) < want)
