@@ -185,6 +185,12 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   (the battle work's +0x8a, 0x550f6a) less what the walk so far cost (+0x20, 0x550f00), into its record (the pointer at
   gp - 0x6e2c, 0x2bb144); an action's cost comes off the record (`ap_set`). So refilling the record alone shows the
   turn's AP less the walk: the cheat also keeps the turn's AP at the walk's cost plus the member's maximum.
+  Not while Ryu is the dragon: his turns go straight to an action that spends all his AP and he acts again while any
+  is left, so a refill had him act forever (a soft lock at the station). The game marks the dragon twice: the battle
+  work's flags (+0xc, 0x550eec) get 0x4000, and his battle unit (0x5508e0, 0x1c0 bytes) the form 4 at +0x114 (u16) and
+  +0x176; game00's `specal_dragon_dive` (D-Dive) and `Battle021_init` (the station's battle) set both,
+  `specal_cool_down` clears them (with 0x4000 set, `btl_loop070_80` adds 2% to the D-Counter a turn, else 0.01%).
+  While both say so (in a battle), the unit's `Save_work` record (+0x16c) and the turn's AP are left alone.
 - **One-hit kills**: `Em_status_w`, 20 enemy records of the same layout: a live one's HP kept at 1.
 - **D-Counter freeze**: the D-Counter is `Save_work`'s int at 0x7657ac (hundredths of a percent; 10000 ends the game),
   changed only by `Dragon_counter_addition` (once the story sets flag 0x3a, or in the deep dungeon): its add (+0x3c) is
@@ -263,8 +269,9 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   target select (phase 6) that does not resolve in 2.5 s is cancelled with TRIANGLE. Lin shoots: her reach is 40.
   A turn's start (phase 3 and before) resets the bot's turn, the same member's next turn too.
 - **The dragon** (Ryu's awakening at the station, T006): his turns go from phase 3 straight to an action (7) that
-  spends all his AP, and he acts again while any is left: under the infinite AP cheat (Save_work's refill) he acts
-  forever. The bot leaves that cheat off for the dragon's battles.
+  spends all his AP, and he acts again while any is left. The infinite AP cheat leaves the dragon's AP alone (the
+  battle work's +0xc bit 0x4000 and his unit's form 4 at +0x114, see the Cheats), so a script can keep it on: from
+  `s22_t006.state` with `cheat ap on` the battle is won as without it.
 - **Crates and barrels** are not in the walls: held a second in a dungeon, the bot attacks (CROSS) and they break.
 - **Danger Rooms**: a room whose doors lock (`door_work` bit 0x80) with "! EMERGENCY" and a red light once its enemies
   are met; they open when every enemy of the room is beaten. The `clear R` step walks to the nearest map enemy

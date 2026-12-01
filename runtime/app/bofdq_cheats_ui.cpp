@@ -32,7 +32,8 @@ namespace bofdq::cheats
                 ImGui::Spacing();
             };
             toggle("Infinite HP", Cheat::InfiniteHp, "Keeps every party member's HP at its maximum.");
-            toggle("Infinite AP", Cheat::InfiniteAp, "Keeps every party member's AP at its maximum.");
+            toggle("Infinite AP", Cheat::InfiniteAp,
+                   "Keeps every party member's AP at its maximum (not the dragon's: he acts until his AP is spent).");
             toggle("One-hit kills", Cheat::OneHitKills, "Every enemy dies at the first hit (its HP kept at 1).");
             toggle("Freeze the D-Counter", Cheat::FreezeDCounter,
                    "The D-Counter never rises (dragon powers, time): no game over at 100%.");
