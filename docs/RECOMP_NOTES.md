@@ -201,7 +201,7 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
 - **Walls**: the collision block at 0x7fcc10 (+0 vertices, x z floats; +4 their count; +8 segments, two u16 vertex
   indices and a word; +0xc their count). A segment's word: 0x1000 a wall, 0x26NN a door inside the area, 0x21NN an exit
   through the area's `warp_tbl` entry NN (the table at the area header's +0, header pointer at 0x76d390; an entry is the
-  destination area and where one arrives there). Paths: A* on a 4-unit grid of the cells 3.5 units clear of the walls,
+  destination area and where one arrives there). Paths: A* on a 2-unit grid of the cells 3 units clear of the walls (towns have 8-unit walkways),
   around the people standing in the area; when the goal is in a wall (a door, someone behind a counter), to the nearest
   cell reached, then straight on.
 - **Exits** that are no segment are door objects: where one arrives here from the other area (the warps' reverse entry)
@@ -232,7 +232,12 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   the air. The enemies' turns are left alone; the results (phase 9 and on, the unit acting still an enemy when it ran
   away: "Duke Leader is all alone and feels scared") are read on with CROSS. Nina's attacks are Magic Circles, set on
   free ground ("Can't set Magic Circle. Space already occupied." over an enemy): she only ends her turns, and a
-  target select (phase 6) that does not resolve in 2.5 s is cancelled with TRIANGLE.
+  target select (phase 6) that does not resolve in 2.5 s is cancelled with TRIANGLE. Lin shoots: her reach is 40.
+  A turn's start (phase 3 and before) resets the bot's turn, the same member's next turn too.
+- **The dragon** (Ryu's awakening at the station, T006): his turns go from phase 3 straight to an action (7) that
+  spends all his AP, and he acts again while any is left: under the infinite AP cheat (Save_work's refill) he acts
+  forever. The bot leaves that cheat off for the dragon's battles.
+- **Crates and barrels** are not in the walls: held a second in a dungeon, the bot attacks (CROSS) and they break.
 - **Danger Rooms**: a room whose doors lock (`door_work` bit 0x80) with "! EMERGENCY" and a red light once its enemies
   are met; they open when every enemy of the room is beaten. The `clear R` step walks to the nearest map enemy
   (`Hito_w` kind 3) within R of where it began, field-attacks it (CROSS) and fights the battle, until none is left.
@@ -248,7 +253,18 @@ out to X036. On (the steps' areas by the warps' hex ids): X036's lift to X011's 
 (`tools/bot/x014_danger_room.bot`), X011's lower part and its lift to X085 (-1019 m), BioCorp (T002: the Genic
 Processor, twice), X086, the Genic Accumulator (X035, -1000 m), T01C, where the lift train leaves: its events run on
 through T005 (Trinity's attack, the fall) to the wreck, Ryu alone; the waste shaft (X000), the Cyclops (the first
-boss), Nina joining, X032.
+boss), Nina joining, X032, X033, X034 (Lin joining), X001, EndSector (T000; its 8-unit walkways need the 2-unit grid),
+the station (T006: Bosch's betrayal, the dragon's awakening and battle), X00E.
+
+## A clip's header gone (runtime/bofdq_audio.cpp)
+
+SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,
+then the data, 4 KB at a time, through the EE service 0x77777779's command 1). The game reuses that memory: the player
+models (OBJ/PLY0x.EMI) load over 0x1dad000, where the clips go. At the station it starts a clip there just after asking
+for a model there; on the console the disc read is still under way and the clip's headers are read first, but the
+port's reads are done at once: SNDDRV read the model's bytes as the headers and asked for a 3.5 GB piece (BozoEngine's
+check: "native library buffer outside RAM", sifcmd:16). Such a clip now plays a moment of silence (a 4 KB clip of
+zeros, ITEM001.EMI's headers). `BOFDQ_EECOM_TRACE=1` logs SNDDRV's commands and reads.
 
 ## Movies (runtime/bofdq_movie.cpp)
 

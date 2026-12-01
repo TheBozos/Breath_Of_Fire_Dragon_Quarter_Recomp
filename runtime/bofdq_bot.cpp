@@ -169,7 +169,7 @@ namespace bofdq::bot
             std::vector<uint8_t> nearSpecial; // per cell: a segment not a wall passes near (a step may cross it)
             std::vector<uint8_t> shut;        // per segment: a door the leader was held at (not walked through again)
         } g_nav;
-        constexpr float kCell = 4.0f, kClear = 3.5f;
+        constexpr float kCell = 2.0f, kClear = 3.0f; // (a town's walkways are 8 units wide: EndSector's bridges)
 
         uint32_t read32(const uint8_t *ram, uint32_t a)
         {
@@ -256,8 +256,8 @@ namespace bofdq::bot
                 }
                 log("ways out: ", text);
             }
-            g_nav.w = std::min(1024, static_cast<int>((maxX - g_nav.minX) / kCell) + 2);
-            g_nav.h = std::min(1024, static_cast<int>((maxZ - g_nav.minZ) / kCell) + 2);
+            g_nav.w = std::min(2048, static_cast<int>((maxX - g_nav.minX) / kCell) + 2);
+            g_nav.h = std::min(2048, static_cast<int>((maxZ - g_nav.minZ) / kCell) + 2);
             g_nav.open.assign(static_cast<size_t>(g_nav.w) * g_nav.h, 1);
             // A cell is shut where a wall is nearer its centre than Ryu's clearance (each wall marks its cells).
             for (const Segment &g : g_nav.segments)
@@ -511,8 +511,9 @@ namespace bofdq::bot
         // The unit acting: the pointer at gp - 0x6e1c (0x2bb154).
         constexpr uint32_t kBattleParty = 0x5508e0, kBattlePartySize = 0x1c0, kBattleEnemies = 0x54f3a0,
                            kBattleEnemySize = 0x220, kBattleEnemyCount = 10, kBattleActing = 0x2bb154;
-        // A battle's turn: the party's acting unit toward the nearest live enemy while it is farther than 8 units (until
-        // held: the turn's move range, the ring drawn where it began), attacks while one is within 12 (CIRCLE: LV1
+        // A battle's turn: the party's acting unit toward the nearest live enemy while it is farther than 8 units (Lin:
+        // 30; until held: the turn's move range, the ring drawn where it began), attacks while one is within 16 (Lin:
+        // 40) (CIRCLE: LV1
         // attack, 10 AP), and ends the turn when under 10 AP are left, when held out of reach, or after 10 s: TRIANGLE
         // (Turn End: a list of End move, Skip order, Reset All, Cancel), CIRCLE a third of a second later (End move: the
         // command 6), each pressed only while the move phase waits for the pad, again after a second when the turn goes
@@ -538,6 +539,8 @@ namespace bofdq::bot
                 return;
             }
             const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
+            if (ram[kBattleWork] <= 3) // (a turn's start: the same member's next turn too, with no enemy's between)
+                s_acting = 0;
             if (acting != s_acting)
                 s_acting = acting, s_since = t, s_held = 0, s_lastX = x, s_lastZ = z;
             float best = 1e30f, ex = x, ez = z;
@@ -563,7 +566,9 @@ namespace bofdq::bot
                               ram[0x550ee3], ram[0x550ee4], ram[0x550ee5], ram[0x550ee6], ram[0x550ee7]);
                 log("", text);
             }
-            const bool reach = best <= 144.0f;
+            // Within reach: 16 units (a sword's attack range and a step); Lin's gun (Save_work's third record) 40.
+            const bool gunner = member == 0x765340u + 2u * 0x118u;
+            const bool reach = best <= (gunner ? 1600.0f : 256.0f);
             // Nina (Save_work's second record) only ends her turns: her attacks are Magic Circles, set on free ground
             // ("Can't set Magic Circle. Space already occupied." over an enemy); Ryu and Bosch do the fighting.
             const bool caster = member == 0x765340u + 0x118u;
@@ -575,7 +580,7 @@ namespace bofdq::bot
             else
                 s_selectAt = 0;
             const bool selectHeld = s_selectAt && t - s_selectAt > 150;
-            if (!ending && best > 64.0f && s_held <= 60)
+            if (!ending && best > (gunner ? 900.0f : 64.0f) && s_held <= 60)
             {
                 const float mx = x - s_lastX, mz = z - s_lastZ;
                 s_held = age > 30 && mx * mx + mz * mz < 1e-4f ? s_held + 1 : 0;
@@ -1001,7 +1006,11 @@ namespace bofdq::bot
             for (const Segment &g : g_nav.segments)
                 if (isDoor(g) && segmentDistance(g, x, z) < 8.0f)
                     atDoor = true;
-            g_buttons.store((nearDoor(x, z) || (g_stuck > 30 && (town || atDoor))) && (age % 30) < 6 ? kPadCross : 0,
+            // Held a second anywhere in a dungeon: the field attack too (a crate or a barrel in the way, which the
+            // walls do not show, breaks).
+            g_buttons.store((nearDoor(x, z) || (g_stuck > 30 && (town || atDoor)) || (!town && g_stuck > 60)) && (age % 30) < 6
+                                ? kPadCross
+                                : 0,
                             std::memory_order_relaxed);
         }
         else if (s.op == "npcs")

@@ -69,9 +69,17 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/train_wreck.png" width="420"> | <img src="docs/screenshots/cyclops.png" width="420"> |
 
-| Nina joins: her Magic Circle tutorial | |
+| Nina joins: her Magic Circle tutorial | Lin joins |
 |---|---|
-| <img src="docs/screenshots/nina_joins.png" width="420"> | |
+| <img src="docs/screenshots/nina_joins.png" width="420"> | <img src="docs/screenshots/lin_joins.png" width="420"> |
+
+| The station: Bosch's betrayal | Ryu awakens as the dragon |
+|---|---|
+| <img src="docs/screenshots/bosch_stabs_ryu.png" width="420"> | <img src="docs/screenshots/dragon_awakening.png" width="420"> |
+
+| The dragon's battle against Bosch's grunts | "You're no normal ranger!" |
+|---|---|
+| <img src="docs/screenshots/dragon_battle.png" width="420"> | <img src="docs/screenshots/no_normal_ranger.png" width="420"> |
 
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
@@ -93,7 +101,7 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
 | Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
 | Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze | ✅ |
-| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina joining | ⏳ |
+| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening | ⏳ |
 | Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |
 | Memory-card saves | ⏳ |
 | Linux build | ⏳ |
