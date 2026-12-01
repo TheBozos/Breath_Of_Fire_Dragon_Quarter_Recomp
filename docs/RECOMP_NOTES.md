@@ -312,15 +312,38 @@ X02A at -990 m, X013), X047 (Patrollers and their Bouncers), its ladder (0x22) u
 X04A (an icy Danger Room, a Howling), X04B, X01A, X002 (-890 m). Each leg is one `exit` to the next area's id: the lifts
 and ladders are ridden the same way.
 
-## A clip's header gone (runtime/bofdq_audio.cpp)
+## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
 SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,
-then the data, 4 KB at a time, through the EE service 0x77777779's command 1). The game reuses that memory: the player
-models (OBJ/PLY0x.EMI) load over 0x1dad000, where the clips go. At the station it starts a clip there just after asking
-for a model there; on the console the disc read is still under way and the clip's headers are read first, but the
-port's reads are done at once: SNDDRV read the model's bytes as the headers and asked for a 3.5 GB piece (BozoEngine's
-check: "native library buffer outside RAM", sifcmd:16). Such a clip now plays a moment of silence (a 4 KB clip of
-zeros, ITEM001.EMI's headers). `BOFDQ_EECOM_TRACE=1` logs SNDDRV's commands and reads.
+then the data, 4 KB at a time, through the EE service 0x77777779's command 1). The game starts them with
+`Ads_play_on_memory(address, 0)` (0x12d0e0), always at 0x1dad000: the `specal_*` moves of game00 (the dragon dive's at
+0x104a8b4) and the spells' effect modules (`magic_m01` and others, at 0x10c0000). A spell's archive (IMAGE/MAGIC/*.EMI,
+read by `Battle_magic_load`, game00 0x104cc90) puts its clip there; the dragon dive's is MAGIC135.EMI (file 0x1e1).
+
+0x1dad000 is also where the loader stages a file's compressed (lz77) entries before expanding them (`cd_move_emi`): a
+player model (OBJ/PLY0x.EMI, `Pl_file_load_req` 0x163280: PLY00 0x233, PLY01 0x23a, PLY02 0x259) lands over the clip.
+`Battle_magic_load` keeps the last archive it read in the battle work (+0xdc, 0x550fbc) and skips reading it again;
+only a unit's turn start (`btl_phase_000`) and the battle's start forget it. The dragon dive (`specal_dragon_dive`,
+action 0x87) reads MAGIC135, plays its clip, then loads the dragon's model (PLY02, step 0x1f). A second dive in the
+same turn found MAGIC135 "loaded" and played the model's bytes: SNDDRV took them as the headers and asked for a 3.5 GB
+piece (BozoEngine: "native library buffer outside RAM", sifcmd:16). A dive spends all of Ryu's AP, so the same turn
+has a second one only with AP left: the infinite AP cheat (before it left the dragon's AP alone), or a state saved
+under it (s22_t006).
+
+The port: a player model's load forgets the spell archive (native site at `Pl_file_load_req` + 0x18: 0x550fbc =
+0xffff), so the next spell reads its archive again. A clip whose header is still not "SShd" plays a moment of silence
+(runtime/bofdq_audio.cpp: a 4 KB clip of zeros, ITEM001.EMI's headers). `BOFDQ_EECOM_TRACE=1` logs SNDDRV's commands
+and reads, each `Ads_play_on_memory` (caller, the acting record's action and type) and each `Cd_read_emi` (file,
+caller); `BOFDQ_WATCH=75c580,75c590` the loader's state and sector (`Cd_work`: +0 state, +0x10 the sector).
+
+Clips lost, before / after, from the checkpoints: s21_t000 with `cheat hp on`, `exit 1006`, `play 15000`,
+`fight 60000`, `play 20000`: 0 / 0; s21_t000 with the s22 leg's cheats (HP, one-hit kills, AP, D-Counter): 11 / 0
+(12 dives, each reading MAGIC135); s22_t006 with `cheat hp on`, `fight`: 1 / 0; with `cheat ap on`: 5 / 0.
+
+Not the disc's timing: the loader reads a file 64 KB at a time into `Cd_buff` (0x73c500) and polls `sceCdSync(1)` once
+a frame, so files land over frames whatever the drive's pace, and the lost clip started 270 frames after the model's
+load was asked for. With BozoEngine's timed reads (`CdState::timedCompletion`) and a seek model (a short seek of 30 ms,
+a long one of 100 ms; a local engine branch, not released) the same runs lost the same clips.
 
 ## Movies (runtime/bofdq_movie.cpp)
 

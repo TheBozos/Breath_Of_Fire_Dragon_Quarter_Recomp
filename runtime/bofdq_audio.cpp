@@ -54,11 +54,11 @@ namespace bofdq
         //
         // A sound clip streamed from EE memory (an ITEM / MAGIC archive's: an "SShd" header of 32 bytes, an "SSbd" one
         // of 16 at +0x20, then the data): after the stream's start (command 3), SNDDRV reads the headers, then the data
-        // in 4 KB pieces. The game reuses that memory: the player models (OBJ/PLY0x.EMI) load over 0x1dad000, where the
-        // items' and spells' clips go. At the station (T006, Bosch's attack) it starts a clip there just after asking
-        // for a model there: on the console the disc read is still under way and the clip's headers are read first;
-        // here the read is done at once and the headers are the model's (SNDDRV then asks for a 3.5 GB piece). A clip
-        // whose header is gone plays a moment of silence: a mono 44.1 kHz clip's headers (ITEM001.EMI's) with one 4 KB
+        // in 4 KB pieces. The game reuses that memory: a player model's compressed data (OBJ/PLY0x.EMI) is staged over
+        // 0x1dad000, where the items' and spells' clips go, and a spell whose archive the battle thinks loaded plays the
+        // model's bytes as its clip (SNDDRV then asks for a 3.5 GB piece). The port makes the next spell read its archive
+        // again (runtime/bofdq_port.cpp, Pl_file_load_req; docs/RECOMP_NOTES.md, "A clip's header gone"); a clip whose
+        // header is still gone plays a moment of silence: a mono 44.1 kHz clip's headers (ITEM001.EMI's) with one 4 KB
         // piece of data, zeros.
         struct Stream
         {
