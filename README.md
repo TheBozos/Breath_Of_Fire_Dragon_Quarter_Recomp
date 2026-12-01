@@ -138,6 +138,12 @@ scripts/build_runtime.sh                           # builds bofdq-headless and b
 scripts/run.sh --frames 600                        # the headless runner
 ```
 
+The runners read the game's data through the disc image itself: by default
+`Breath of Fire - Dragon Quarter (USA).iso` in the repository's root, else `-DBOFDQ_ISO=<image>` at the build or
+`--iso <image>` at the run (they stop with an error when it is missing). A git worktree has none of the user-owned
+files: point it at the main checkout's, `scripts/build_runtime.sh -DBOFDQ_GAME_DIR=<checkout>/game
+-DBOFDQ_FFMPEG_ROOT=<checkout>/build/ffmpeg -DBOFDQ_ISO=<checkout>/<image>`.
+
 The port builds on a [BozoEngine release](https://github.com/TheBozos/BozoEngine/releases), pinned by version and
 SHA-256 in `cmake/bozo_engine.json` and fetched into `BozoEngine/` the first time (`cmake -P cmake/bozo_engine_fetch.cmake`
 does it alone). To build on a BozoEngine checkout instead (engine work not released yet), set `BOZO_ENGINE_DIR` to it,

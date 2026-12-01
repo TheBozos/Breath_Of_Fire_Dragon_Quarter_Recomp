@@ -101,6 +101,17 @@ int main(int argc, char **argv)
             return a == "--help" ? 0 : 2;
         }
     }
+    // The disc image: the game reads everything past its executable through it (the CD library). Without it nothing
+    // fails at once, but every disc read waits forever (a battle's first action never ends): stop here instead.
+    if (std::error_code ec; options.iso.empty() || !std::filesystem::is_regular_file(options.iso, ec))
+    {
+        std::fprintf(stderr,
+                     "bofdq: no disc image at \"%s\".\n"
+                     "       Pass your Breath of Fire: Dragon Quarter (NTSC-U) image with --iso FILE, or build with\n"
+                     "       -DBOFDQ_ISO=FILE (the default is the source tree's root, which a git worktree does not have).\n",
+                     options.iso.c_str());
+        return 2;
+    }
     options.realTime = window;
     options.gameTag = "SLUS-20499"; // a save state loads only into Dragon Quarter
     bozo::host::FreeHost host(options);

@@ -17,6 +17,10 @@ set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 set(BOFDQ_GAME_DIR "${CMAKE_SOURCE_DIR}/game" CACHE PATH "User-owned extracted disc files")
 set(BOFDQ_ISO "${CMAKE_SOURCE_DIR}/Breath of Fire - Dragon Quarter (USA).iso" CACHE FILEPATH "User-owned NTSC-U disc image")
+if(NOT EXISTS "${BOFDQ_ISO}")
+  # (The runners take --iso too; without an image they stop at once: the game reads its data through the disc.)
+  message(WARNING "${BOFDQ_ISO}: no disc image there; the runners will need --iso FILE (or set -DBOFDQ_ISO=FILE)")
+endif()
 # BozoEngine: the release cmake/bozo_engine.json pins, fetched into BozoEngine/ (cmake/bozo_engine_fetch.cmake), unless
 # BOZO_ENGINE_DIR names another tree (development: a BozoEngine checkout).
 set(BOZO_ENGINE_DIR "" CACHE PATH "BozoEngine's source tree (default: the release cmake/bozo_engine.json pins, in BozoEngine/)")
