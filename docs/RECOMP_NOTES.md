@@ -230,7 +230,9 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   From the move phase waiting, TRIANGLE opens Turn End's list (End move, Skip order, Reset All, Cancel) and CIRCLE
   picks End move (command 6); pressed blind, the TRIANGLE was lost in an attack's animation and the CIRCLE slashed
   the air. The enemies' turns are left alone; the results (phase 9 and on, the unit acting still an enemy when it ran
-  away: "Duke Leader is all alone and feels scared") are read on with CROSS.
+  away: "Duke Leader is all alone and feels scared") are read on with CROSS. Nina's attacks are Magic Circles, set on
+  free ground ("Can't set Magic Circle. Space already occupied." over an enemy): she only ends her turns, and a
+  target select (phase 6) that does not resolve in 2.5 s is cancelled with TRIANGLE.
 - **Danger Rooms**: a room whose doors lock (`door_work` bit 0x80) with "! EMERGENCY" and a red light once its enemies
   are met; they open when every enemy of the room is beaten. The `clear R` step walks to the nearest map enemy
   (`Hito_w` kind 3) within R of where it began, field-attacks it (CROSS) and fights the battle, until none is left.
@@ -242,7 +244,11 @@ The opening, played this way from the first save (Ranger HQ 1F, T007): out of th
 Questions"; the Ranger in the office (bait and bombs); the guarded door, now open, to T009; T00A; the lift port's
 stairs, where Bosch joins and leads; X010's tracks (`tools/bot/opening.bot`). Then by hand-made steps: X010's shutter
 (CROSS at it), the encounters tutorial (START), three battles (Dukes and Nuggets, won under the HP/AP/one-hit cheats),
-out to X036.
+out to X036. On (the steps' areas by the warps' hex ids): X036's lift to X011's upper part, X014 and its Danger Room
+(`tools/bot/x014_danger_room.bot`), X011's lower part and its lift to X085 (-1019 m), BioCorp (T002: the Genic
+Processor, twice), X086, the Genic Accumulator (X035, -1000 m), T01C, where the lift train leaves: its events run on
+through T005 (Trinity's attack, the fall) to the wreck, Ryu alone; the waste shaft (X000), the Cyclops (the first
+boss), Nina joining, X032.
 
 ## Movies (runtime/bofdq_movie.cpp)
 

@@ -564,7 +564,17 @@ namespace bofdq::bot
                 log("", text);
             }
             const bool reach = best <= 144.0f;
-            const bool ending = (age >= 60 && ap < 10) || age >= 600 || (s_held > 60 && !reach);
+            // Nina (Save_work's second record) only ends her turns: her attacks are Magic Circles, set on free ground
+            // ("Can't set Magic Circle. Space already occupied." over an enemy); Ryu and Bosch do the fighting.
+            const bool caster = member == 0x765340u + 0x118u;
+            const bool ending = (age >= 60 && (ap < 10 || caster)) || age >= 600 || (s_held > 60 && !reach);
+            // A target that cannot be taken (phase 6, the select, for 2.5 s): cancelled with TRIANGLE.
+            static uint64_t s_selectAt = 0;
+            if (ram[kBattleWork] == 6)
+                s_selectAt = s_selectAt ? s_selectAt : t;
+            else
+                s_selectAt = 0;
+            const bool selectHeld = s_selectAt && t - s_selectAt > 150;
             if (!ending && best > 64.0f && s_held <= 60)
             {
                 const float mx = x - s_lastX, mz = z - s_lastZ;
@@ -585,7 +595,7 @@ namespace bofdq::bot
             if (!ending)
             {
                 s_endAt = 0;
-                g_buttons.store(age % 30 < 6 ? kPadCircle : 0, std::memory_order_relaxed); // (the attack, its skill, its target)
+                g_buttons.store(age % 30 < 6 ? (selectHeld ? kPadTriangle : kPadCircle) : 0, std::memory_order_relaxed); // (the attack, its skill, its target)
                 return;
             }
             if (ram[kBattleWork] != 4)
@@ -593,7 +603,8 @@ namespace bofdq::bot
                 // Out of the move phase: a skill list cancelled; an attack under way carried on (its target) until the
                 // move phase is back.
                 s_endAt = 0;
-                g_buttons.store(age % 30 < 6 ? (list ? kPadTriangle : kPadCircle) : 0, std::memory_order_relaxed);
+                g_buttons.store(age % 30 < 6 ? (list || ram[kBattleWork] == 6 ? kPadTriangle : kPadCircle) : 0,
+                                std::memory_order_relaxed);
                 return;
             }
             if (s_endAt == 0 || t - s_endAt >= 60)
