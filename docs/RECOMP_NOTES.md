@@ -194,10 +194,14 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
 - **Items**: `Save_work`'s inventory, 4-byte slots at 0x76582a (the item's kind, its id, its count, a byte; id 0 an
   empty slot), as many as the u16 at 0x7657b8. `Item_pop(kind, id, mode)` finds an item's slot (a stack holds 10);
   `Item_data_get(kind, id)` reads its data by the kind's low 4 bits (0: 20-byte records at 0x2a73d0, 1: 28 at 0x2a7ae0,
-  2: 12 at 0x2a8330, 3: 16 at 0x2a86b0); the names are message text (`Get_item_msg`, `Get_name_str2`). The cheat puts N
-  of (kind, id) on its stack or into the first empty slot at a frame's end: the Cheats tab (kind, id, count; the
-  inventory listed with a +1 each), `BOFDQ_GIVE_ITEM=<kind>:<id>[:<n>][,...]`, the bot's `give` (and `items`, which
-  logs the inventory).
+  2: 12 at 0x2a8330, 3: 16 at 0x2a86b0). The key items (kind 4: the BioCorp ID, the IndZone IDs, the M/D/C/H/J/V keys)
+  are not in the slots: their ids, a byte each, in a list of 48 at 0x7657fa (`Treasure_check`). The names are in the
+  game's message block at 0x1150000 (the same in every area seen): per kind, a table of u16 offsets to the names (ASCII,
+  0-terminated), the table's own offset at the block's +8 + 4 * kind (`Get_name_str2`): kind 0 the items (11 Heal Kit,
+  23 Tonic, 37 Save Token), 1 the weapons, 2 the armor, 3 the shields, 4 the key items (1 the BioCorp ID). The cheat
+  puts N of (kind, id) on its stack or into the first empty slot (a key item: into the key list) at a frame's end: the
+  Cheats tab (a kind, the item by name, a count; the inventory listed by name with a +1 each),
+  `BOFDQ_GIVE_ITEM=<kind>:<id>[:<n>][,...]`, the bot's `give` (and `items`, which logs the inventory by name).
 - Checked in the first battle (X001, Old Waste Shaft 6F, reached with the warp): a hit of 47 put back to Ryu's 120 the
   next frame, each attack's 10 AP refilled, the enemy (110 HP) killed by Ryu's first Slice.
 - Warping ahead of the story can leave its state inconsistent: X040 activates party slots for members who have not
@@ -277,6 +281,18 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   +0x44: list pointers), records of 0x14 bytes: a scenario flag, the area (+4), where one arrives (+8, +0xc, +0x10);
   the first whose flag is set (`Sce_flag_chk`) is taken, the flag -1 ending the list. X02D's lift: flag 0x48 to
   LowSector (T001) at (640, 320), else T008. The bot's `exit` takes any of a list's areas.
+- **The story's flags** (`Sce_flag_chk` / `Sce_flag_on`): bits at 0x766ac0 (flag n: word n >> 5, bit n & 31). An area's
+  `area_init2` reads them to pick its scenes. LowSector (T001) arrived at from the BioCorp Labs entrance (X02F):
+  flag 0x5a set and 0x58 not, the gas trap (event00; its end sets 0x58); then 0x5b. 0x5a is set by X02F's `pjump0b`:
+  the card reader by the ID door (a person record at (538, 578), talked to: "the ID voided"), not the door itself,
+  whose CROSS gives only "You need the "BioCorp ID" to unlock the door.". The ID door is game00's `D_id_door_lock(0x303,
+  ...)`: locked, its line made an event line (0x40), until flag 0x303; its event (`Scex06`) opens it when the key list
+  holds the ID (`Treasure_check`). In the bot's run the gas trap's events ended with no ID in the key list (why is not
+  known yet: the trap's battle was won under the one-hit kills, its results read with CROSS); the item cheat gave it
+  (`give 4 1`) and the door opened.
+- **The fairy's door** (X02F's second small room, 4001 at (50, 600)): its line is an event line (0x40) until flag
+  0x40a; its scene ("Why won't this open..?", "I'm pushing as hard as I can!") repeats on CROSS. How it opens is not
+  found yet (the fairy is optional).
 
 The opening, played this way from the first save (Ranger HQ 1F, T007): out of the locker rooms to T008; the guard
 ("Captain Zeno is waiting for you"); Bosch at Zeno's door, the briefing (the high-speed lift, BioCorp's cargo), "No
@@ -289,7 +305,9 @@ Processor, twice), X086, the Genic Accumulator (X035, -1000 m), T01C, where the 
 through T005 (Trinity's attack, the fall) to the wreck, Ryu alone; the waste shaft (X000), the Cyclops (the first
 boss), Nina joining, X032, X033, X034 (Lin joining), X001, EndSector (T000; its 8-unit walkways need the 2-unit grid),
 the station (T006: Bosch's betrayal, the dragon's awakening and battle), X00E, X00F (a Stinger), X02C, X02D (-1120 m:
-its Danger Room, `clear 220`; the lift, "Lift: LowSector 4"), the Regents' meeting on the ride, LowSector (T001).
+its Danger Room, `clear 220`; the lift, "Lift: LowSector 4"), the Regents' meeting on the ride, LowSector (T001), the
+BioCorp Labs entrance (X02F: the card reader), the gas trap back in LowSector (three Ranger lieutenants, Nina's
+purification), the ID door (the BioCorp ID given by the item cheat), BioCorp Labs 1F (X016).
 
 ## A clip's header gone (runtime/bofdq_audio.cpp)
 

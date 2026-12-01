@@ -77,22 +77,44 @@ namespace bofdq::cheats
 
             ImGui::SeparatorText("Items");
             static int kind = 0, id = 1, count = 1;
-            ImGui::SetNextItemWidth(90);
-            ImGui::InputInt("Kind", &kind);
+            static const char *const kinds[] = {"Items", "Weapons", "Armor", "Shields", "Key items"};
+            ImGui::SetNextItemWidth(140);
+            if (ImGui::Combo("Kind", &kind, kinds, 5))
+                id = 1;
+            const int ids = static_cast<int>(itemCount(static_cast<uint8_t>(kind)));
             ImGui::SameLine();
-            ImGui::SetNextItemWidth(90);
-            ImGui::InputInt("Id", &id);
+            ImGui::SetNextItemWidth(220);
+            if (ids == 0)
+            {
+                ImGui::InputInt("Id", &id);
+                id = std::clamp(id, 1, 255);
+            }
+            else
+            {
+                id = std::clamp(id, 1, std::max(1, ids - 1));
+                const std::string current = itemName(static_cast<uint8_t>(kind), static_cast<uint8_t>(id));
+                if (ImGui::BeginCombo("Item", current.empty() ? "?" : current.c_str()))
+                {
+                    for (int i = 1; i < ids; ++i)
+                    {
+                        const std::string n = itemName(static_cast<uint8_t>(kind), static_cast<uint8_t>(i));
+                        if (n.empty() || n[0] == '-')
+                            continue;
+                        if (ImGui::Selectable((n + "##" + std::to_string(i)).c_str(), i == id))
+                            id = i;
+                    }
+                    ImGui::EndCombo();
+                }
+            }
             ImGui::SameLine();
             ImGui::SetNextItemWidth(90);
             ImGui::InputInt("Count", &count);
-            kind = std::clamp(kind, 0, 255);
-            id = std::clamp(id, 1, 255);
             count = std::clamp(count, 1, 99);
             ImGui::SameLine();
             if (ImGui::Button("Give"))
                 giveItem(static_cast<uint8_t>(kind), static_cast<uint8_t>(id), count);
-            ImGui::TextDisabled("An item by its kind and id, as the inventory below lists them (kind:id x count). Up to 10");
-            ImGui::TextDisabled("a stack; the next empty slot otherwise. Key items given ahead of the story can skip its events.");
+            ImGui::TextDisabled("Up to 10 a stack; the next empty slot otherwise. Key items given ahead of the story can");
+            ImGui::TextDisabled("skip its events (the names appear once the game has loaded them).");
             const std::string items = itemStatus();
             if (!items.empty())
                 ImGui::TextWrapped("%s", items.c_str());
@@ -100,7 +122,7 @@ namespace bofdq::cheats
             {
                 for (const Item &it : inventory())
                 {
-                    ImGui::Text("%u:%u x%u", it.kind, it.id, it.count);
+                    ImGui::Text("%s (%u:%u) x%u", itemName(it.kind, it.id).c_str(), it.kind, it.id, it.count);
                     ImGui::SameLine();
                     ImGui::PushID(it.kind * 256 + it.id);
                     if (ImGui::SmallButton("+1"))

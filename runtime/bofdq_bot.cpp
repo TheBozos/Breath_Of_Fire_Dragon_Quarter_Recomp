@@ -1062,10 +1062,11 @@ namespace bofdq::bot
         {
             // Save_work's inventory (kind:id xcount), as the cheats read it at the last frame's end.
             std::string text;
-            char item[32];
+            char item[80];
             for (const auto &it : bofdq::cheats::inventory())
             {
-                std::snprintf(item, sizeof item, " %u:%u x%u", it.kind, it.id, it.count);
+                std::snprintf(item, sizeof item, " %u:%u %s x%u", it.kind, it.id,
+                              bofdq::cheats::itemName(it.kind, it.id).c_str(), it.count);
                 text += item;
             }
             log("items:", text.empty() ? " none" : text);

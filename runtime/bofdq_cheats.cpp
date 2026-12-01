@@ -45,6 +45,7 @@ namespace bofdq::cheats
         constexpr uint32_t kMapPadButton = 0x7fd88e;
         constexpr uint32_t kGameMode = 0x7fd76c;    // 8: the area map, 3: a battle
         constexpr uint32_t kItems = 0x76582a, kItemSlots = 0x7657b8; // Save_work's inventory: 4-byte slots, their number
+        constexpr uint32_t kKeys = 0x7657fa, kKeyCount = 48; // the key items (kind 4): their ids, a byte each, 0 free
         constexpr uint32_t kTurnAp = 0x550f6a, kTurnWalked = 0x550f00, kTurnMember = 0x2bb144; // (a battle's turn)
 
         bool fromEnvironment(const char *name)
@@ -75,6 +76,33 @@ namespace bofdq::cheats
         std::vector<Give> g_gives;           // (g_lock)
         std::vector<Item> g_inventory;       // (g_lock: the last frame's)
         std::string g_itemStatus;            // (g_lock)
+        std::vector<std::string> g_names[5]; // (g_lock: the items' names by kind, read once)
+        constexpr uint32_t kMessages = 0x1150000; // the game's message block: the items' names
+
+        uint16_t read16(const uint8_t *ram, uint32_t a); // (below)
+
+        // The names, read from the message block once it holds them (its header: 0x0a, 0x30, 0x800).
+        void readNames(const uint8_t *ram)
+        {
+            if (!g_names[0].empty() || read16(ram, kMessages) != 0x0a || read16(ram, kMessages + 4) != 0x30 ||
+                read16(ram, kMessages + 8) != 0x800)
+                return;
+            for (uint32_t k = 0; k < 5; ++k)
+            {
+                const uint32_t table = kMessages + (read16(ram, kMessages + 8 + 4 * k) & ~1u);
+                const uint32_t count = std::min<uint32_t>(read16(ram, table) / 2, 256);
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    const uint32_t at = table + read16(ram, table + 2 * i);
+                    std::string name;
+                    for (uint32_t c = 0; c < 32 && ram[at + c] >= 0x20 && ram[at + c] < 0x7f; ++c)
+                        name += static_cast<char>(ram[at + c]);
+                    while (!name.empty() && name.back() == ' ')
+                        name.pop_back();
+                    g_names[k].push_back(name);
+                }
+            }
+        }
 
         void setStatus(const std::string &s)
         {
@@ -241,6 +269,18 @@ namespace bofdq::cheats
         g_gives.push_back({kind, id, count});
     }
 
+    std::string itemName(uint8_t kind, uint8_t id)
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        return kind < 5 && id < g_names[kind].size() ? g_names[kind][id] : std::string();
+    }
+
+    size_t itemCount(uint8_t kind)
+    {
+        std::lock_guard<std::mutex> lock(g_lock);
+        return kind < 5 ? g_names[kind].size() : 0;
+    }
+
     std::string itemStatus()
     {
         std::lock_guard<std::mutex> lock(g_lock);
@@ -279,10 +319,24 @@ namespace bofdq::cheats
         {
             const uint32_t slots = std::min<uint32_t>(read16(ram, kItemSlots), 256);
             std::lock_guard<std::mutex> lock(g_lock);
+            readNames(ram);
             for (const Give &g : g_gives)
             {
                 int left = g.count;
-                for (uint32_t i = 0; i < slots && left > 0; ++i) // (its stacks first)
+                if (g.kind == 4) // (a key item: its id into the key list once, Treasure_check's)
+                {
+                    bool held = false;
+                    for (uint32_t i = 0; i < kKeyCount; ++i)
+                        held = held || ram[kKeys + i] == g.id;
+                    for (uint32_t i = 0; i < kKeyCount && !held; ++i)
+                        if (ram[kKeys + i] == 0)
+                        {
+                            ram[kKeys + i] = g.id;
+                            held = true;
+                        }
+                    left = held ? 0 : left;
+                }
+                for (uint32_t i = 0; g.kind != 4 && i < slots && left > 0; ++i) // (its stacks first)
                 {
                     uint8_t *slot = ram + kItems + 4 * i;
                     if (slot[0] == g.kind && slot[1] == g.id && slot[2] < 10)
@@ -292,7 +346,7 @@ namespace bofdq::cheats
                         left -= add;
                     }
                 }
-                for (uint32_t i = 0; i < slots && left > 0; ++i)
+                for (uint32_t i = 0; g.kind != 4 && i < slots && left > 0; ++i)
                 {
                     uint8_t *slot = ram + kItems + 4 * i;
                     if (slot[1] != 0)
@@ -305,7 +359,8 @@ namespace bofdq::cheats
                     left -= add;
                 }
                 char text[128];
-                std::snprintf(text, sizeof text, "item %u:%u: %d given%s", g.kind, g.id, g.count - left,
+                const std::string name = g.kind < 5 && g.id < g_names[g.kind].size() ? g_names[g.kind][g.id] : "?";
+                std::snprintf(text, sizeof text, "%s (%u:%u): %d given%s", name.c_str(), g.kind, g.id, g.count - left,
                               left > 0 ? " (the inventory is full)" : "");
                 g_itemStatus = text;
                 std::printf("[bofdq:cheats] %s\n", text);
@@ -318,6 +373,9 @@ namespace bofdq::cheats
                 if (slot[1] != 0)
                     g_inventory.push_back({slot[1], slot[0], slot[2]});
             }
+            for (uint32_t i = 0; i < kKeyCount; ++i)
+                if (ram[kKeys + i] != 0)
+                    g_inventory.push_back({ram[kKeys + i], 4, 1});
         }
     } // namespace
 

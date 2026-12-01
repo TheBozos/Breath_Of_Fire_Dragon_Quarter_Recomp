@@ -50,12 +50,20 @@ namespace bofdq::cheats
 
     // Items: Save_work's inventory, 4-byte slots at 0x76582a (the item's kind, its id, its count, a byte; id 0 an empty
     // slot; the kind's low 4 bits pick its data table, Item_data_get(kind, id)), as many as the u16 at 0x7657b8;
-    // Item_pop finds an item's slot by (kind, id), a stack holding 10. The slots as of the last frame:
+    // Item_pop finds an item's slot by (kind, id), a stack holding 10. The key items (kind 4: the BioCorp ID, the
+    // IndZone IDs, the M/D/C/H/J/V keys) are not in it: their ids, a byte each, in a list of 48 at 0x7657fa
+    // (Treasure_check). The slots and the keys (x1) as of the last frame:
     struct Item
     {
         uint8_t id, kind, count;
     };
     std::vector<Item> inventory();
+    // An item's name (the game's message block at 0x1150000: per kind, a table of u16 offsets to its names, the
+    // table's own offset at the block's +8 + 4 * kind; read once it is loaded), "" when unknown. The kinds: 0 items,
+    // 1 weapons, 2 armor, 3 shields, 4 key items (4:1 the BioCorp ID).
+    std::string itemName(uint8_t kind, uint8_t id);
+    // How many ids a kind has (0 before the names are read).
+    size_t itemCount(uint8_t kind);
     // N of an item (kind, id) put in at the next frame's end: on its stack (to 10) or into the first empty slot.
     // BOFDQ_GIVE_ITEM=<kind>:<id>[:<n>][,...] without a window (given at the first frame in an area).
     void giveItem(uint8_t kind, uint8_t id, int count);
