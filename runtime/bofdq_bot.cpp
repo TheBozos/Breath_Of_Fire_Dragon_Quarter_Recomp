@@ -923,8 +923,28 @@ namespace bofdq::bot
             if (exiting)
             {
                 to = static_cast<uint16_t>(std::strtoul(s.args.empty() ? "0" : s.args[0].c_str(), nullptr, 16));
-                if (area == to)
+                // Where the exit can lead: AREA, or, through a warp that is the story's choice, any area of its list
+                // (X002's lift: X012, or T002 at a later chapter): the step is over in any of them.
+                static std::vector<uint16_t> s_leads;
+                static uint16_t s_from = 0xffff;
+                if (age == 0 || (s_leads.size() <= 1 && area == s_from)) // (the area's segments load after the step's start)
                 {
+                    if (age == 0)
+                        s_from = area;
+                    s_leads = {to};
+                    for (const Segment &g : g_nav.segments)
+                        if ((g.kind & 0xf000u) == 0x2000u && !g.door)
+                        {
+                            const auto dests = warpDestinations(ram, g.kind & 0xffu);
+                            if (std::find(dests.begin(), dests.end(), to) != dests.end())
+                                s_leads.insert(s_leads.end(), dests.begin(), dests.end());
+                        }
+                }
+                if (area == to || (area != s_from && std::find(s_leads.begin(), s_leads.end(), area) != s_leads.end()))
+                {
+                    if (area != to)
+                        log("", "arrived in " + bofdq::cheats::areaName(area) + " (the story's choice)");
+                    s_leads.clear();
                     next();
                     return;
                 }

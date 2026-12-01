@@ -282,6 +282,9 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   (`Hito_w` kind 3) within R of where it began, field-attacks it (CROSS) and fights the battle, until none is left.
   X014's room by the way to X011's lower part (door 5006 at (305, 1150)) is one: its five enemies beaten (`clear
   220`), the door opened. X02D's, before the lift to LowSector, too (doors 5003, 4003, 5000).
+- **Battles' scenes**: a scene inside a battle (Zeno's words after Asimov) waits on a message while an enemy is the
+  unit acting: an enemy's turn over 10 s gets CROSS each second. START, which closes the early dungeons' tutorials,
+  opens a scene's pause ("Skip scene") later: the bot presses it only before chapter 16.
 - **Lifts and ladders** are lines too, not crossed: crossing one of kind byte 0x22..0x25, 0x28 or 0x29 only shows a
   caution (`plmove_main` calls `Pl_caution_req`; 0x26 is ignored, the other 0x2N warp at once through `Pl_warp_set`).
   The ride starts on the decide (CROSS) facing the line: `Pl_decide_scr_check` puts the leader in move state 0xe (the
@@ -327,7 +330,11 @@ BioCorp Labs entrance (X02F: the card reader), the gas trap back in LowSector (t
 purification), the Ranger carrying the BioCorp ID, the ID door, BioCorp Labs (X016, its lift up to X017, X018,
 X02A at -990 m, X013), X047 (Patrollers and their Bouncers), its ladder (0x22) up through the cold levels: X048, X049,
 X04A (an icy Danger Room, a Howling), X04B, X01A, X002 (-890 m). Each leg is one `exit` to the next area's id: the lifts
-and ladders are ridden the same way.
+and ladders are ridden the same way. That first climb ran with the story stuck in chapter 16 (the BioCorp ID given by
+the cheat): replayed from the Ranger who carries it, the chapters move on (17 by X02F, 18 by X02A, 19 in the cold
+levels), the Frozen Road 3F's Danger Room is cleared (`clear 150`), and leaving X01A toward X002 brings the Storage
+arc (chapter 20): the Rangers' ambush, Asimov (its Annexes beaten, its hits for 0: the one-hit kills put it to 0 after
+30 s at 1), Zeno and two Mage Captains, the scenes after ("I just want to help Nina!").
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 

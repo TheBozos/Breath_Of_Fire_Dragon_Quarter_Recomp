@@ -101,6 +101,14 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/labs_patrollers.png" width="420"> | <img src="docs/screenshots/howling_battle.png" width="420"> |
 
+| Storage: the Rangers' ambush | Asimov |
+|---|---|
+| <img src="docs/screenshots/storage_ambush.png" width="420"> | <img src="docs/screenshots/asimov.png" width="420"> |
+
+| Zeno, after Asimov |
+|---|
+| <img src="docs/screenshots/zeno.png" width="420"> |
+
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
 ## Status
@@ -121,7 +129,7 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
 | Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
 | Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze, items | ✅ |
-| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector, the gas trap, BioCorp Labs, the cold levels up to -890 m | ⏳ |
+| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector, the gas trap, BioCorp Labs, the cold levels, the Storage ambush, Asimov and Zeno | ⏳ |
 | Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |
 | Memory-card saves | ⏳ |
 | Linux build | ⏳ |
