@@ -561,15 +561,23 @@ namespace bofdq::bot
             static float s_lastX = 0, s_lastZ = 0;
             static int s_held = 0;
             const uint32_t acting = read32(ram, kBattleActing) & 0x1ffffffu;
+            static uint64_t s_enemySince = 0;
             if (acting < kBattleParty || acting >= kBattleParty + 3 * kBattlePartySize)
             {
                 // An enemy's turn: nothing. The battle's end (phase 9 demo, 10 end: the results, an enemy that ran
-                // away, still named the unit acting): read on with CROSS.
+                // away, still named the unit acting): read on with CROSS. An enemy's turn over 10 s is a scene inside
+                // the battle waiting on a message (Zeno's words after Asimov, "That power.. It's too dangerous..!"):
+                // CROSS each second.
                 release();
-                g_buttons.store(ram[kBattleWork] >= 9 && t % 30 < 6 ? kPadCross : 0, std::memory_order_relaxed);
+                if (s_acting != 0 || s_enemySince == 0)
+                    s_enemySince = t;
+                const bool waiting = t - s_enemySince > 600;
+                g_buttons.store((ram[kBattleWork] >= 9 && t % 30 < 6) || (waiting && t % 60 < 6) ? kPadCross : 0,
+                                std::memory_order_relaxed);
                 s_acting = 0; // (the same member's next turn: a turn of its own)
                 return;
             }
+            s_enemySince = 0;
             const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
             if (ram[kBattleWork] <= 3) // (a turn's start: the same member's next turn too, with no enemy's between)
                 s_acting = 0;
@@ -885,7 +893,9 @@ namespace bofdq::bot
                 for (uint32_t k = 0; k < kHitoCount; ++k)
                 {
                     const uint32_t b = kHito + kHitoSize * k;
-                    if (ram[b] != 3)
+                    // (kind 3 with byte 1 0: a map object, a chest or a crate (X04A's: "0 1 0"); an enemy's byte 1 is
+                    // its record's index)
+                    if (ram[b] != 3 || ram[b + 1] == 0)
                         continue;
                     const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
                     const float fx = px - g_startX, fz = pz - g_startZ;
@@ -947,8 +957,12 @@ namespace bofdq::bot
                 release();
                 const bool attacking = ram[kPlayer + 4] == kMoveAttack; // (a screen over an attack, a tutorial: START below)
                 uint16_t press = mode == 0 && !attacking && g_frame - g_lastControl > 30 && age % 30 < 6 ? kPadCross : 0;
-                // 20 s without control and CROSS not helping: a screen closed by START (the dungeons' tutorials).
-                if (mode == 0 && g_frame - std::max(g_lastControl, g_battleOver) > 1200 && age % 120 >= 60 && age % 120 < 66)
+                // 20 s without control and CROSS not helping: a screen closed by START (the dungeons' tutorials, in the
+                // story's first chapters). Later START in a scene opens its pause ("Skip scene", which CROSS would then
+                // pick: an event's gifts and flags could be lost): only before chapter 16 (LowSector; the byte at
+                // 0x7669d8).
+                if (mode == 0 && ram[0x7669d8] < 16 && g_frame - std::max(g_lastControl, g_battleOver) > 1200 &&
+                    age % 120 >= 60 && age % 120 < 66)
                 {
                     press = kPadStart;
                     if (age % 120 == 60)

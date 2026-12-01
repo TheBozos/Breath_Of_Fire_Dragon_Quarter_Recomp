@@ -295,7 +295,8 @@ namespace bofdq::cheats
     std::string itemName(uint8_t kind, uint8_t id)
     {
         std::lock_guard<std::mutex> lock(g_lock);
-        return kind < 5 && id < g_names[kind].size() ? g_names[kind][id] : std::string();
+        const uint8_t k = kind & 0x0fu; // (the high bits: the item's state, unidentified for one: Mikantei_check)
+        return k < 5 && id < g_names[k].size() ? g_names[k][id] : std::string();
     }
 
     size_t itemCount(uint8_t kind)
@@ -444,14 +445,28 @@ namespace bofdq::cheats
                     std::memcpy(ram + kTurnAp, &want, 2);
             }
         }
+        // One-hit kills: a live enemy's HP kept at 1, so the next hit kills it. An enemy no hit hurts (Asimov, the
+        // Storage boss, takes 0 from the party's attacks at this point of the story) would stay at 1 for ever: one
+        // left at 1 through 30 s of battle is put to 0, which the game then plays out (Asimov's self-destruct count).
+        static uint32_t atOne[kEnemyCount] = {};
         if (enabled(Cheat::OneHitKills))
             for (uint32_t e = 0; e < kEnemyCount; ++e)
             {
                 uint8_t *rec = ram + kEnemies + e * kRecord;
-                const uint32_t one = 1;
+                const uint32_t one = 1, zero = 0;
                 if (read32(rec, 0x64) && read32(rec, 0x18) > 1)
                     std::memcpy(rec + 0x18, &one, 4);
+                const bool stuck = ram[kGameMode] == 3 && read32(rec, 0x64) && read32(rec, 0x18) == 1;
+                atOne[e] = stuck ? atOne[e] + 1 : 0;
+                if (atOne[e] > 1800)
+                {
+                    std::memcpy(rec + 0x18, &zero, 4);
+                    atOne[e] = 0;
+                    std::printf("[bofdq:cheats] one-hit kills: enemy %u held at 1 HP for 30 s: 0\n", e);
+                }
             }
+        else
+            std::fill(std::begin(atOne), std::end(atOne), 0u);
     }
 
     void install(bozo::port::Registry &registry) { registry.registerFunction(0x15e120, plMapCheck); /* Pl_map_check */ registry.registerFunction(0x1289a0, objSeCtrlTblPtrGet); /* Obj_se_ctrl_tbl_ptr_get */ }

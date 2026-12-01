@@ -298,9 +298,15 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   the card reader by the ID door (a person record at (538, 578), talked to: "the ID voided"), not the door itself,
   whose CROSS gives only "You need the "BioCorp ID" to unlock the door.". The ID door is game00's `D_id_door_lock(0x303,
   ...)`: locked, its line made an event line (0x40), until flag 0x303; its event (`Scex06`) opens it when the key list
-  holds the ID (`Treasure_check`). In the bot's run the gas trap's events ended with no ID in the key list (why is not
-  known yet: the trap's battle was won under the one-hit kills, its results read with CROSS); the item cheat gave it
-  (`give 4 1`) and the door opened.
+  holds the ID (`Treasure_check`). After the gas trap the ID is on a Ranger lying at (588, 210) in LowSector (a person
+  record, talked to: T001's `pjump04` gives key item 1 with `Treasure_get`, sets flag 0x5d, and moves the story to the
+  next chapter; `pjump21` then removes him). Given instead by the item cheat, the door opened but the story stayed in
+  its chapter: the scenes after it (the operating theatre, the Storage ambush) never came, and the bot climbed on to
+  doors that want IDs of later chapters (X038's, the IndZone2 ID).
+- **The story's chapter**: a byte at 0x7669d8 (16 from LowSector's arrival). An event moves it on by writing 0x8000 |
+  the next chapter into the u16 at 0x766a2c; `Scenario_init` (an area's load) takes it then. The towns' scene checks
+  (`sce_checkNNN_tbl`, NNN the chapter) and `Sce_pos_check2` (scenes started by where the leader walks, through the
+  table at 0x2aec50 by chapter) read it.
 - **The fairy's door** (X02F's second small room, 4001 at (50, 600)): its line is an event line (0x40) until flag
   0x40a; its scene ("Why won't this open..?", "I'm pushing as hard as I can!") repeats on CROSS. How it opens is not
   found yet (the fairy is optional).
@@ -318,7 +324,7 @@ boss), Nina joining, X032, X033, X034 (Lin joining), X001, EndSector (T000; its 
 the station (T006: Bosch's betrayal, the dragon's awakening and battle), X00E, X00F (a Stinger), X02C, X02D (-1120 m:
 its Danger Room, `clear 220`; the lift, "Lift: LowSector 4"), the Regents' meeting on the ride, LowSector (T001), the
 BioCorp Labs entrance (X02F: the card reader), the gas trap back in LowSector (three Ranger lieutenants, Nina's
-purification), the ID door (the BioCorp ID given by the item cheat), BioCorp Labs (X016, its lift up to X017, X018,
+purification), the Ranger carrying the BioCorp ID, the ID door, BioCorp Labs (X016, its lift up to X017, X018,
 X02A at -990 m, X013), X047 (Patrollers and their Bouncers), its ladder (0x22) up through the cold levels: X048, X049,
 X04A (an icy Danger Room, a Howling), X04B, X01A, X002 (-890 m). Each leg is one `exit` to the next area's id: the lifts
 and ladders are ridden the same way.
