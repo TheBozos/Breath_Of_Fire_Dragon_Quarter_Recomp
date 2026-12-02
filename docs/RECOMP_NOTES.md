@@ -154,6 +154,19 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
 - REGION_CLAMP: the logo screens fill bands with one corner of their texture (u 0..512 held to texels 0..3): the
   renderer's UV bounds. REGION_REPEAT (u read as (u & MINU) | MAXU): the name entry's frames repeat a panel's middle
   columns across; the renderer does not sample that way, so the port makes the remapped texture.
+- **Pixel corner, sprite edges** (the HUD's thin lines): the GS covers a pixel x of a primitive for x0 <= x < x1 and
+  reads its texel at UV(x), the pixel's corner; the renderer at its centre (x + 0.5): every vertex is moved half a
+  frame pixel (`toVertex`). The game's sprites give their UVs half a texel in (a portrait u 40.5..48.5 for texels
+  40..47; mirrored ones from the right, the map frame's right half 207.5..167.5 for 207..168). Magnified (the 512 x
+  224 frame shown at 960 x 720: x 1.9, y 3.2), the window reads between the frame's pixels, and a sprite's last rows
+  and columns took the texel past it, its neighbour in the texture: dashed lines under the portraits and the HP boxes,
+  lines between the Magic / Trap stars, a green dashed line by the map. Each sprite's reads are held to its own
+  rectangle of texels (`holdToSprite`, the renderer's UV bounds; a batch per sprite): floor(u0) to ceil(u1 - 0.5) - 1,
+  mirrored floor(u1 + 0.5) to floor(u0). Not to the texels the GS reads at the frame's pixels alone: the text, two
+  texel rows to a frame line, would lose its last row (a "g"'s tail drawn as a block). The draw trace
+  (`BOFDQ_DRAW_AT`) shows each draw's filter and clamp (`near`, `clamp`); `BOFDQ_GS_PIXEL_CORNER=0` leaves both out,
+  for comparing. (The small plates and bars under the partners' portraits in X008 are the far zombies' markers, drawn
+  at their depth in the corridor: the game's.)
 - TEST's AFAIL FB_ONLY / RGB_ONLY: a pixel failing the alpha test still writes its colour, so the test only decides its
   depth (a colour pass without the test, then a depth-only pass with it).
 - An IMAGE transfer may send fewer rows than its TRXREG asks (the save screen's pictures: 128 x 112 asked, 80 rows

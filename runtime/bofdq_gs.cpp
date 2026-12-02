@@ -15,6 +15,7 @@
 #include "bozo/render/renderer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -37,6 +38,14 @@ namespace bofdq::gs
         {
             static const int level = [] { const char *e = std::getenv("BOFDQ_GS_TRACE"); return e ? std::atoi(e) : 0; }();
             return level;
+        }
+
+        // BOFDQ_GS_PIXEL_CORNER=0: the pixel corner's half-pixel move and the sprites' texel rectangles left out (holdToSprite),
+        // for comparing.
+        bool pixelCorner()
+        {
+            static const bool on = [] { const char *e = std::getenv("BOFDQ_GS_PIXEL_CORNER"); return !e || std::atoi(e) != 0; }();
+            return on;
         }
 
         // The shadows' buffer: FBP 0xc8 (block 0x1900), the renderer's auxiliary image 1.
@@ -76,6 +85,8 @@ namespace bofdq::gs
             uint64_t batchKey[11] = {};
             bool batchOpen = false, skip = false;
             Material material;
+            // The open batch's texels are held to one sprite's (holdToSprite); inSprite while its triangles go in.
+            bool spriteHeld = false, inSprite = false;
             // TEST's AFAIL FB_ONLY / RGB_ONLY: the pixels the alpha test fails still write their colour (only Z is kept).
             // A batch that writes Z draws its colour without the test, then its depth alone with the test.
             bool depthPass = false;
@@ -428,6 +439,7 @@ namespace bofdq::gs
                 gs.clip[3] = s.originY + static_cast<float>((sc >> 48) & 0x7ff) + 1.0f;
             }
             gs.material = m;
+            gs.spriteHeld = false;
         }
 
         Vertex toVertex(const GsVertex &g)
@@ -436,9 +448,14 @@ namespace bofdq::gs
             const int c = context();
             const bozo::render::Screen s = screen();
             Vertex v;
-            // Each context's own XYOFFSET, put in the frame's (XYOFFSET_1's) primitive coordinates.
-            v.x = g.x - static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f;
-            v.y = g.y - static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f;
+            // Each context's own XYOFFSET, put in the frame's (XYOFFSET_1's) primitive coordinates. Half a pixel more: the
+            // GS takes a pixel at its corner (pixel x covered for x0 <= x < x1, its texel read at UV(x)), the renderer at
+            // its centre (x + 0.5). The game's sprites start their UVs half a texel in (the portraits at u 40.5 for texels
+            // 40..47): read at the centre they took the next texel, and magnified the last row and column read past the
+            // picture into its neighbour in the texture (thin lines along the HUD's portraits, boxes and map frame).
+            const float corner = pixelCorner() ? 0.5f : 0.0f;
+            v.x = g.x - static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f + corner;
+            v.y = g.y - static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f + corner;
             if (gs.toTarget) // the buffer's pixels over the screen's space (the renderer maps it onto the image)
             {
                 v.x *= s.width / gs.targetW;
@@ -470,9 +487,72 @@ namespace bofdq::gs
         void triangle(const GsVertex &a, const GsVertex &b, const GsVertex &c)
         {
             openBatch();
+            Gs &gs = g_gs;
+            if (gs.spriteHeld && !gs.inSprite) // a triangle after a held sprite, in the same registers: not held
+            {
+                if (!gs.batch.empty())
+                {
+                    flush();
+                    gs.batchOpen = true;
+                }
+                std::fill(gs.material.uvBounds, gs.material.uvBounds + 4, 0.0f);
+                gs.spriteHeld = false;
+            }
             for (const GsVertex *g : {&a, &b, &c})
                 g_gs.batch.push_back(toVertex(*g));
             ++g_gs.triangles;
+        }
+
+        // A sprite's reads held to its own rectangle of texels. The GS draws the sprites into the 512 x 224 frame, reading
+        // at each pixel x the texel under UV(x); the window magnifies that frame (x 1.9, y 3.2 at 960 x 720) and reads
+        // between those points, and its last rows and columns took the texel past the sprite, its neighbour in the
+        // texture: thin lines along the HUD's portraits, the Magic / Trap tags' stars, the map's frame. The rectangle, u0
+        // at the sprite's left: floor(u0) to ceil(u1 - 0.5) - 1, the game's sprites giving 40..48 or 40.5..48.5 (half a
+        // texel in, for the GS's pixel corner) for texels 40..47; mirrored (u0 > u1: the map frame's right half, the tags'
+        // right ends, 207.5..167.5) floor(u1 + 0.5) to floor(u0). Held to those texels' centres, filtered or not (not to the texels
+        // the GS reads at the frame's pixels alone: the text, two texel rows to a line, would lose its last row). Each
+        // held sprite is a batch of its own.
+        void holdToSprite(const GsVertex &a, const GsVertex &b)
+        {
+            Gs &gs = g_gs;
+            openBatch();
+            Material &m = gs.material;
+            const int c = context();
+            const uint32_t wms = gs.clamp[c] & 3u, wmt = (gs.clamp[c] >> 2) & 3u;
+            if (!pixelCorner() || !m.textured || m.fromFrame || m.sampleTarget || !gs.texture || wms >= 2 || wmt >= 2)
+                return; // (REGION_CLAMP / REPEAT: their own bounds)
+            const Vertex va = toVertex(a), vb = toVertex(b);
+            const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
+            const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
+            // The rectangle along one axis: p0 at the sprite's left (top), p1 at its right (bottom), normalized; its texels'
+            // centres.
+            auto rectangle = [](float p0, float p1, float size, float &lo, float &hi)
+            {
+                const float t0 = p0 * size, t1 = p1 * size;
+                float first, last;
+                if (t0 <= t1)
+                    first = std::floor(t0), last = std::ceil(t1 - 0.5f) - 1.0f;
+                else
+                    first = std::floor(t1 + 0.5f), last = std::floor(t0);
+                last = std::max(first, last);
+                lo = (first + 0.5f) / size;
+                hi = (last + 0.5f) / size;
+                if (hi <= lo)
+                    hi = lo + 1e-6f; // (one texel: the renderer's bounds need hi > lo)
+            };
+            const bool leftA = a.x <= b.x, topA = a.y <= b.y;
+            float bounds[4];
+            rectangle(leftA ? va.u : vb.u, leftA ? vb.u : va.u, tw, bounds[0], bounds[2]);
+            rectangle(topA ? va.v : vb.v, topA ? vb.v : va.v, th, bounds[1], bounds[3]);
+            if (gs.spriteHeld && std::equal(bounds, bounds + 4, m.uvBounds))
+                return;
+            if (!gs.batch.empty())
+            {
+                flush();
+                gs.batchOpen = true;
+            }
+            std::copy(bounds, bounds + 4, m.uvBounds);
+            gs.spriteHeld = true;
         }
 
         // A vertex kick (XYZ2 / XYZF2; adc: XYZ3 / XYZF3, queued with no draw): the primitive assembled as the GS does.
@@ -543,8 +623,11 @@ namespace bofdq::gs
                         tl.rgba = tr.rgba = bl.rgba = b.rgba;
                         tl.z = tr.z = bl.z = b.z;
                         tl.q = tr.q = bl.q = br.q = b.q;
+                        g_gs.inSprite = true;
+                        holdToSprite(tl, br);
                         triangle(tl, tr, bl);
                         triangle(tr, br, bl);
+                        g_gs.inSprite = false;
                     }
                     gs.queued = 0;
                 }
@@ -893,10 +976,11 @@ namespace bofdq::gs
                         alpha += t >> 24;
                 const Material &m = d.material;
                 std::printf("[bofdq:draw] %s tex0 %016llx gs %d abcd %d%d%d%d fix %02x atest %d/%d/%02x ztest %d zw %d mask %x "
-                            "fbp %x clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
+                            "near %d clamp %d%d fbp %x clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
                             m.textured ? "textured" : "flat", (unsigned long long)m.tex0, m.gsBlend ? 1 : 0, m.blendA, m.blendB,
                             m.blendC, m.blendD, m.blendFix, m.alphaTest ? 1 : 0, static_cast<int>(m.alphaFunc), m.alphaRef,
-                            m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, static_cast<unsigned>(d.frame & 0x1ffu), d.clip[0], d.clip[1], d.clip[2], d.clip[3],
+                            m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, m.nearest ? 1 : 0, m.clampU ? 1 : 0, m.clampV ? 1 : 0,
+                            static_cast<unsigned>(d.frame & 0x1ffu), d.clip[0], d.clip[1], d.clip[2], d.clip[3],
                             d.vertices.size(), x0, y0, x1, y1, d.vertices.empty() ? 0.0f : d.vertices[0].z,
                             d.vertices.empty() ? 0.0f : d.vertices[0].u, d.vertices.empty() ? 0.0f : d.vertices[0].v,
                             d.vertices.empty() ? 0u : d.vertices[0].rgba, d.texture ? d.texture->width : 0,
