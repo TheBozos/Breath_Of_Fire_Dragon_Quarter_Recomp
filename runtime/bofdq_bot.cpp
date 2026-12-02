@@ -1109,6 +1109,20 @@ namespace bofdq::bot
             log("items:", text.empty() ? " none" : text);
             next();
         }
+        else if (s.op == "flag")
+        {
+            // A story flag set or cleared (debugging: the bits at 0x766ac0, Sce_flag_chk's; flag n: word n >> 5, bit
+            // n & 31). It skips whatever event sets it: for finding out what a later event needs.
+            const uint32_t n = static_cast<uint32_t>(std::strtoul(s.args.empty() ? "0" : s.args[0].c_str(), nullptr, 16));
+            const bool on = s.args.size() < 2 || s.args[1] == "on";
+            uint32_t w = read32(ram, 0x766ac0 + 4 * (n >> 5));
+            w = on ? (w | (1u << (n & 31))) : (w & ~(1u << (n & 31)));
+            std::memcpy(ram + 0x766ac0 + 4 * (n >> 5), &w, 4);
+            char text[48];
+            std::snprintf(text, sizeof text, "story flag %x %s", n, on ? "set" : "cleared");
+            log("", text);
+            next();
+        }
         else if (s.op == "give")
         {
             // The item cheat: N of (kind, id) into the inventory.

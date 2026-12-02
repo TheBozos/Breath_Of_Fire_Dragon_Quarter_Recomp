@@ -334,7 +334,12 @@ and ladders are ridden the same way. That first climb ran with the story stuck i
 the cheat): replayed from the Ranger who carries it, the chapters move on (17 by X02F, 18 by X02A, 19 in the cold
 levels), the Frozen Road 3F's Danger Room is cleared (`clear 150`), and leaving X01A toward X002 brings the Storage
 arc (chapter 20): the Rangers' ambush, Asimov (its Annexes beaten, its hits for 0: the one-hit kills put it to 0 after
-30 s at 1), Zeno and two Mage Captains, the scenes after ("I just want to help Nina!").
+30 s at 1), Zeno and two Mage Captains, the scenes after ("I just want to help Nina!"). Then the Industrial Zone (chapter 20): X012's lift to X004 (by X003 round its locked door), X004's Danger
+Room (`clear 200`), its lift up to IndustTwo (X038, -860 m): dead Rangers, the control room's two locked doors ("You
+need the "IndZone2 ID""), and Tantra, standing among the bodies at (481, 460) only when the area is entered with flag
+0x89 set: the bot set it (`flag 89 on`, a debugging step) without finding the scene that sets it in the game (X038's
+`pjump00`); talked to, his battle, won; his card where he fell ("Pick it up?": key item 3, the IndZone2 ID; flags 0x8c
+.. 0x8f), the north door open, X039 (-850 m, chapter 23).
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
