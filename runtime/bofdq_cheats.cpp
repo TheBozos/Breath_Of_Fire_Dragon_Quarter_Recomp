@@ -52,6 +52,7 @@ namespace bofdq::cheats
         constexpr uint32_t kItems = 0x76582a, kItemSlots = 0x7657b8; // Save_work's inventory: 4-byte slots, their number
         constexpr uint32_t kKeys = 0x7657fa, kKeyCount = 48; // the key items (kind 4): their ids, a byte each, 0 free
         constexpr uint32_t kTurnAp = 0x550f6a, kTurnWalked = 0x550f00, kTurnMember = 0x2bb144; // (a battle's turn)
+        constexpr uint32_t kBattlePhase = 0x550ee0; // battle work +0: 7 the action (an attack playing)
         constexpr uint32_t kBattleFlags = 0x550eec, kBattleDragon = 0x4000; // the battle work's +0xc: the dragon's in it
         constexpr uint32_t kUnits = 0x5508e0, kUnit = 0x1c0, kPartyUnits = 3;     // the party's battle units
         constexpr uint16_t kDragonForm = 4;                                      // a unit's form (+0x114): the dragon
@@ -447,8 +448,14 @@ namespace bofdq::cheats
         }
         // One-hit kills: a live enemy's HP kept at 1, so the next hit kills it. An enemy no hit hurts (Asimov, the
         // Storage boss, takes 0 from the party's attacks at this point of the story) would stay at 1 for ever: one
-        // left at 1 through 30 s of battle is put to 0, which the game then plays out (Asimov's self-destruct count).
+        // left at 1 through 30 s of the party's actions (battle phase 7: its attacks playing) is put to 0, which the
+        // game then plays out (Asimov's self-destruct count). Only the party's actions count: an enemy put to 0 that no
+        // hit has reached is not killed by the game, and the battle never ends (Nina's ward in Trinity: 30 s of its
+        // notice, scenes and walks).
         static uint32_t atOne[kEnemyCount] = {};
+        const uint32_t actingMember = read32(ram, kTurnMember) & 0x1ffffffu;
+        const bool partyAction = ram[kGameMode] == 3 && ram[kBattlePhase] == 7 && actingMember >= kParty &&
+                                 actingMember < kParty + kMembers * kRecord;
         if (enabled(Cheat::OneHitKills))
             for (uint32_t e = 0; e < kEnemyCount; ++e)
             {
@@ -456,13 +463,13 @@ namespace bofdq::cheats
                 const uint32_t one = 1, zero = 0;
                 if (read32(rec, 0x64) && read32(rec, 0x18) > 1)
                     std::memcpy(rec + 0x18, &one, 4);
-                const bool stuck = ram[kGameMode] == 3 && read32(rec, 0x64) && read32(rec, 0x18) == 1;
-                atOne[e] = stuck ? atOne[e] + 1 : 0;
+                const bool atOneHp = ram[kGameMode] == 3 && read32(rec, 0x64) && read32(rec, 0x18) == 1;
+                atOne[e] = !atOneHp ? 0 : partyAction ? atOne[e] + 1 : atOne[e];
                 if (atOne[e] > 1800)
                 {
                     std::memcpy(rec + 0x18, &zero, 4);
                     atOne[e] = 0;
-                    std::printf("[bofdq:cheats] one-hit kills: enemy %u held at 1 HP for 30 s: 0\n", e);
+                    std::printf("[bofdq:cheats] one-hit kills: enemy %u held at 1 HP through 30 s of attacks: 0\n", e);
                 }
             }
         else

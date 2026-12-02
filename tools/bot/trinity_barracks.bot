@@ -1,0 +1,22 @@
+# T023 barracks: the operative at the desk (244, 746): "You don't look too good.. Want to use that bed there?"
+# "I need rest!" / "Not now.." (the cursor on "Not now.."; the menu up after CROSS on the question): UP, then CROSS.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 244 746 3000
+wait 40
+press CROSS 6
+wait 120
+press CROSS 6
+wait 70
+press UP 6
+wait 20
+press CROSS 6
+play 30000
+save D:/BozoStates/bofdq/r22_rest.state
+items
+npcs
+exit? 0fff 30
+end

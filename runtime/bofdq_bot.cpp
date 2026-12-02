@@ -562,6 +562,20 @@ namespace bofdq::bot
             static int s_held = 0;
             const uint32_t acting = read32(ram, kBattleActing) & 0x1ffffffu;
             static uint64_t s_enemySince = 0;
+            // A notice over the battle ("Victory Conditions: Eliminate all enemies while protecting Nina.", "Return to
+            // game": Nina's ward in Trinity) or a scene's message inside it ("That child is proof of the government's
+            // dark deeds!") holds it at a turn's start (phase 2): over 10 s there, CROSS and START, one each 2 s (START
+            // closes the notices as it closes the tutorials' screens, CROSS reads the messages on).
+            static uint64_t s_startSince = ~0ull;
+            if (ram[kBattleWork] > 3 || t < s_startSince)
+                s_startSince = ram[kBattleWork] > 3 ? ~0ull : t;
+            if (s_startSince != ~0ull && t - s_startSince > 600)
+            {
+                release();
+                g_buttons.store(t % 120 < 6 ? kPadStart : (t % 120 >= 60 && t % 120 < 66) ? kPadCross : 0,
+                                std::memory_order_relaxed);
+                return;
+            }
             if (acting < kBattleParty || acting >= kBattleParty + 3 * kBattlePartySize)
             {
                 // An enemy's turn: nothing. The battle's end (phase 9 demo, 10 end: the results, an enemy that ran
@@ -583,17 +597,22 @@ namespace bofdq::bot
                 s_acting = 0;
             if (acting != s_acting)
                 s_acting = acting, s_since = t, s_held = 0, s_lastX = x, s_lastZ = z;
+            // The nearest live enemy; one that held a unit back (behind Nina's bed in her ward: the walk is straight
+            // at it) is left for the nearest other while there is one.
+            static int s_skip = -1;
             float best = 1e30f, ex = x, ez = z;
-            for (uint32_t k = 0; k < kBattleEnemyCount; ++k)
-            {
-                const uint32_t b = kBattleEnemies + kBattleEnemySize * k;
-                if ((ram[b] & 1) == 0)
-                    continue;
-                const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
-                const float d = (px - x) * (px - x) + (pz - z) * (pz - z);
-                if (d < best)
-                    best = d, ex = px, ez = pz;
-            }
+            int target = -1;
+            for (int pass = 0; pass < 2 && target < 0; ++pass)
+                for (uint32_t k = 0; k < kBattleEnemyCount; ++k)
+                {
+                    const uint32_t b = kBattleEnemies + kBattleEnemySize * k;
+                    if ((ram[b] & 1) == 0 || (pass == 0 && static_cast<int>(k) == s_skip))
+                        continue;
+                    const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
+                    const float d = (px - x) * (px - x) + (pz - z) * (pz - z);
+                    if (d < best)
+                        best = d, ex = px, ez = pz, target = static_cast<int>(k);
+                }
             const uint32_t member = read32(ram, kBattleMember) & 0x1ffffffu;
             const uint32_t ap = member ? read16(ram, member + 0x1c) : 0;
             const uint64_t age = t - s_since;
@@ -613,6 +632,8 @@ namespace bofdq::bot
             // ("Can't set Magic Circle. Space already occupied." over an enemy); Ryu and Bosch do the fighting.
             const bool caster = member == 0x765340u + 0x118u;
             const bool ending = (age >= 60 && (ap < 10 || caster)) || age >= 600 || (s_held > 60 && !reach);
+            if (s_held > 60 && !reach)
+                s_skip = target; // (the next turns go for another)
             // A target that cannot be taken (phase 6, the select, for 2.5 s): cancelled with TRIANGLE.
             static uint64_t s_selectAt = 0;
             if (ram[kBattleWork] == 6)
@@ -620,12 +641,34 @@ namespace bofdq::bot
             else
                 s_selectAt = 0;
             const bool selectHeld = s_selectAt && t - s_selectAt > 150;
-            if (!ending && best > (gunner ? 900.0f : 64.0f) && s_held <= 60)
+            // (Lin walks to 20 units: at 29.5 in Nina's ward her shot did not go off, the skill list opened and closed)
+            if (!ending && best > (gunner ? 400.0f : 64.0f) && s_held <= 60)
             {
                 const float mx = x - s_lastX, mz = z - s_lastZ;
                 s_held = age > 30 && mx * mx + mz * mz < 1e-4f ? s_held + 1 : 0;
                 s_lastX = x, s_lastZ = z;
-                steer(std::atan2(ex - x, ez - z));
+                // Along a path through the area's walls (the field's planner), planned at the turn's start and every
+                // 2 s: straight at the enemy, Ryu stood held behind Nina's bed in her ward.
+                static std::vector<std::pair<float, float>> s_path;
+                static size_t s_wp = 0;
+                if (age == 0 || age % 120 == 0 || s_path.empty())
+                {
+                    const uint16_t area = read16(ram, kArea);
+                    if (g_nav.area != area)
+                        loadNav(ram, area);
+                    s_path = plan(ram, x, z, ex, ez);
+                    s_wp = 0;
+                    if (s_path.empty())
+                        s_path.push_back({ex, ez});
+                }
+                while (s_wp + 1 < s_path.size())
+                {
+                    const float wx = s_path[s_wp].first - x, wz = s_path[s_wp].second - z;
+                    if (wx * wx + wz * wz > 9.0f)
+                        break;
+                    ++s_wp;
+                }
+                steer(std::atan2(s_path[s_wp].first - x, s_path[s_wp].second - z));
                 g_buttons.store(0, std::memory_order_relaxed);
                 return;
             }

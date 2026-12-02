@@ -208,7 +208,10 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   +0x176; game00's `specal_dragon_dive` (D-Dive) and `Battle021_init` (the station's battle) set both,
   `specal_cool_down` clears them (with 0x4000 set, `btl_loop070_80` adds 2% to the D-Counter a turn, else 0.01%).
   While both say so (in a battle), the unit's `Save_work` record (+0x16c) and the turn's AP are left alone.
-- **One-hit kills**: `Em_status_w`, 20 enemy records of the same layout: a live one's HP kept at 1.
+- **One-hit kills**: `Em_status_w`, 20 enemy records of the same layout: a live one's HP kept at 1. One that no hit
+  hurts (Asimov) is put to 0 after 30 s of the party's attacks playing (battle phase 7) with it still at 1: only
+  attacks count, an enemy put to 0 that no hit reached is not killed by the game and its battle never ends (Nina's
+  ward, when the 30 s were of any battle time: its notice, scenes, walks).
 - **D-Counter freeze**: the D-Counter is `Save_work`'s int at 0x7657ac (hundredths of a percent; 10000 ends the game),
   changed only by `Dragon_counter_addition` (once the story sets flag 0x3a, or in the deep dungeon): its add (+0x3c) is
   a native site that adds nothing positive while the freeze is on (a decrease still applies). The tab shows the value
@@ -297,7 +300,16 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   220`), the door opened. X02D's, before the lift to LowSector, too (doors 5003, 4003, 5000).
 - **Battles' scenes**: a scene inside a battle (Zeno's words after Asimov) waits on a message while an enemy is the
   unit acting: an enemy's turn over 10 s gets CROSS each second. START, which closes the early dungeons' tutorials,
-  opens a scene's pause ("Skip scene") later: the bot presses it only before chapter 16.
+  opens a scene's pause ("Skip scene") later: the bot presses it only before chapter 16. A battle held at a turn's
+  start (phase 2) over 10 s is a notice over it ("Victory Conditions: Eliminate all enemies while protecting Nina.",
+  "Return to game") or a scene's message on a party unit's turn ("That child is proof of the government's dark
+  deeds!"): CROSS and START, one each 2 s.
+- **Battles' walks**: a unit walks to its enemy along the field's planner (A* through the area's walls), replanned
+  every 2 s: straight at it, Ryu stood behind Nina's bed. An enemy that still holds a unit back is left for the next
+  nearest. Lin walks to 20 units (at 29.5 her shot did not go off), shoots within 40.
+- **Menus' answers**: a talk's menu opens only after CROSS on its question ("Want to use that bed there?": "I need
+  rest!" / "Not now..", the cursor on the second): `play`'s UP comes too early for it; explicit `press` steps (CROSS,
+  wait 70, UP, wait 20, CROSS) answer it.
 - **Lifts and ladders** are lines too, not crossed: crossing one of kind byte 0x22..0x25, 0x28 or 0x29 only shows a
   caution (`plmove_main` calls `Pl_caution_req`; 0x26 is ignored, the other 0x2N warp at once through `Pl_warp_set`).
   The ride starts on the decide (CROSS) facing the line: `Pl_decide_scr_check` puts the leader in move state 0xe (the
@@ -353,7 +365,14 @@ need the "IndZone2 ID""), and Tantra, standing among the bodies at (481, 460) on
 0x89 set: the bot set it (`flag 89 on`, a debugging step) without finding the scene that sets it in the game (X038's
 `pjump00`); talked to, his battle, won; his card where he fell ("Pick it up?": key item 3, the IndZone2 ID; flags 0x8c
 .. 0x8f), the north door open, X039 (-850 m, chapter 23). X039's lift up to X03B (-840 m), its east door (a battle on the way),
-MidSector Mall (T00C, chapter 25).
+MidSector Mall (T00C, chapter 25). MidSector Borough (T013), the Old Trade Sector (X008: the east way blocked, its
+optional sealed room; the west by 2302, a zombie's battle, "Zombie will only vanish when its host does."; X009, X00A's
+north door 2101 to the story's choice 0x1017), Trinity HQ (T023, chapter 25): Lin's "we do have to maintain a certain
+level of secrecy..", Nina in the treatment room. Mebeth's scene: `sce25_pos_check2` (game00 0x1015cf0) in T023, in
+`Grid_id_get`'s cell 13 (300-unit cells, x / 300 + 6 * (z / 300)), x 537.6 .. 562.6, z >= 799.9 (south of the door
+5106), flag 0xd1 clear: sets 0xd1 ("Would you risk her life.. Your choice, Ryu.."). The barracks (west room): the
+operative at the desk (244, 746), "I need rest!": Lin's scene, chapter 26, Nina's ward (area 0x44): a battle with its
+notice, Trinity operatives, two more from the hallway.
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
