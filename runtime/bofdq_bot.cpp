@@ -853,7 +853,10 @@ namespace bofdq::bot
             // A button named after the frames (UP, DOWN) is pressed before each CROSS: a menu's answer other than its first.
             const uint16_t before = s.args.size() > 1 ? buttonOf(s.args[1]) : 0;
             const uint64_t t = age % 30;
-            g_buttons.store(underControl() ? 0 : t < 6 ? kPadCross : (before && t >= 14 && t < 20) ? before : 0,
+            // (not while the leader attacks: a dungeon's CROSS with Ryu free is the field attack, during which he is not
+            // "under control" (plmove_attack does not call Pl_map_check): CROSS again would only attack again)
+            const bool attacking = ram[kPlayer + 4] == kMoveAttack;
+            g_buttons.store(underControl() || attacking ? 0 : t < 6 ? kPadCross : (before && t >= 14 && t < 20) ? before : 0,
                             std::memory_order_relaxed);
             g_counter = underControl() ? g_counter + 1 : 0;
             if (g_counter >= 60 && age > 60)
