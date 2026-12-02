@@ -165,7 +165,7 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   mirrored floor(u1 + 0.5) to floor(u0). Not to the texels the GS reads at the frame's pixels alone: the text, two
   texel rows to a frame line, would lose its last row (a "g"'s tail drawn as a block). The draw trace
   (`BOFDQ_DRAW_AT`) shows each draw's filter and clamp (`near`, `clamp`); `BOFDQ_GS_PIXEL_CORNER=0` leaves both out,
-  for comparing. (The small plates and bars under the partners' portraits in X008 are the far zombies' markers, drawn
+  for comparing; before / after: [hud_edges_before_after.png](screenshots/hud_edges_before_after.png). (The small plates and bars under the partners' portraits in X008 are the far zombies' markers, drawn
   at their depth in the corridor: the game's.)
 - TEST's AFAIL FB_ONLY / RGB_ONLY: a pixel failing the alpha test still writes its colour, so the test only decides its
   depth (a colour pass without the test, then a depth-only pass with it).
