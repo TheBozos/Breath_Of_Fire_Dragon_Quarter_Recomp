@@ -109,7 +109,7 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/zeno.png" width="420"> | <img src="docs/screenshots/tantra.png" width="420"> |
 
-| Tantra's ID card | On toward MidSector: a Dark Ranger |
+| Tantra's ID card | On toward MidSector: a battle in X03B (-840 m) |
 |---|---|
 | <img src="docs/screenshots/tantra_card.png" width="420"> | <img src="docs/screenshots/dark_ranger.png" width="420"> |
 
