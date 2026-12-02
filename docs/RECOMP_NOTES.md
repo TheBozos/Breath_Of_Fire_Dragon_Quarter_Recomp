@@ -372,7 +372,10 @@ level of secrecy..", Nina in the treatment room. Mebeth's scene: `sce25_pos_chec
 `Grid_id_get`'s cell 13 (300-unit cells, x / 300 + 6 * (z / 300)), x 537.6 .. 562.6, z >= 799.9 (south of the door
 5106), flag 0xd1 clear: sets 0xd1 ("Would you risk her life.. Your choice, Ryu.."). The barracks (west room): the
 operative at the desk (244, 746), "I need rest!": Lin's scene, chapter 26, Nina's ward (area 0x44): a battle with its
-notice, Trinity operatives, two more from the hallway.
+notice, Trinity operatives, two more from the hallway. After it Mebeth's key (key item 4, the M-Key; chapter 27, T014).
+Lifeline: T014's east door to X005 ("Lifeline LowSector", -800 m; its D-Ratio doors 4000 / 4001 stay shut: the way to
+X00C is the farther exit, by door 5008, `exit 000c 30000 far`), X00C, X006 (a lift, kind 0x28, to X007), X007,
+X02E: rebuilt Bosch ("Rebuilt Bosch is gradually losing control..", won under the cheats) and the scenes after.
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
