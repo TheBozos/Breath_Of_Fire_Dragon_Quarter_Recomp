@@ -339,7 +339,8 @@ Room (`clear 200`), its lift up to IndustTwo (X038, -860 m): dead Rangers, the c
 need the "IndZone2 ID""), and Tantra, standing among the bodies at (481, 460) only when the area is entered with flag
 0x89 set: the bot set it (`flag 89 on`, a debugging step) without finding the scene that sets it in the game (X038's
 `pjump00`); talked to, his battle, won; his card where he fell ("Pick it up?": key item 3, the IndZone2 ID; flags 0x8c
-.. 0x8f), the north door open, X039 (-850 m, chapter 23).
+.. 0x8f), the north door open, X039 (-850 m, chapter 23). X039's lift up to X03B (-840 m), its east door (a scripted battle on the way),
+MidSector Mall (T00C, chapter 25).
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
