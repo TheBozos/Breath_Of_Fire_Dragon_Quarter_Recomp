@@ -340,8 +340,9 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   (`sce_checkNNN_tbl`, NNN the chapter) and `Sce_pos_check2` (scenes started by where the leader walks, through the
   table at 0x2aec50 by chapter) read it.
 - **The fairy's door** (X02F's second small room, 4001 at (50, 600)): its line is an event line (0x40) until flag
-  0x40a; its scene ("Why won't this open..?", "I'm pushing as hard as I can!") repeats on CROSS. How it opens is not
-  found yet (the fairy is optional).
+  0x40a; its scene ("Why won't this open..?", "I'm pushing as hard as I can!") repeats on CROSS. Flag 0x40a is set
+  by the Fairy Colony's own module (e000's `area_init2`, on its first visit): the door belongs to the optional colony
+  side quest, not to the story.
 
 The opening, played this way from the first save (Ranger HQ 1F, T007): out of the locker rooms to T008; the guard
 ("Captain Zeno is waiting for you"); Bosch at Zeno's door, the briefing (the high-speed lift, BioCorp's cargo), "No
@@ -365,10 +366,12 @@ levels), the Frozen Road 3F's Danger Room is cleared (`clear 150`), and leaving 
 arc (chapter 20): the Rangers' ambush, Asimov (its Annexes beaten, its hits for 0: the one-hit kills put it to 0 after
 30 s at 1), Zeno and two Mage Captains, the scenes after ("I just want to help Nina!"). Then the Industrial Zone (chapter 20): X012's lift to X004 (by X003 round its locked door), X004's Danger
 Room (`clear 200`), its lift up to IndustTwo (X038, -860 m): dead Rangers, the control room's two locked doors ("You
-need the "IndZone2 ID""), and Tantra, standing among the bodies at (481, 460) only when the area is entered with flag
-0x89 set: the bot set it (`flag 89 on`, a debugging step) without finding the scene that sets it in the game (X038's
-`pjump00`); talked to, his battle, won; his card where he fell ("Pick it up?": key item 3, the IndZone2 ID; flags 0x8c
-.. 0x8f), the north door open, X039 (-850 m, chapter 23). X039's lift up to X03B (-840 m), its east door (a battle on the way),
+need the "IndZone2 ID""), and Tantra, at (481, 460) once story flag 0x89 is set: X038's `pjump00` sets it, and only it, called
+by the Ranger's body at (593, 512) when examined (first found by setting the flag by hand, `flag 89 on`, with a lift
+trip to reload the area; examined, no reload is needed). Tantra talked to: his battle, won (flags 0x8a, 0x8b); his card
+where he fell, (465, 460) ("Pick it up?": key item 3, the IndZone2 ID; flag 0x8c; a body stands on the other spot,
+(441, 460), whose talk leaves a message open), the north door open, X039 (-850 m, chapter 23):
+`tools/bot/tantra.bot`, from X038's arrival. X039's lift up to X03B (-840 m), its east door (a battle on the way),
 MidSector Mall (T00C, chapter 25). MidSector Borough (T013), the Old Trade Sector (X008: the east way blocked, its
 optional sealed room; the west by 2302, a zombie's battle, "Zombie will only vanish when its host does."; X009, X00A's
 north door 2101 to the story's choice 0x1017), Trinity HQ (T023, chapter 25): Lin's "we do have to maintain a certain
