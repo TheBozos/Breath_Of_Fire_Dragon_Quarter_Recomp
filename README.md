@@ -179,6 +179,16 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
+## Compared with PCSX2
+
+The opening on the same input in PCSX2 and in the port (`tools/pcsx2/`): the boot's movie, the name entry, the
+scenes in Ranger HQ, Ryu's first control. Paired frame by frame by picture: a median difference of 3.6 / 255 over 497
+pairs, no colour or brightness shift (under 0.1 per channel), the port only sharper (960 x 720 against PCSX2's 1x).
+
+| PCSX2 / the port, side by side |
+|---|
+| <img src="docs/screenshots/pcsx2_vs_port.png" width="640"> |
+
 ## Status
 
 | Milestone | |

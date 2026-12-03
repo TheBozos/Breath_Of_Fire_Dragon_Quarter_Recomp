@@ -1,0 +1,28 @@
+# PCSX2 references
+
+The port compared with PCSX2 (`C:\Program Files\PCSX2`, the user's BIOS and settings) on the same input:
+
+- `pcsx2_capture.py OUTDIR [--seconds S] [--every E] [--tap START --start-after IMAGE --script SCRIPT]`: boots the disc
+  image in PCSX2 and captures its window every E seconds (PrintWindow: no focus taken), cropped to the game's picture.
+  With `--tap`, a button is tapped (the boot's logos and movie skipped, the title's NEW GAME taken) until PCSX2's picture
+  matches IMAGE (a capture of the port's); from then SCRIPT is pressed, in frames of 1/60 s from that moment. The
+  presses go through a virtual DualShock 4 (`vpad.py`, from Shinobido_WOTN_Recomp: ViGEmBus, hidden by HidHide from
+  every program but PCSX2; `VPAD_VIGEM_CLIENT` names ViGEmClient.dll), bound to PCSX2's Pad 1.
+- `with_card.sh CARD -- COMMAND`: the run with PCSX2's slot 1 on CARD (a copy of a card made for it), PCSX2's settings
+  put back after. New Game writes the game's save data, which changes the title's menu (LOAD first): each run starts
+  from a fresh copy (`ps2mc.py list` shows a card's saves).
+- `compare.py PCSX2_DIR NATIVE_DIR OUT.png`: pairs each PCSX2 capture with the port's nearest by picture, PCSX2 | port |
+  difference, with the mean difference (0..255).
+- `scripts/opening.pad`: the opening (the name entry, the scenes in Ranger HQ, Ryu's first control), as the route's
+  first leg (`tools/bot/route/s0_intro.bot`) plays it, from the name entry's ID card.
+
+The opening, compared (2026-12-03): 497 pairs, median difference 3.6 / 255 (the rest: the 1/60 s captures falling on
+different frames of a movement); the 179 closest pairs differ in mean colour by under 0.1 per channel; the ID card
+matches to 1.0. The pictures are the same but for the port's resolution (960 x 720 against PCSX2's 1x).
+
+```
+cp <a card without the game's save> card.ps2
+VPAD_VIGEM_CLIENT=.../ViGEmClient.dll tools/pcsx2/with_card.sh card.ps2 -- python tools/pcsx2/pcsx2_capture.py out \
+    --seconds 190 --every 0.25 --tap START --start-after <the port's ID card capture> --match 6 \
+    --script tools/pcsx2/scripts/opening.pad
+```

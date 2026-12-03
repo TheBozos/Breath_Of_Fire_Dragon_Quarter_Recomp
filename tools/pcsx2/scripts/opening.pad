@@ -1,0 +1,7 @@
+# The opening, as tools/bot/route/s0_intro.bot plays it, in frames from the name entry's ID card (the port's frame 1800
+# of the boot; PCSX2 is brought there by START taps, which skip the logos and the movie and take the title's NEW GAME):
+# the name entry's end key and its confirm, then CROSS every half second through the opening's scenes to Ryu's first
+# control in Ranger HQ.
+222:START/6
+287:CROSS/6
+300:CROSS/6*30*230
