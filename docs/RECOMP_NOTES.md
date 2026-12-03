@@ -307,6 +307,10 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
 - **Battles' walks**: a unit walks to its enemy along the field's planner (A* through the area's walls), replanned
   every 2 s: straight at it, Ryu stood behind Nina's bed. An enemy that still holds a unit back is left for the next
   nearest. Lin walks to 20 units (at 29.5 her shot did not go off), shoots within 40.
+- **Objects in the way**: the planner keeps away from `Mono_w`'s objects (0x160 bytes at 0x7f3fa0, kind 3: crates)
+  as from the people.
+- **A turn that cannot end**: over 15 s in a turn's move phase ("Cannot end move. Space already occupied.": the unit
+  stands on another's place, its attack refused too), a step away from the nearest enemy, half a second every 5 s.
 - **Menus' answers**: a talk's menu opens only after CROSS on its question ("Want to use that bed there?": "I need
   rest!" / "Not now..", the cursor on the second): `play`'s UP comes too early for it; explicit `press` steps (CROSS,
   wait 70, UP, wait 20, CROSS) answer it.
@@ -376,6 +380,12 @@ notice, Trinity operatives, two more from the hallway. After it Mebeth's key (ke
 Lifeline: T014's east door to X005 ("Lifeline LowSector", -800 m; its D-Ratio doors 4000 / 4001 stay shut: the way to
 X00C is the farther exit, by door 5008, `exit 000c 30000 far`), X00C, X006 (a lift, kind 0x28, to X007), X007,
 X02E: rebuilt Bosch ("Rebuilt Bosch is gradually losing control..", won under the cheats) and the scenes after.
+Its lift up (2400) to X046 (TopSector Junction), the door ahead to T00F (TopSector), its door 2600 to Power One
+(X01B, -660 m). The south way (X01D) has a Danger Room ("! EMERGENCY", cleared) and then held Ryu by its crates on
+the way to its lift; the north way: X01C's lift to X015, its lift to X045, its door to the roof (T016, area 0x1010,
+chapter 29). The roof's scene: `sce29_pos_check2` (game00 0x1028b40) wants x 720..722, height (0x7fc2b4) -18..-14 (up
+the stairs), z 786..795, flag 0xf3 clear: Lin ("I-I'm not doing it for you..!"), Deamoned and his battle (16002 XP),
+chapter 30; his key where he stood, (770, 750): "Obtained D-Key." (key item 5).
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 

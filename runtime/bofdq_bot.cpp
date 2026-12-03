@@ -323,18 +323,23 @@ namespace bofdq::bot
         // standing in the area but the one at the end): its waypoints, reduced to where the way turns. Where (tx, tz) is
         // out of reach (a door in a wall, someone behind a counter), the path ends at the nearest cell reached, then
         // straight on. Empty when there is none.
+        constexpr uint32_t kMono = 0x7f3fa0, kMonoSize = 0x160, kMonoCount = 32;
         std::vector<std::pair<float, float>> plan(const uint8_t *ram, float x, float z, float tx, float tz)
         {
             std::vector<std::pair<float, float>> out;
             if (g_nav.w == 0)
                 return out;
             std::vector<uint8_t> grid = g_nav.open;
-            for (uint32_t k = 0; k < kHitoCount; ++k)
+            // In the way: the people (Hito_w) and the objects (Mono_w, 0x160 bytes at 0x7f3fa0, kind 3: the crates of
+            // Power One's X01D that held Ryu on the way to its lift, which the walls do not show).
+            for (uint32_t k = 0; k < kHitoCount + kMonoCount; ++k)
             {
-                const uint32_t b = kHito + kHitoSize * k;
-                if (ram[b] == 0)
+                const uint32_t b = k < kHitoCount ? kHito + kHitoSize * k : kMono + kMonoSize * (k - kHitoCount);
+                if (ram[b] == 0 || (k >= kHitoCount && ram[b] != 3))
                     continue;
                 const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
+                if (!(std::fabs(px) < 1e5f && std::fabs(pz) < 1e5f))
+                    continue;
                 if ((px - tx) * (px - tx) + (pz - tz) * (pz - tz) < 144.0f || (px - x) * (px - x) + (pz - z) * (pz - z) < 49.0f)
                     continue; // (the one to reach, or one Ryu is at already)
                 const int c0 = static_cast<int>((px - g_nav.minX) / kCell), r0 = static_cast<int>((pz - g_nav.minZ) / kCell);
@@ -669,6 +674,15 @@ namespace bofdq::bot
                     ++s_wp;
                 }
                 steer(std::atan2(s_path[s_wp].first - x, s_path[s_wp].second - z));
+                g_buttons.store(0, std::memory_order_relaxed);
+                return;
+            }
+            // A turn over 15 s in its move phase: the unit stands on another's place ("Cannot end move. Space already
+            // occupied.", Power One's X015: its attack and its turn's end both refused): a step away from the nearest
+            // enemy, half a second every 5 s.
+            if (age > 900 && age % 300 < 30 && ram[kBattleWork] == 4)
+            {
+                steer(std::atan2(x - ex, z - ez));
                 g_buttons.store(0, std::memory_order_relaxed);
                 return;
             }
