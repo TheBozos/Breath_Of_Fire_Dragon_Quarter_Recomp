@@ -1,0 +1,16 @@
+# From the Ranger's advice (s3_ranger7.state): out of the HQ toward the lift.
+control
+go 120 280 4
+play 600
+exit 1009
+play 3000
+save s4_t009.state
+npcs
+exit 100a
+play 3000
+npcs
+exit 0010
+play 6000
+npcs
+wait 300
+end

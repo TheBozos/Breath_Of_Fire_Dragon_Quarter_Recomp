@@ -1,0 +1,16 @@
+# T023 (chapter 25): sce25_pos_check2: grid 13 (x 300-600, z 600-900), x 537.6-562.6, z >= 799.9, flag 0xd1 clear:
+# Mebeth's scene? The strip south of the door 5106, walked down its middle.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go 550 870 6 6000
+go 550 815 4 3000
+wait 60
+play 20000
+save r19_mebeth.state
+items
+npcs
+exit? 0fff 30
+end

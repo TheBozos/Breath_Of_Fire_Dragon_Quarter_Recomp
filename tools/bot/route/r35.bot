@@ -1,0 +1,14 @@
+# Power One X01C: its lift (2401) up to X015.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit? 0015 15000
+clear? 400 30000
+exit 0015 30000
+play 15000
+save r35_x015.state
+npcs
+exit? 0fff 30
+end

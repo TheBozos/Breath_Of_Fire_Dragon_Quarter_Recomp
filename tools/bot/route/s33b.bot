@@ -1,0 +1,16 @@
+# From after the gas trap (s32_gas.state, T001): the Ranger carrying the BioCorp ID (a person record removed once
+# flag 0x5d is set: T001's pjump21): the candidates at (587.8, 210) and (494.8, 529.2), examined.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk? 588 210 4000
+play 6000
+items
+talk? 495 529 4000
+play 6000
+items
+save s33_id.state
+wait 60
+end

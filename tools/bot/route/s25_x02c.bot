@@ -1,0 +1,13 @@
+# From s24_x00f: on to area 002c, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 002c 30000
+play 15000
+save s25_x02c.state
+npcs
+exit? 0fff 30
+wait 120
+end

@@ -1,0 +1,12 @@
+# From the lift train's wreck (T005, s15_after_train.state): Ryu alone, out to the waste shaft (X000), a look.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+exit 0000 12000
+play 15000
+save s16_x000.state
+npcs
+exit? 0fff 30
+wait 120
+end

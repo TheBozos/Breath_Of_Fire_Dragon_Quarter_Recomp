@@ -1,0 +1,23 @@
+# From X012 (r5_lift.state, chapter 20): the Industrial Zone: round by X003 into X012's south part, X012's lift up to
+# X004, its Danger Room (the door 5102), its lift up to IndustTwo (X038): Tantra (a look at the people there).
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 0003 20000
+play 6000
+exit 0012 30000 far
+play 6000
+exit 0004 30000
+play 10000
+save r6_x004.state
+go 500 70 8 20000
+clear 200 20000
+exit 0038 30000
+play 30000
+save r6_x038.state
+npcs
+exit? 0fff 30
+wait 120
+end

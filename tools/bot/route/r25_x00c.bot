@@ -1,0 +1,13 @@
+# From r24_x005: on to area 000c, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 000c 30000 far
+play 15000
+save r25_x00c.state
+npcs
+exit? 0fff 30
+wait 120
+end

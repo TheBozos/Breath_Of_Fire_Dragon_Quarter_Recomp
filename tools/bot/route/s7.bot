@@ -1,0 +1,11 @@
+# From X011 (s7_x011.state): on to X014.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+exit 0014 15000
+play 6000
+save s8_x014.state
+npcs
+wait 300
+end

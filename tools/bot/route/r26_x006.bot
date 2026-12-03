@@ -1,0 +1,13 @@
+# From r25_x00c: on to area 0006, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 0006 30000 
+play 15000
+save r26_x006.state
+npcs
+exit? 0fff 30
+wait 120
+end

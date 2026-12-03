@@ -1,0 +1,12 @@
+# From s18_x033: on to area 0034, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+exit 0034 30000
+play 15000
+save s19_x034.state
+npcs
+exit? 0fff 30
+wait 120
+end

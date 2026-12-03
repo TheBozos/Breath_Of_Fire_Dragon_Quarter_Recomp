@@ -1,0 +1,17 @@
+# From X02D (s26_x02d.state): its Danger Room (between the doors 5003, 4003 and 5000: "! EMERGENCY" until its
+# enemies are beaten), then on through 5000 onto the 0x2801 segment at (850, 640).
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go 760 520 10 20000
+clear 220 20000
+save s27_x02d_cleared.state
+go 850 632 8 8000
+play 15000
+save s27_x02d_2801.state
+npcs
+exit? 0fff 30
+wait 120
+end

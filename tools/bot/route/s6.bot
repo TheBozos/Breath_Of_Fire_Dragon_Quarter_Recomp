@@ -1,0 +1,17 @@
+# From the X036 lift's arrival (s5x_lift.state): on to X011, then X014.
+cheat hp on
+cheat kills on
+cheat ap on
+play 3000
+# (s6 saved before)
+npcs
+exit 0011 15000
+play 6000
+save s7_x011.state
+npcs
+exit 0014 15000
+play 6000
+save s8_x014.state
+npcs
+wait 300
+end

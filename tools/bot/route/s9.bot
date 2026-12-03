@@ -1,0 +1,11 @@
+# From X011's lower part (s8b_x011_low.state): its lift (2403) to X085.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+exit 0085 20000
+play 6000
+save s9_x085.state
+npcs
+wait 300
+end

@@ -1,0 +1,26 @@
+# From the BioCorp ID, given the story's way (s33_id.state, T001: the Ranger at (588, 210); chapter 17 pending):
+# back into the labs entrance (X02F), the ID door (its event), BioCorp Labs 1F..3F, X02A.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 002f 20000
+play 6000
+save r1_x02f.state
+exit 0016 20000
+play 10000
+save r1_x016.state
+exit 0017 20000
+play 10000
+save r1_x017.state
+exit 0018 20000
+play 10000
+save r1_x018.state
+exit 002a 20000
+play 20000
+save r1_x02a.state
+npcs
+exit? 0fff 30
+wait 120
+end

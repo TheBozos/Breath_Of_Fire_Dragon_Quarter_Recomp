@@ -1,0 +1,20 @@
+# IndustTwo (X038, chapter 20): the Rangers' bodies; the one at (593, 512) examined sets story flag 0x89 (X038's
+# pjump00): Tantra at (481, 460); his battle, his ID card where he fell (465, 460: "Pick it up?", key item 3), the north door to X039.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 593 512 3000
+play 6000
+talk 481 460 4000
+play 60000
+go? 490 460 4 3000
+talk? 465 460 3000
+play 6000
+items
+exit 0039 30000
+play 30000
+save r8_x039.state
+items
+end

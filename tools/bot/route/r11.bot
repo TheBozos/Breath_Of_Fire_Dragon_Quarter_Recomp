@@ -1,0 +1,17 @@
+# From X03B (r10_x03b.state, -840 m): the enemies by the door 4000 (a Dark Ranger's Danger Room?) cleared, then east by
+# 2602 to T00C (MidSector?); a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit? 100c 15000
+go? 520 370 10 15000
+clear? 150 30000
+exit 100c 30000
+play 30000
+save r11_t00c.state
+items
+npcs
+exit? 0fff 30
+end

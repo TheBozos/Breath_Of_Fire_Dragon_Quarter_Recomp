@@ -1,0 +1,19 @@
+# Power One's roof (chapter 30): the teleporter at (820, 748) (t016's pjump09: area_init lights it once flags 0xf3,
+# 0xf4 are set): stood on, CROSS.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go 820 748 2 3000
+wait 60
+press CROSS 6
+wait 60
+press CROSS 6
+play 6000
+area? 1011 1200
+play 6000
+save r40_centre.state
+npcs
+exit? 0fff 30
+end

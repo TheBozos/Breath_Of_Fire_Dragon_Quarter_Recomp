@@ -1,0 +1,10 @@
+# From the lift train's events (s14_t01c.state, in T005): played on until control, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+play 40000
+save s15_after_train.state
+npcs
+exit? 0fff 30
+wait 120
+end

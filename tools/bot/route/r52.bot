@@ -1,0 +1,16 @@
+# The Cemetery past its stone door: the red monolith (781, 858) examined (Mebeth's key, the seal), then on.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 781 858 6000
+play 30000
+save r52_seal.state
+npcs
+exit? 1014 30000
+play 20000
+save r52_t014.state
+npcs
+exit? 0fff 30
+end

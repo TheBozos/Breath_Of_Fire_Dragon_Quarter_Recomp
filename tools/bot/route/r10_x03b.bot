@@ -1,0 +1,13 @@
+# From r8_x039: on to area 003b, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 003b 30000
+play 15000
+save r10_x03b.state
+npcs
+exit? 0fff 30
+wait 120
+end

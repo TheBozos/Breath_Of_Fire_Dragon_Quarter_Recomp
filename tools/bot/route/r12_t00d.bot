@@ -1,0 +1,13 @@
+# From r11_t00c: on to area 100d, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 100d 30000
+play 15000
+save r12_t00d.state
+npcs
+exit? 0fff 30
+wait 120
+end

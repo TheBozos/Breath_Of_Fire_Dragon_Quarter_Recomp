@@ -1,0 +1,13 @@
+# X010: past the shutter to the tutorial screen, which buttons close it.
+control
+exit? 0036 900
+save s5t_tutorial.state
+press CIRCLE 6
+wait 90
+press START 6
+wait 90
+press TRIANGLE 6
+wait 90
+press SQUARE 6
+wait 90
+end

@@ -1,0 +1,12 @@
+# From the briefing's end (s3_briefed.state): the Ranger in the office, then the door toward the lift.
+control
+talk 142 309
+play 3000
+save s3_ranger7.state
+go 120 280 4
+play 600
+go 270 130 2 600
+play 3000
+npcs
+wait 200
+end

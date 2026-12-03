@@ -1,0 +1,14 @@
+# From the Ranger HQ checkpoint: out of T007, then on through the HQ (T008, T009, T00A) toward X010, events played.
+control
+exit 1008
+play 3000
+save s1_t008.state
+exit 1009
+play 3000
+exit 100a
+play 3000
+save s1_t00a.state
+exit 0010
+play 6000
+wait 300
+end

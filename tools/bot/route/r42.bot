@@ -1,0 +1,17 @@
+# Centre's entrance hall (X01E): its one-way teleporters are floor triangles of attribute 0x23 (the decide on one:
+# Pl_decide_scr_check -> Nearest_poly_attr 0x21..0x24 -> move state 18, plmove_msquare_warp): at (1232, 50), (1232, 250).
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go 1232 50 2 6000
+wait 30
+press CROSS 6
+wait 60
+press CROSS 6
+play 6000
+save r42_pad.state
+npcs
+exit? 0fff 30
+end

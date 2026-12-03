@@ -1,0 +1,13 @@
+# From s23_after_dragon: on to area 000f, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 000f 30000
+play 15000
+save s24_x00f.state
+npcs
+exit? 0fff 30
+wait 120
+end

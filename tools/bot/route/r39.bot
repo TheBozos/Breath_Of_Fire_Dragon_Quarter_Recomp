@@ -1,0 +1,12 @@
+# Power One's roof after Deamoned (chapter 30): his key, the object at (770, 750).
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 770 750 3000
+play 8000
+save r39_key2.state
+items
+npcs
+end

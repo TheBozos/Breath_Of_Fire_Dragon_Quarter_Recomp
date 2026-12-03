@@ -1,0 +1,19 @@
+# Boot to Ryu's first control in Ranger HQ (T007), then a checkpoint.
+wait 400
+press START
+wait 190
+press START
+wait 390
+press START
+wait 290
+press CROSS        # NEW GAME
+wait 690
+press START        # the name entry: to its end key
+wait 50
+press CROSS
+play 9000          # the opening, until Ryu is under control
+save s0_ranger_hq.state
+wait 60
+exit 1008          # Ranger HQ's other room
+wait 120
+end

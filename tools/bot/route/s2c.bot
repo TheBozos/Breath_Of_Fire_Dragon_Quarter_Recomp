@@ -1,0 +1,11 @@
+# From Zeno's briefing (s2_zeno.state): "No Questions", then up to the guarded door toward the lift.
+play 4000 UP
+save s3_briefed.state
+go 120 280 4
+play 600
+npcs
+go 262 130 2 600
+play 3000
+npcs
+wait 200
+end

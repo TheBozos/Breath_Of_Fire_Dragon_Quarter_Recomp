@@ -1,0 +1,17 @@
+# From X02D's cleared Danger Room (s27_x02d_2801.state): up to the lift's line (0x2801), facing it, CROSS (the
+# game's decide on a 0x28 line: the elevator), the ride and the events after, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go? 850 634 2 1500
+wait 30
+press CROSS 6
+wait 120
+play 20000
+save s28_lowsector.state
+npcs
+exit? 0fff 30
+wait 120
+end

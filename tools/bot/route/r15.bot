@@ -1,0 +1,15 @@
+# X008: the western way (2302) to X009: first west of the entrance's shutter, then the nearest exit to X009.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go? 1050 850 10 3000
+go 750 700 10 20000
+npcs
+exit 0009 20000
+play 15000
+save r15_x009.state
+npcs
+exit? 0fff 30
+end

@@ -1,0 +1,17 @@
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go? 140 90 2 15000
+clear? 400 30000
+go 140 90 2 15000
+wait 30
+press CROSS 6
+wait 60
+press CROSS 6
+play 8000
+save r50_pad.state
+npcs
+exit? 0fff 30
+end

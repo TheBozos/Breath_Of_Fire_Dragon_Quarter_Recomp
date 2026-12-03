@@ -1,0 +1,19 @@
+# T020: the Geovator's controls (505, 478): "Press the switch to activate it?": CROSS on the question, the menu
+# (its cursor on the second answer), UP, CROSS. The Geovator; Elyon.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 505 478 3000
+wait 80
+press CROSS 6
+wait 70
+press UP 6
+wait 20
+press CROSS 6
+play 40000
+save r54_geovator.state
+npcs
+exit? 0fff 30
+end

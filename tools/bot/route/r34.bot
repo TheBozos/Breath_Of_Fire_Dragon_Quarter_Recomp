@@ -1,0 +1,15 @@
+# Power One (X01B): the north way to X01C (the south one's X01D held Ryu by its crates); a Danger Room cleared if
+# its doors lock.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit? 001c 15000
+clear? 400 30000
+exit 001c 30000
+play 15000
+save r34_x01c.state
+npcs
+exit? 0fff 30
+end

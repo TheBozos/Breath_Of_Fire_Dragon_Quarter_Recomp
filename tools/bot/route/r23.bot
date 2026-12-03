@@ -1,0 +1,11 @@
+# After Nina's ward (chapter 26): Mebeth's key ("strange object"), then on.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+play 30000
+save r23_key.state
+items
+npcs
+exit? 0fff 30
+end

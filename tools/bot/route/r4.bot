@@ -1,0 +1,15 @@
+# From X01A (r3_x01a.state, chapter 19): on toward X002: the Storage ambush (Rangers), Asimov (the one-hit kills now
+# put an enemy no hit hurts to 0 after 30 s at 1: its self-destruct count), Zeno and two Mage Captains; a look after.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit? 0002 30000
+play 60000
+save r4_storage.state
+items
+npcs
+exit? 0fff 30
+wait 120
+end

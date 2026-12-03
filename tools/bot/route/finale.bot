@@ -1,0 +1,20 @@
+# The finale, from the Geovator after Elyon's battle (T011, 0x100b): Elyon talked to, the door 2600 to 0x1016, the
+# scenes and battles there (Bosch, Bosch bonded with a dragon) up to the last battle, Chetyre; there the AP and
+# D-Counter cheats off (her defence fails only as the D-Counter nears 100%), D-Breath held: the beam clash, the ending,
+# the credits, "CONGRATULATIONS!".
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk? 447 410 3000
+play 20000
+exit 1016 30000
+playto Chetyre 60000
+save r55_chetyre.state
+cheat ap off
+cheat dcounter off
+dbreath 3000
+play 60000
+save r56_end.state
+end

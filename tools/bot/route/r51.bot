@@ -1,0 +1,13 @@
+# The Cemetery (T030, 0x101e): a monolith examined (any): the keys go in, the stone door opens.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 733 1033 3000
+play 30000
+save r51_cemetery.state
+items
+npcs
+exit? 0fff 30
+end

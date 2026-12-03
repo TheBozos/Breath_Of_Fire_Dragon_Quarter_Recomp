@@ -1,0 +1,14 @@
+# Power One's roof (T016, area 0x1010, chapter 29): sce29_pos_check2 wants x 720..722, height -18..-14 (up the
+# stairs), z 786..795, flag 0xf3 clear: Lin's scene, the teleporter.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go 721 790 1 6000
+wait 30
+play 30000
+save r38_roof.state
+npcs
+exit? 0fff 30
+end

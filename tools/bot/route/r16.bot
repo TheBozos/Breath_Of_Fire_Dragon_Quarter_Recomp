@@ -1,0 +1,12 @@
+# X009 (-850 m): north to X00A.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 000a 20000
+play 15000
+save r16_x00a.state
+npcs
+exit? 0fff 30
+end

@@ -1,0 +1,13 @@
+# From r30_t00f: on to area 001b, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 001b 30000 
+play 15000
+save r31_x01b.state
+npcs
+exit? 0fff 30
+wait 120
+end

@@ -24,11 +24,14 @@
 //   control [N]        wait until Ryu is under control (N, 6000)
 //   area AREA [N]      wait until the game is in AREA (N, 6000)
 //   warp AREA[:n]      the warp cheat to AREA's n-th destination, made at the next moment under control
+//   playto NAME [N]    as play (scenes, battles), until a battle with an enemy named NAME starts (N, 60000)
 //   dbreath [N]        the dragon's D-Breath in a battle: R2 held (the special page), CIRCLE, the target, CIRCLE held
 //                      N frames (1800): the last battle (Chetyre)
 //   cheat NAME on|off  hp, ap, kills or dcounter
 //   save PATH          a save state at the next safe point
 //   end                the run stops here
+// BOFDQ_BOT_EXIT=1 ends the run 2 s after the script ends or stops; BOFDQ_BOT_STATES=<dir>: a relative `save` path is
+// under it (tools/bot/route/: the story's legs).
 // BOFDQ_BOT_TRACE=1 logs the walk each frame and a battle's state each second (BOFDQ_BOT_TRACE_BATTLE=1: every 5 frames).
 // Each step logs "[bofdq:bot]"; a step that times out logs why and the bot stops (the run goes on idle), unless it is
 // written with a "?" (go?, exit?, ...): then the script goes on.

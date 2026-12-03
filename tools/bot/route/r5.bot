@@ -1,0 +1,15 @@
+# From X002 after the Storage arc (r4_storage.state, chapter 20): its lift (the story's choice: X012 or T002), the
+# events after; a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 0012 20000
+play 40000
+save r5_lift.state
+items
+npcs
+exit? 0fff 30
+wait 120
+end

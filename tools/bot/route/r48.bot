@@ -1,0 +1,13 @@
+# X029 after Yezuit (chapter 35): his key, the object at (160, 120), by the pool table.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 160 120 3000
+play 8000
+save r48_key4.state
+items
+npcs
+exit? 0fff 30
+end

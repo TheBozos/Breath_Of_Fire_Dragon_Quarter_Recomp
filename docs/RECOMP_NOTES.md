@@ -245,6 +245,11 @@ scenery's visibility block (Player_init's, 300-unit blocks at 0x73b330) held not
 
 ## The story bot (runtime/bofdq_bot.cpp, BOFDQ_BOT=<script>)
 
+The whole story as one route: `tools/bot/route/` (`route.txt`, 81 legs from the boot to the end, `run_route.sh` runs a
+stretch of them headless, each to its script's end: `BOFDQ_BOT_EXIT=1`; relative `save` paths under
+`BOFDQ_BOT_STATES`). The legs were played one at a time from checkpoints as the story bot was written; the route's
+own runner has replayed its changed legs (Tantra, Nina's ward, the finale), not yet the whole of it in one go.
+
 Plays through the story headless from a save state (`--load-state`), as player 1's pad, by a script of goals (the
 steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npcs, save, cheat, ...). What it reads:
 - **Steering**: the game turns the stick into the leader's heading through the camera's yaw (`Angle_conv`: heading =

@@ -1,0 +1,12 @@
+# From X085 after BioCorp's first event (s10_t002.state): into T002 again, its second event, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+exit 1002 6000
+play 15000
+save s11_t002.state
+npcs
+exit? 0fff 30
+wait 120
+end

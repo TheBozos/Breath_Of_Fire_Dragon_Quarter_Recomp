@@ -1,0 +1,8 @@
+# From T009 (s4_t009.state): on to X010, saved there.
+control
+exit 100a
+play 3000
+exit 0010
+play 6000
+save s5_x010.state
+end

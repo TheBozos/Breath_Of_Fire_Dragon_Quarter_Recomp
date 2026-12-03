@@ -829,7 +829,24 @@ namespace bofdq::bot
         g_yaw = readF(ram, kCameraYaw);
         learn(x, z);
         if (g_stopped || g_finished)
+        {
+            // BOFDQ_BOT_EXIT=1: the run ends 2 s after the script does (its saves written first): the route's legs
+            // (tools/bot/route/run_route.sh) run each to its script's end.
+            static uint64_t s_overAt = 0;
+            static const bool exitWhenOver = [] { const char *e = std::getenv("BOFDQ_BOT_EXIT"); return e && *e == '1'; }();
+            if (exitWhenOver)
+            {
+                if (s_overAt == 0)
+                    s_overAt = g_frame;
+                if (g_frame - s_overAt == 120)
+                {
+                    std::printf("[bofdq:bot] %s: the run ends\n", g_stopped ? "stopped" : "over");
+                    std::fflush(stdout);
+                    g_host->requestStop();
+                }
+            }
             return;
+        }
         if (g_step >= g_steps.size())
         {
             g_finished = true;
@@ -856,7 +873,21 @@ namespace bofdq::bot
 
         // A battle in the middle of a walk (an enemy met on the way) or of an event (the gas trap's Rangers): fought as
         // the fight step does, the step's clock stopped meanwhile.
-        if (mode == 3 && (s.op == "go" || s.op == "exit" || s.op == "talk" || s.op == "clear" || s.op == "play"))
+        // playto NAME: as play, until a battle with an enemy of that name (Em_status_w's records, 0x7cf9c0, their names at
+        // +0) starts: then the next step (the last battle's dbreath).
+        if (s.op == "playto" && mode == 3 && !s.args.empty())
+            for (uint32_t k = 0; k < 20; ++k)
+            {
+                const char *name = reinterpret_cast<const char *>(ram + 0x7cf9c0 + 0x118 * k);
+                if (std::strncmp(name, s.args[0].c_str(), 16) == 0)
+                {
+                    g_inBattle = false;
+                    next(("in the battle with " + s.args[0]).c_str());
+                    return;
+                }
+            }
+        if (mode == 3 && (s.op == "go" || s.op == "exit" || s.op == "talk" || s.op == "clear" || s.op == "play" ||
+                          s.op == "playto"))
         {
             ++g_stepStart;
             if (!g_inBattle)
@@ -903,12 +934,13 @@ namespace bofdq::bot
             else if (timedOut(argInt(s, 1, 6000)))
                 fail("not in " + bofdq::cheats::areaName(want) + " (in " + bofdq::cheats::areaName(area) + ")");
         }
-        else if (s.op == "play")
+        else if (s.op == "play" || s.op == "playto")
         {
             // CROSS every 30 frames (6 held) through the event's messages, until Ryu is under control for a second (not
             // under control: CROSS again would talk again).
             // A button named after the frames (UP, DOWN) is pressed before each CROSS: a menu's answer other than its first.
-            const uint16_t before = s.args.size() > 1 ? buttonOf(s.args[1]) : 0;
+            const bool to = s.op == "playto"; // (playto NAME [N]: no end on control; N frames at most, 60000)
+            const uint16_t before = !to && s.args.size() > 1 ? buttonOf(s.args[1]) : 0;
             const uint64_t t = age % 30;
             // (not while the leader attacks: a dungeon's CROSS with Ryu free is the field attack, during which he is not
             // "under control" (plmove_attack does not call Pl_map_check): CROSS again would only attack again)
@@ -916,7 +948,12 @@ namespace bofdq::bot
             g_buttons.store(underControl() || attacking ? 0 : t < 6 ? kPadCross : (before && t >= 14 && t < 20) ? before : 0,
                             std::memory_order_relaxed);
             g_counter = underControl() ? g_counter + 1 : 0;
-            if (g_counter >= 60 && age > 60)
+            if (to)
+            {
+                if (age >= static_cast<uint64_t>(argInt(s, 1, 60000)))
+                    fail("no battle with " + (s.args.empty() ? std::string() : s.args[0]));
+            }
+            else if (g_counter >= 60 && age > 60)
                 next();
             else if (age >= static_cast<uint64_t>(argInt(s, 0, 12000)))
                 next("time up, the event goes on"); // (the next steps wait for control themselves)
@@ -1277,11 +1314,16 @@ namespace bofdq::bot
         {
             if (!s.args.empty())
             {
+                // A relative path is under BOFDQ_BOT_STATES when it is set (the route's checkpoints:
+                // tools/bot/route/README.md), else under the working folder.
+                std::filesystem::path path(s.args[0]);
+                if (path.is_relative())
+                    if (const char *states = std::getenv("BOFDQ_BOT_STATES"); states && *states)
+                        path = std::filesystem::path(states) / path;
                 std::error_code ignored; // (the state's folder made first)
-                const std::filesystem::path parent = std::filesystem::path(s.args[0]).parent_path();
-                if (!parent.empty())
-                    std::filesystem::create_directories(parent, ignored);
-                g_host->requestSave(s.args[0]);
+                if (!path.parent_path().empty())
+                    std::filesystem::create_directories(path.parent_path(), ignored);
+                g_host->requestSave(path.string());
             }
             next();
         }

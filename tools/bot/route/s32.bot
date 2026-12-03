@@ -1,0 +1,18 @@
+# From X02F (s29_x02f.state): the card reader by the BioCorp ID door (a person record at (538, 578): talked to,
+# "the ID voided"), then out of the labs: the gas trap (three Ranger lieutenants), Nina's purification.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 538 578 4000
+play 6000
+save s32_reader.state
+exit 1001 20000
+play 40000
+items
+save s32_gas.state
+npcs
+exit? 0fff 30
+wait 120
+end

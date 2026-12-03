@@ -1,0 +1,11 @@
+# From T008 (s1_t008.state): to Zeno's briefing, a state saved in it.
+control
+go 120 310 4
+play 600
+talk 229 354
+play 1400
+save s2_zeno.state
+play 4000
+npcs
+wait 300
+end

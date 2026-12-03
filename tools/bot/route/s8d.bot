@@ -1,0 +1,14 @@
+# From X014 (s8_x014.state): across to the Danger Room by the door to X011's lower part, its enemies beaten, out.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+go 320 1150 10 15000
+clear 220 15000
+save s8d_cleared.state
+exit 0011 6000
+play 6000
+save s8b_x011_low.state
+npcs
+wait 300
+end

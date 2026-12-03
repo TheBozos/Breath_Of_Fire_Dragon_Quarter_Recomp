@@ -1,0 +1,13 @@
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit? 001e 15000 
+clear? 400 30000
+exit 001e 30000 
+play 15000
+save r41_x01e.state
+npcs
+exit? 0fff 30
+end

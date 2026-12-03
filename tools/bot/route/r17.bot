@@ -1,0 +1,16 @@
+# X00A: the large shutter (5002, before 2101 to the story's choice 100e/1017): the room's enemies (Brokenhearts?) first.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+go? 900 450 10 6000
+npcs
+clear? 600 20000
+npcs
+exit 100e 20000
+play 20000
+save r17_trinity.state
+npcs
+exit? 0fff 30
+end

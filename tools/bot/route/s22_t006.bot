@@ -1,0 +1,13 @@
+# From s21_t000: on to area 1006, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 1006 30000
+play 15000
+save s22_t006.state
+npcs
+exit? 0fff 30
+wait 120
+end

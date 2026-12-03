@@ -1,0 +1,28 @@
+# From X049 (r2_x049.state, chapter 19): the Frozen Road 3F (X04A) and its Danger Room by the door 5006 (1050, 300),
+# X04B, X01A, X002, X012, round by X003, X004; a look at each.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 004a 20000
+play 6000
+go 1050 330 8 20000
+clear 150 20000
+save r3_x04a_cleared.state
+exit 004b 30000
+play 10000
+save r3_x04b.state
+exit 001a 20000
+play 15000
+save r3_x01a.state
+exit 0002 20000
+play 15000
+save r3_x002.state
+exit? 0012 20000
+play 15000
+save r3_after_x002.state
+npcs
+exit? 0fff 30
+wait 120
+end

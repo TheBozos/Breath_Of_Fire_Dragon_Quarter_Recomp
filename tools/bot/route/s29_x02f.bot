@@ -1,0 +1,13 @@
+# From s28_lowsector: on to area 002f, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 002f 30000
+play 15000
+save s29_x02f.state
+npcs
+exit? 0fff 30
+wait 120
+end

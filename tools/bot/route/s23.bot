@@ -1,0 +1,12 @@
+# From the station (T006, s22_t006.state, the dragon's battle about to start): the battle (no AP cheat: the dragon
+# acts until its AP is spent), the events after, a look.
+cheat hp on
+cheat kills on
+cheat dcounter on
+fight 60000
+play 20000
+save s23_after_dragon.state
+npcs
+exit? 0fff 30
+wait 120
+end

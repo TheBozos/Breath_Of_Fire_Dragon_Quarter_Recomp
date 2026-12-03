@@ -1,0 +1,13 @@
+# From r12_t00d: on to area 0008, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 0008 30000
+play 15000
+save r13_x008.state
+npcs
+exit? 0fff 30
+wait 120
+end

@@ -1,0 +1,13 @@
+# From r29_x046: on to area 100f, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 100f 30000 
+play 15000
+save r30_t00f.state
+npcs
+exit? 0fff 30
+wait 120
+end

@@ -1,0 +1,30 @@
+# From X02A (r1_x02a.state, chapter 18): its lift to X013, X047 (its ladder), the cold levels X048, X049, X04A (an
+# icy Danger Room on the way), X04B, X01A.
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+exit 0013 20000
+play 10000
+save r2_x013.state
+exit 0047 30000
+play 10000
+save r2_x047.state
+exit 0048 20000
+play 10000
+exit 0049 20000
+play 10000
+save r2_x049.state
+exit 004a 20000
+play 10000
+exit 004b 40000
+play 10000
+save r2_x04b.state
+exit 001a 20000
+play 15000
+save r2_x01a.state
+npcs
+exit? 0fff 30
+wait 120
+end

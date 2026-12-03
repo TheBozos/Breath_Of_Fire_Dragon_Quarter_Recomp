@@ -1,0 +1,11 @@
+# X010 to the X036 lift's arrival, saved there.
+cheat hp on
+cheat kills on
+cheat ap on
+press START 6
+wait 60
+control
+exit 0036 12000
+save s5x_lift.state
+wait 30
+end

@@ -1,0 +1,12 @@
+# From X032 (s17_x032.state): on to X033, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+exit 0033 20000
+play 15000
+save s18_x033.state
+npcs
+exit? 0fff 30
+wait 120
+end

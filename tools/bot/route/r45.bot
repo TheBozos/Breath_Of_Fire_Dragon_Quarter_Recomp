@@ -1,0 +1,13 @@
+# X028 after Cupid (chapter 32): his key, the object at (165, 128).
+cheat hp on
+cheat kills on
+cheat ap on
+cheat dcounter on
+control
+talk 165 128 3000
+play 8000
+save r45_key3.state
+items
+npcs
+exit? 0fff 30
+end

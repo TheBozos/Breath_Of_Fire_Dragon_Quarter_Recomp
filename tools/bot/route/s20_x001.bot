@@ -1,0 +1,12 @@
+# From s19_x034: on to area 0001, a look.
+cheat hp on
+cheat kills on
+cheat ap on
+control
+exit 0001 30000
+play 15000
+save s20_x001.state
+npcs
+exit? 0fff 30
+wait 120
+end
