@@ -1,0 +1,10 @@
+# The last battle (Chetyre): D-Breath (R2 held for the special page, CIRCLE, the target, CIRCLE held) through to
+# 100%: the ending.
+cheat hp on
+cheat kills on
+cheat ap off
+cheat dcounter off
+dbreath 3000
+play 60000
+save D:/BozoStates/bofdq/r56_end.state
+end

@@ -165,9 +165,17 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/bosch_final.png" width="420"> | <img src="docs/screenshots/hybrid_bosch.png" width="420"> |
 
-| The last battle: Chetyre (under way) |
+| The last battle: Chetyre | D-Breath, held while the D-Counter climbs |
+|---|---|
+| <img src="docs/screenshots/chetyre.png" width="420"> | <img src="docs/screenshots/d_breath.png" width="420"> |
+
+| The beam clash | The ending |
+|---|---|
+| <img src="docs/screenshots/d_breath_clash.png" width="420"> | <img src="docs/screenshots/ending.png" width="420"> |
+
+| "CONGRATULATIONS! THANK YOU FOR YOUR PLAYING": the game finished by the bot |
 |---|
-| <img src="docs/screenshots/chetyre.png" width="420"> |
+| <img src="docs/screenshots/congratulations.png" width="420"> |
 
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
 
@@ -189,7 +197,7 @@ All from the native window (`bofdq --hidden --capture-frame`): recompiled code, 
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
 | Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
 | Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze, items | ✅ |
-| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector, the gas trap, BioCorp Labs, the cold levels, the Storage ambush, Asimov and Zeno, the Industrial Zone and Tantra, MidSector, the Old Trade Sector, Trinity HQ (Mebeth, Nina's ward, the first key), Lifeline and rebuilt Bosch, TopSector, Power One and Deamoned (the second key), Centre, Cupid and Yezuit (the four Regents' keys), the Cemetery's seal, the Geovator, Elyon, Bosch; Chetyre (the last battle) under way | ⏳ |
+| The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector, the gas trap, BioCorp Labs, the cold levels, the Storage ambush, Asimov and Zeno, the Industrial Zone and Tantra, MidSector, the Old Trade Sector, Trinity HQ (Mebeth, Nina's ward, the first key), Lifeline and rebuilt Bosch, TopSector, Power One and Deamoned (the second key), Centre, Cupid and Yezuit (the four Regents' keys), the Cemetery's seal, the Geovator, Elyon, Bosch, Chetyre (D-Breath), the ending and the credits: the whole story | ✅ |
 | Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |
 | Memory-card saves | ⏳ |
 | Linux build | ⏳ |

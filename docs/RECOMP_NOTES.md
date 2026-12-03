@@ -402,7 +402,15 @@ chapter 30; his key where he stood, (770, 750): "Obtained D-Key." (key item 5).
   controls at (505, 478), "Press the switch to activate it?" (the menu after CROSS on the question, its cursor on the
   second answer: UP, CROSS). Elyon (T011, 0x100b; his 20-turn battle won under the one-hit kills), 0x1016: Bosch,
   Bosch bonded with a dragon (both won), the last battle with Chetyre (area 0x84, chapter 37): she stays at 1 HP (of
-  100000): only the dragon's D-Breath reaches her.
+  100000): only the dragon's D-Breath reaches her, as the D-Counter nears 100% (the scripted beam clash, then the
+  ending, the credits, "CONGRATULATIONS!", chapter 38).
+- **The battle menu's pages are held, not turned** (`btl_move_000_20`, game00 0x10198e0): R2 held (the pad's held
+  word 0x7fd9cc, 0x200) shows the special page (D-Breath / D-Charge / Cooldown), L2 held the items'; the pick (CIRCLE,
+  the triggered word 0x7fd9d0) is read while it is held. The commands: `battle_comnd`'s table at 0x10778f0 (5 the
+  special). D-Breath then asks for a target (phase 6, "Select a target."): a fresh CIRCLE, held: "Increases damage for
+  as long as the O button is held!", the D-Counter (0x7657ac) climbing 0.05% a frame. The bot's `dbreath N`: at the
+  move phase, R2 held, CIRCLE half a second later; at the target, released 20 frames, CIRCLE held N frames
+  (`tools/bot/chetyre.bot`: 3000, from the battle to the ending). Short taps of L2 / R2 did nothing (the first tries).
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 

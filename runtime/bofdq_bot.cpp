@@ -921,6 +921,55 @@ namespace bofdq::bot
             else if (age >= static_cast<uint64_t>(argInt(s, 0, 12000)))
                 next("time up, the event goes on"); // (the next steps wait for control themselves)
         }
+        else if (s.op == "dbreath")
+        {
+            // The dragon's D-Breath (the last battle, Chetyre, whose defence fails only to it as the D-Counter nears 100%):
+            // the battle menu's pages are not turned, they are held (btl_move_000_20: R2 held shows the special page,
+            // D-Breath / D-Charge / Cooldown; L2 the items'), and a pick read while held. At the party's move phase
+            // (battle work: phase 4, step 2): R2 held, half a second later CIRCLE too (D-Breath), both held N frames (the
+            // breath grows while CIRCLE is held). Done after, or out of the battle.
+            const uint32_t holdFor = static_cast<uint32_t>(argInt(s, 0, 1800));
+            const bool battle = mode == 3;
+            if (!battle && age > 120)
+            {
+                g_buttons.store(0, std::memory_order_relaxed);
+                next("out of the battle");
+                return;
+            }
+            // (then the target's choice, phase 6, "Select a target.": a fresh CIRCLE, held: released 20 frames first)
+            static uint32_t s_selectAt = 0;
+            if (g_counter == 1)
+                s_selectAt = 0;
+            if (g_counter > 0 && s_selectAt == 0 && ram[kBattleWork] == 6)
+                s_selectAt = static_cast<uint32_t>(g_counter);
+            if (g_counter > 0)
+            {
+                ++g_counter;
+                uint16_t buttons = static_cast<uint16_t>(kPadR2 | (g_counter > 30 ? kPadCircle : 0));
+                if (s_selectAt)
+                    buttons = static_cast<uint32_t>(g_counter) - s_selectAt < 20 ? 0 : kPadCircle;
+                g_buttons.store(buttons, std::memory_order_relaxed);
+                if (g_counter % 300 == 31)
+                {
+                    char text[120];
+                    std::snprintf(text, sizeof text, "holding: work %02x %02x %02x, D-Counter %d", ram[kBattleWork],
+                                  ram[kBattleWork + 1], ram[kBattleWork + 2], static_cast<int>(read32(ram, 0x7657ac)));
+                    log("", text);
+                }
+                if (static_cast<uint32_t>(g_counter) > holdFor + 30)
+                {
+                    g_buttons.store(0, std::memory_order_relaxed);
+                    next("held");
+                }
+                return;
+            }
+            const bool atMenu = battle && ram[kBattleWork] == 4 && ram[kBattleWork + 2] == 2;
+            g_buttons.store(0, std::memory_order_relaxed);
+            if (atMenu && age > 60)
+                g_counter = 1;
+            if (age > 36000)
+                next("time up");
+        }
         else if (s.op == "fight")
         {
             // In battle (mode 3): attack with CIRCLE; every 4th second end the turn (TRIANGLE). Over once out of it.

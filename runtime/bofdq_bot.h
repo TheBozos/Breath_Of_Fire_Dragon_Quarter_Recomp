@@ -24,6 +24,8 @@
 //   control [N]        wait until Ryu is under control (N, 6000)
 //   area AREA [N]      wait until the game is in AREA (N, 6000)
 //   warp AREA[:n]      the warp cheat to AREA's n-th destination, made at the next moment under control
+//   dbreath [N]        the dragon's D-Breath in a battle: R2 held (the special page), CIRCLE, the target, CIRCLE held
+//                      N frames (1800): the last battle (Chetyre)
 //   cheat NAME on|off  hp, ap, kills or dcounter
 //   save PATH          a save state at the next safe point
 //   end                the run stops here
