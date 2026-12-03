@@ -386,6 +386,14 @@ the way to its lift; the north way: X01C's lift to X015, its lift to X045, its d
 chapter 29). The roof's scene: `sce29_pos_check2` (game00 0x1028b40) wants x 720..722, height (0x7fc2b4) -18..-14 (up
 the stairs), z 786..795, flag 0xf3 clear: Lin ("I-I'm not doing it for you..!"), Deamoned and his battle (16002 XP),
 chapter 30; his key where he stood, (770, 750): "Obtained D-Key." (key item 5).
+- **Magic squares** (teleporters): floor triangles, not lines. The collision block (0x7fcc10: +0 vertices, +8 the
+  segments, +0x10 / +0x14 the special triangles, 8 bytes: three u16 vertex indices, +7 an attribute); the decide (CROSS)
+  standing on one of attribute 0x21..0x24 (`Pl_decide_scr_check`: `Nearest_poly_attr`, 0x1699d0) puts the leader in
+  move state 18 (`plmove_msquare_warp`, 0x14f8e0), the warp. Power One's roof's at (820, 748) once Deamoned is beaten
+  (t016's `area_init` lights it with flags 0xf3, 0xf4) to T017 (Centre's arrival, 0x1011); Centre's rooms are joined
+  by them (one-way): X01E's at (1232, 50) / (1232, 250), X01F's (1232, 350), X021's (1232, 170) to X028, where Cupid's
+  scene and battle play (chapter 32); his key at (165, 128): "C-Key" (key item 6). X028's two: (110, 30), (210, 30).
+  The scratch `pads.py RAM` lists an area's.
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
