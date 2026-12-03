@@ -17,7 +17,8 @@ tools/bot/route/run_route.sh            # the whole story, from the boot
 tools/bot/route/run_route.sh 41 51      # IndustTwo to Trinity HQ's first key, from checkpoints made before
 ```
 
-The whole route is some 750000 game frames (3.5 hours of play); the headless runner takes about as long.
+The whole route is some 716000 game frames (3.3 hours of play); the headless runner takes about as long. It has been
+replayed end to end in one chain, each leg from the checkpoint the leg before it wrote, from the boot to the credits.
 
 ## What the legs do
 

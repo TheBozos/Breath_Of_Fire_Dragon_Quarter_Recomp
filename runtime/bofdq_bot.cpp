@@ -1041,9 +1041,9 @@ namespace bofdq::bot
                 for (uint32_t k = 0; k < kHitoCount; ++k)
                 {
                     const uint32_t b = kHito + kHitoSize * k;
-                    // (kind 3 with byte 1 0: a map object, a chest or a crate (X04A's: "0 1 0"); an enemy's byte 1 is
-                    // its record's index)
-                    if (ram[b] != 3 || ram[b + 1] == 0)
+                    // (kind 3 with bytes 1 and 3 0: a map object, a chest or a crate (X04A's: "0 1 0"); an enemy's byte 1
+                    // is its record's index, 0 for the first: X02D's Danger Room's last one, "0 17 24", its byte 3 set)
+                    if (ram[b] != 3 || (ram[b + 1] == 0 && ram[b + 3] == 0))
                         continue;
                     const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
                     const float fx = px - g_startX, fz = pz - g_startZ;
@@ -1113,7 +1113,9 @@ namespace bofdq::bot
                               mode, g_yaw, unsigned(g_lx.load()), unsigned(g_ly.load()));
                 log("", text);
             }
-            if (!underControl() && talking && g_counter > 0)
+            // (not a field attack: in a dungeon a CROSS a little short of a thing to pick up is an attack, which also
+            // takes control a moment; the talk goes on after it)
+            if (!underControl() && talking && g_counter > 0 && ram[kPlayer + 4] != kMoveAttack)
             {
                 next(); // (the talk began: a play step reads it)
                 return;
@@ -1160,12 +1162,15 @@ namespace bofdq::bot
             const float dx = tx - x, dz = tz - z;
             if (talking && (g_counter > 0 || dx * dx + dz * dz <= radius * radius))
             {
-                // Near: toward the one to talk to, CROSS until the talk takes control.
+                // Near: toward the one to talk to, CROSS until the talk takes control: within 6 units, or held short
+                // of it (someone's body in the way). A thing on the ground is picked up only from about 5 units; a
+                // CROSS from 12 is a field attack in a dungeon.
                 g_counter = 1;
                 steer(std::atan2(dx, dz));
                 if (dx * dx + dz * dz < 25.0f)
                     release();
-                g_buttons.store((age % 20) < 4 ? kPadCross : 0, std::memory_order_relaxed);
+                const bool close = dx * dx + dz * dz < 36.0f || g_stuck > 20;
+                g_buttons.store(close && (age % 20) < 4 ? kPadCross : 0, std::memory_order_relaxed);
                 return;
             }
             if (clearing && dx * dx + dz * dz <= 100.0f)
@@ -1206,15 +1211,26 @@ namespace bofdq::bot
                         }
                 }
                 g_path = plan(ram, x, z, tx, tz);
+                // No way found with doors marked shut (a door held only by a battle starting at it, X033's 5101): the
+                // marks forgotten, planned again.
+                if (g_path.empty() && std::find(g_nav.shut.begin(), g_nav.shut.end(), 1) != g_nav.shut.end())
+                {
+                    std::fill(g_nav.shut.begin(), g_nav.shut.end(), 0);
+                    log("", "no way with the doors found shut: tried again");
+                    g_path = plan(ram, x, z, tx, tz);
+                }
                 g_waypoint = 0;
                 g_stuck = 0;
                 if (g_path.empty())
                     g_path.push_back({tx, tz}); // (no way found: straight on)
             }
+            // On to the next waypoint once at this one, or once past it (the next nearer: a door's opening carried Ryu
+            // past it, X035's door 5007 to T01C; turning back for it walked him through the door again, and again).
             while (g_waypoint + 1 < g_path.size())
             {
                 const float wx = g_path[g_waypoint].first - x, wz = g_path[g_waypoint].second - z;
-                if (wx * wx + wz * wz > 9.0f)
+                const float nx = g_path[g_waypoint + 1].first - x, nz = g_path[g_waypoint + 1].second - z;
+                if (wx * wx + wz * wz > 9.0f && nx * nx + nz * nz >= wx * wx + wz * wz)
                     break;
                 ++g_waypoint;
             }

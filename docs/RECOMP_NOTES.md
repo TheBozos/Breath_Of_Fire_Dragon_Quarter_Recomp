@@ -247,8 +247,22 @@ scenery's visibility block (Player_init's, 300-unit blocks at 0x73b330) held not
 
 The whole story as one route: `tools/bot/route/` (`route.txt`, 81 legs from the boot to the end, `run_route.sh` runs a
 stretch of them headless, each to its script's end: `BOFDQ_BOT_EXIT=1`; relative `save` paths under
-`BOFDQ_BOT_STATES`). The legs were played one at a time from checkpoints as the story bot was written; the route's
-own runner has replayed its changed legs (Tantra, Nina's ward, the finale), not yet the whole of it in one go.
+`BOFDQ_BOT_STATES`). The legs were played one at a time from checkpoints as the story bot was written. The whole route
+has since been replayed end to end, each leg from the checkpoint the leg before it wrote in that replay, from the boot
+to the credits (716000 frames). Four legs broke on the way, each on something the original checkpoints had hidden,
+and the bot was fixed rather than the scripts:
+- Leg 17: a door's way out overshot its waypoint and walked back to it in a loop. A waypoint the leader has passed
+  (the next one no farther than it) is now skipped.
+- Leg 22: a door found shut once was kept shut for the whole leg, and with it there was no path. Without a path, the
+  doors marked shut are forgotten and the path is planned again.
+- Leg 30: the Danger Room's `clear` passed over an enemy whose object kind is 3 with its second byte 0. Kind 3 is now
+  an enemy unless both its second and fourth bytes are 0.
+- Leg 71: `talk` pressed CROSS from 12 units. Beside a thing on the ground, which is only picked up from about
+  5 units, that is a field attack in a dungeon, and the attack's loss of control was taken for the talk beginning: the
+  C-Key was left on the floor and leg 73's door stayed locked. CROSS now waits until within 6 units, or until the
+  leader is held short of the target (someone's body in the way), and a field attack does not end the step. The legs
+  that talk before leg 71 (2, 4, 33, 34, 41, 50, 65) were run again with the new rule and end with the same items
+  and people.
 
 Plays through the story headless from a save state (`--load-state`), as player 1's pad, by a script of goals (the
 steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npcs, save, cheat, ...). What it reads:
