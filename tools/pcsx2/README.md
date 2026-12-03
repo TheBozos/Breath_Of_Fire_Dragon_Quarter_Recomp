@@ -27,6 +27,14 @@ the same files under `<dir>/mc0/` are the port's `--card-dir`. A Temp Data is er
 fresh copies. PCSX2 walks only on the left stick, which its Pad 1 binds to the keyboard alone: the game's own settings
 (`Documents/PCSX2/gamesettings/SLUS-20499_588CC41B.ini`, as Shinobido's) bind it to the virtual pad too.
 
+- `scripts/battle.pad`: a battle in the Old Trade Sector (X008), from a quick save beside a zombie hound (the
+  checkpoint r13_x008, Ryu walked to (1078, 876)): the load, CROSS (a field attack, which misses: the hound comes to
+  Ryu itself), then CIRCLE every 40 frames and TRIANGLE every 300.
+
+A battle, compared (2026-12-03): the same battle on both (the hound's approach, the Worm-Men's extra turn, the same
+menus), 197 battle pairs at a median 5.8 / 255. PCSX2 took about 1.5 times as long to get there (captures every 0.1 s
+slow it), so the pairs are by picture, not by time; the battle being turn-based, its course is the same.
+
 MidSector Mall, compared (2026-12-03): 221 pairs, median 3.1 / 255; the field 1.2 - 3.2; the HUD's brightness pulse
 (74 - 81 / 255, about every 45 frames) and the minimap's flashes are on both.
 

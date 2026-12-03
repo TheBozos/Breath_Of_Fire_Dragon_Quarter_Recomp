@@ -1,0 +1,12 @@
+# A battle in the Old Trade Sector (X008, -850 m), from a quick save made by the camp menu's Quit beside a zombie hound
+# (the route's checkpoint r13_x008, Ryu walked to (1078, 876)). Frames from the LOAD screen: the Temp Data loaded (as
+# midsector.pad), then Ryu's field attack (CROSS) toward the hound: the battle; in it CIRCLE every 40 frames (the attack
+# command, its skill, its target) and TRIANGLE every 300 (a turn's end).
+54:DOWN/6
+109:CROSS/6
+244:LEFT/6
+289:CROSS/6
+760:CROSS/6
+800:CROSS/6
+900:CIRCLE/6*40*60
+1150:TRIANGLE/6*300*8

@@ -197,6 +197,13 @@ pulse and the minimap's flashes included.
 |---|
 | <img src="docs/screenshots/pcsx2_vs_port_midsector.png" width="640"> |
 
+A battle, from a quick save in the Old Trade Sector beside a zombie hound, on the same inputs and no cheats: the same
+battle plays out (Worm-Men, their extra turn, Nina's magic list), its pictures matching to a median 5.8 / 255.
+
+| PCSX2 / the port: a battle in the Old Trade Sector |
+|---|
+| <img src="docs/screenshots/pcsx2_vs_port_battle.png" width="640"> |
+
 ## Status
 
 | Milestone | |
