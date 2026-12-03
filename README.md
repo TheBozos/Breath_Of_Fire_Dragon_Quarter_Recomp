@@ -204,6 +204,15 @@ battle plays out (Worm-Men, their extra turn, Nina's magic list), its pictures m
 |---|
 | <img src="docs/screenshots/pcsx2_vs_port_battle.png" width="640"> |
 
+The ending: from a quick save at the Geovator after Elyon, PCSX2 played by a bot reading its memory through PINE
+(the port's own bot and cheats, `tools/pcsx2/pcsx2_bot.py`) through Bosch, Bosch bonded with a dragon and Chetyre
+(D-Breath), to the ending, the credits and "CONGRATULATIONS!". The ending's scenes and credits match to a median 6.1 /
+255 over 278 pairs (many at 0.3 - 2.3), the closing screen to 0.8.
+
+| PCSX2 / the port: the ending |
+|---|
+| <img src="docs/screenshots/pcsx2_vs_port_ending.png" width="640"> |
+
 ## Status
 
 | Milestone | |

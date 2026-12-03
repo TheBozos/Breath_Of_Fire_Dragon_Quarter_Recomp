@@ -31,6 +31,20 @@ fresh copies. PCSX2 walks only on the left stick, which its Pad 1 binds to the k
   checkpoint r13_x008, Ryu walked to (1078, 876)): the load, CROSS (a field attack, which misses: the hound comes to
   Ryu itself), then CIRCLE every 40 frames and TRIANGLE every 300.
 
+- `pcsx2_bot.py CARD OUTDIR --start-after LOAD.png`: the finale in PCSX2, from a quick save at the Geovator after Elyon
+  (checkpoint r54_geovator, the last place the game lets one save before the end): PCSX2's PINE link (its memory, read
+  and written) drives a bot as the port's (the same addresses: the field's waypoints, battles to the nearest enemy,
+  D-Breath against Chetyre) with the port's cheats (party HP full, enemies at 1 HP, the 30 s rule, the D-Counter held
+  until Chetyre). PCSX2 runs from its own data folder (`-datapath`, `BOFDQ_PCSX2_DATA`: a copy of the BIOS, PCSX2.ini
+  with PINE on, this game's pad settings), so the shared Documents/PCSX2 settings are never changed; it refuses to
+  start while another PCSX2 runs, and stops if one starts (every PCSX2 gets the virtual pad's presses).
+- `pine.py`: PINE's requests (reads and writes, batched).
+
+The ending, compared (2026-12-03): PCSX2 through Bosch (area 0x3e), Bosch bonded with a dragon (0x83), Chetyre (0x84,
+D-Breath) to the ending (game mode 13) in about 30 minutes; its scenes and credits against the port's: 278 pairs,
+median 6.1 / 255 (a quarter under 2.3: the differences are the 1.5 s captures falling on other frames of a movement),
+the closing "CONGRATULATIONS!" screen 0.8.
+
 A battle, compared (2026-12-03): the same battle on both (the hound's approach, the Worm-Men's extra turn, the same
 menus), 197 battle pairs at a median 5.8 / 255. PCSX2 took about 1.5 times as long to get there (captures every 0.1 s
 slow it), so the pairs are by picture, not by time; the battle being turn-based, its course is the same.
