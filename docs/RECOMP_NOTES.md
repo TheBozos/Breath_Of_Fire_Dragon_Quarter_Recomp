@@ -396,6 +396,13 @@ chapter 30; his key where he stood, (770, 750): "Obtained D-Key." (key item 5).
   X028's left (110, 30) to X023, its (1232, 350) to X029 (-400 m): Yezuit's scene and battle by the pool table
   (chapter 35); his key at (160, 120): "A key the regent was carrying..", "J-Key" (key item 8). The four keys held
   (M, D, C, J). The scratch `pads.py RAM` lists an area's.
+- **To the surface**: X029's square (160, 32) to the Regents' conference room (T019, 0x1013), its (140, 90) to the
+  Cemetery (T030, 0x101e): a monolith examined (733, 1033): the keys go in (chapter 35); the red monolith past the
+  stone door (781, 858): the seal (chapter 36), Arma / Leo / Jaju there; its door to T020 (0x1014): the Geovator's
+  controls at (505, 478), "Press the switch to activate it?" (the menu after CROSS on the question, its cursor on the
+  second answer: UP, CROSS). Elyon (T011, 0x100b; his 20-turn battle won under the one-hit kills), 0x1016: Bosch,
+  Bosch bonded with a dragon (both won), the last battle with Chetyre (area 0x84, chapter 37): she stays at 1 HP (of
+  100000): only the dragon's D-Breath reaches her.
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
