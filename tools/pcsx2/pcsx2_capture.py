@@ -150,7 +150,9 @@ def main():
                             pad.set(())
                             tap_up = None
                         print(f'matched the start picture at {frame}: the script from here', flush=True)
+                        from pad_script import VPAD
                         for f, dur, name in presses:
+                            name = VPAD.get(name, name)
                             events += [(f, name, True), (f + dur, name, False)]
                         events.sort()
             time.sleep(0.002)

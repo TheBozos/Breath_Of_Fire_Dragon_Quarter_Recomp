@@ -189,6 +189,14 @@ pairs, no colour or brightness shift (under 0.1 per channel), the port only shar
 |---|
 | <img src="docs/screenshots/pcsx2_vs_port.png" width="640"> |
 
+Later in the story, MidSector Mall (chapter 25), from a quick save the port made and PCSX2 loaded from its memory card:
+the load, a walk, the camp menu. The field matches to 1.2 - 3.2 / 255 (median 3.1 over 221 pairs), the HUD's slow
+pulse and the minimap's flashes included.
+
+| PCSX2 / the port: MidSector Mall |
+|---|
+| <img src="docs/screenshots/pcsx2_vs_port_midsector.png" width="640"> |
+
 ## Status
 
 | Milestone | |

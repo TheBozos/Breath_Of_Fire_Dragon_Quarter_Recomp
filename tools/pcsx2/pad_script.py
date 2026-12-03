@@ -2,7 +2,16 @@
 default; `#` starts a comment line). `frame:BUTTON/held*every*count` repeats a press `count` times, `every` frames apart.
 """
 BUTTONS = {'UP', 'DOWN', 'LEFT', 'RIGHT', 'START', 'SELECT', 'L3', 'R3', 'SQUARE', 'CROSS', 'CIRCLE', 'TRIANGLE',
-           'L1', 'R1', 'L2', 'R2'}
+           'L1', 'R1', 'L2', 'R2', 'LUP', 'LDOWN', 'LLEFT', 'LRIGHT'}
+# The left stick's names (the port's pad scripts: LUP ...) as the virtual pad presses them (its directions move the
+# d-pad and the left stick together).
+VPAD = {'LUP': 'UP', 'LDOWN': 'DOWN', 'LLEFT': 'LEFT', 'LRIGHT': 'RIGHT'}
+
+
+def native(presses, offset, before=()):
+    """The port's --pad-script text: the presses shifted by offset frames (after `before`, already absolute)."""
+    items = list(before) + [(f + offset, held, name) for f, held, name in presses]
+    return ','.join(f'{f}:{name}/{held}' for f, held, name in sorted(items)) + '\n'
 
 
 def parse(text):

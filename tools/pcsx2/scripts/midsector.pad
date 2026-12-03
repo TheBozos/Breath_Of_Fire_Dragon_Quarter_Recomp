@@ -1,0 +1,15 @@
+# MidSector Mall (T00C), from a quick save ("Temp Data", Lv 19 Ryu) made by the camp menu's Quit at the route's
+# checkpoint r11_t00c. Frames from the LOAD screen (both saves listed, the first one's panel lit): the Temp Data's panel
+# (DOWN), "Will you load this data?" (CROSS, LEFT to Yes, CROSS); Ryu in the mall: a walk (the left stick), the camp
+# menu opened and closed, another walk.
+54:DOWN/6
+109:CROSS/6
+244:LEFT/6
+289:CROSS/6
+900:LUP/90
+1050:LRIGHT/60
+1200:LDOWN/120
+1400:START/6
+1550:TRIANGLE/6
+1700:LLEFT/90
+1850:LUP/60

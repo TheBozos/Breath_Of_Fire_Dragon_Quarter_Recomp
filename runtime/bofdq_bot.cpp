@@ -10,7 +10,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include "bozo/libs/libraries.h"
 #include <filesystem>
+#include <functional>
 #include <queue>
 #include <cmath>
 #include <cstdio>
@@ -1325,6 +1327,49 @@ namespace bofdq::bot
                     std::filesystem::create_directories(path.parent_path(), ignored);
                 g_host->requestSave(path.string());
             }
+            next();
+        }
+        else if (s.op == "dumpcard")
+        {
+            // dumpcard DIR: memory card 1's files written under DIR (as --card-dir keeps them: DIR/<save>/<file>), a
+            // relative DIR under BOFDQ_BOT_STATES: the card of a run without a card folder (the route's: in the save
+            // states), for PCSX2 (tools/pcsx2/ps2mc.py add).
+            std::filesystem::path dir(s.args.empty() ? std::string("card") : s.args[0]);
+            if (dir.is_relative())
+                if (const char *states = std::getenv("BOFDQ_BOT_STATES"); states && *states)
+                    dir = std::filesystem::path(states) / dir;
+            bozo::libs::McCard &card = g_host->libraries().mc.cards[0];
+            size_t files = 0;
+            std::function<void(const std::string &)> walk = [&](const std::string &d)
+            {
+                for (const std::string &path : card.list(d)) // (full paths)
+                {
+                    bozo::libs::McCard::Entry *e = card.find(path);
+                    if (!e)
+                        continue;
+                    std::error_code ignored;
+                    if (e->directory)
+                    {
+                        std::filesystem::create_directories(dir / path, ignored);
+                        walk(path);
+                    }
+                    else
+                    {
+                        std::filesystem::create_directories((dir / path).parent_path(), ignored);
+                        std::FILE *f = std::fopen((dir / path).string().c_str(), "wb");
+                        if (f)
+                        {
+                            std::fwrite(e->data.data(), 1, e->data.size(), f);
+                            std::fclose(f);
+                            ++files;
+                        }
+                    }
+                }
+            };
+            walk("");
+            char text[64];
+            std::snprintf(text, sizeof text, "%zu files", files);
+            log("card written: ", text);
             next();
         }
         else if (s.op == "end")

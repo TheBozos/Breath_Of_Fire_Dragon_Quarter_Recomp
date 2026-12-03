@@ -29,6 +29,7 @@
 //                      N frames (1800): the last battle (Chetyre)
 //   cheat NAME on|off  hp, ap, kills or dcounter
 //   save PATH          a save state at the next safe point
+//   dumpcard DIR       memory card 1's files written under DIR (relative: under BOFDQ_BOT_STATES)
 //   end                the run stops here
 // BOFDQ_BOT_EXIT=1 ends the run 2 s after the script ends or stops; BOFDQ_BOT_STATES=<dir>: a relative `save` path is
 // under it (tools/bot/route/: the story's legs).

@@ -16,6 +16,20 @@ The port compared with PCSX2 (`C:\Program Files\PCSX2`, the user's BIOS and sett
 - `scripts/opening.pad`: the opening (the name entry, the scenes in Ranger HQ, Ryu's first control), as the route's
   first leg (`tools/bot/route/s0_intro.bot`) plays it, from the name entry's ID card.
 
+- `scripts/midsector.pad`: MidSector Mall from a quick save, in frames from the LOAD screen: the Temp Data loaded, a
+  walk on the left stick, the camp menu. The port reads it as `--pad-script` (`pad_script.native()`: shifted by its
+  LOAD screen's frame, after the START presses that bring it there).
+
+**A save from the port, in PCSX2**: the route's checkpoints keep their memory card inside the save state. At a
+checkpoint the camp menu's Quit writes the quick save (it needs the game's base save, there since New Game); the bot's
+`dumpcard DIR` writes card 1 out as files; `ps2mc.py add` puts that save on a copy of a formatted card for PCSX2, and
+the same files under `<dir>/mc0/` are the port's `--card-dir`. A Temp Data is erased once loaded: each run starts from
+fresh copies. PCSX2 walks only on the left stick, which its Pad 1 binds to the keyboard alone: the game's own settings
+(`Documents/PCSX2/gamesettings/SLUS-20499_588CC41B.ini`, as Shinobido's) bind it to the virtual pad too.
+
+MidSector Mall, compared (2026-12-03): 221 pairs, median 3.1 / 255; the field 1.2 - 3.2; the HUD's brightness pulse
+(74 - 81 / 255, about every 45 frames) and the minimap's flashes are on both.
+
 The opening, compared (2026-12-03): 497 pairs, median difference 3.6 / 255 (the rest: the 1/60 s captures falling on
 different frames of a movement); the 179 closest pairs differ in mean colour by under 0.1 per channel; the ID card
 matches to 1.0. The pictures are the same but for the port's resolution (960 x 720 against PCSX2's 1x).
