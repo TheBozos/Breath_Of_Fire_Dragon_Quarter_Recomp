@@ -345,9 +345,13 @@ steps are listed in `runtime/bofdq_bot.h`: go, exit, talk, play [UP], fight, npc
   (`sce_checkNNN_tbl`, NNN the chapter) and `Sce_pos_check2` (scenes started by where the leader walks, through the
   table at 0x2aec50 by chapter) read it.
 - **The fairy's door** (X02F's second small room, 4001 at (50, 600)): its line is an event line (0x40) until flag
-  0x40a; its scene ("Why won't this open..?", "I'm pushing as hard as I can!") repeats on CROSS. Flag 0x40a is set
-  by the Fairy Colony's own module (e000's `area_init2`, on its first visit): the door belongs to the optional colony
-  side quest, not to the story.
+  0x40a; its scene ("Why won't this open..?", "I'm pushing as hard as I can!", "You hear a voice from the other side.")
+  is X02F's `pjump0c` (Scex event 7, then a warp back into X02F at (50, 588)), and ends on a choice, "Leave door" /
+  "Open door", its cursor on Leave: CROSS alone left the door shut every time. "Open door" (DOWN, CROSS): the fairy
+  behind it, her "No thanks!" / "What is it?" (asked again until the second), her Fairy Drops, and the Fairy Colony
+  (area 0x2000, the room-building screen), whose first visit sets 0x40a (e000's `area_init2`): the door is open from
+  then on. `tools/bot/fairy_door.bot`, from the route's checkpoint r1_x02f (chapter 17). The answers are explicit
+  presses (CROSS, 1.5 s, DOWN, 0.5 s): `play`'s DOWN comes before these menus take input.
 
 The opening, played this way from the first save (Ranger HQ 1F, T007): out of the locker rooms to T008; the guard
 ("Captain Zeno is waiting for you"); Bosch at Zeno's door, the briefing (the high-speed lift, BioCorp's cargo), "No

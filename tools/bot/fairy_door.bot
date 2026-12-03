@@ -1,0 +1,391 @@
+# The fairy door (optional), from X02F (BioCorp Labs entrance, chapter 17: the route checkpoint r1_x02f): its door
+# 4001 at (50, 600) in the second small room: the scene ("You hear a voice from the other side."), "Leave door" /
+# "Open door" (the cursor on Leave: DOWN, CROSS), the fairy behind it, her "No thanks!" / "What is it?" asked again and
+# again (the cursor on the first: DOWN, CROSS), her Fairy Drops, the Fairy Colony (area 0x2000: story flag 0x40a set
+# on its first visit, the door no longer an event line).
+cheat hp on
+control
+talk 50 600 4000
+wait 50
+press CROSS 6
+wait 50
+press CROSS 6
+wait 50
+press CROSS 6
+wait 50
+press CROSS 6
+wait 50
+press CROSS 6
+wait 50
+press CROSS 6
+wait 50
+press CROSS 6
+wait 50
+press CROSS 6
+wait 60
+press DOWN 6
+wait 20
+press CROSS 6
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+press CROSS 6
+wait 90
+press DOWN 6
+wait 30
+play 20000
+save fairy_colony.state
+end

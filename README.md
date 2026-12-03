@@ -173,6 +173,14 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/d_breath_clash.png" width="420"> | <img src="docs/screenshots/ending.png" width="420"> |
 
+| The fairy door (optional): "Open door" | The fairy behind it |
+|---|---|
+| <img src="docs/screenshots/fairy_door.png" width="420"> | <img src="docs/screenshots/fairy.png" width="420"> |
+
+| The Fairy Colony | Its rooms |
+|---|---|
+| <img src="docs/screenshots/fairy_colony.png" width="420"> | <img src="docs/screenshots/fairy_colony_rooms.png" width="420"> |
+
 | "CONGRATULATIONS! THANK YOU FOR YOUR PLAYING": the game finished by the bot |
 |---|
 | <img src="docs/screenshots/congratulations.png" width="420"> |
