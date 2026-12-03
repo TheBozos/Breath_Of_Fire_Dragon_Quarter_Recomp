@@ -393,7 +393,9 @@ chapter 30; his key where he stood, (770, 750): "Obtained D-Key." (key item 5).
   (t016's `area_init` lights it with flags 0xf3, 0xf4) to T017 (Centre's arrival, 0x1011); Centre's rooms are joined
   by them (one-way): X01E's at (1232, 50) / (1232, 250), X01F's (1232, 350), X021's (1232, 170) to X028, where Cupid's
   scene and battle play (chapter 32); his key at (165, 128): "C-Key" (key item 6). X028's two: (110, 30), (210, 30).
-  The scratch `pads.py RAM` lists an area's.
+  X028's left (110, 30) to X023, its (1232, 350) to X029 (-400 m): Yezuit's scene and battle by the pool table
+  (chapter 35); his key at (160, 120): "A key the regent was carrying..", "J-Key" (key item 8). The four keys held
+  (M, D, C, J). The scratch `pads.py RAM` lists an area's.
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
