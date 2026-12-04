@@ -5,11 +5,13 @@
 #include "bofdq_port.h"
 #include "bofdq_cheats.h"
 #include "bofdq_gs.h"
+#include "bofdq_functions.h"
 #include "bozo/ee/dispatcher.h"
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 
 namespace bofdq
 {
@@ -33,6 +35,20 @@ namespace bofdq
         }
 
         void returnZero(uint8_t *, R5900Context *ctx, Runtime *) { returnValue(ctx, 0); }
+
+        // ExitDeleteThread() (movie_thread's end, 0x20b57c, every movie; and 0x115a8c's thread): BozoEngine's kernel
+        // erases the calling thread at once, its frames with it, while Dispatcher::runFrame still writes to the frame it
+        // ran (f.status, f.ran, as the guest stops): a write to freed memory, a crash once the heap had given that page
+        // back (1 boot in about 70, as START skipped the boot movie). The thread ends as ExitThread ends it (dormant, its
+        // frames kept) and is deleted at the frame's end (deleteExitedThreads), when no dispatch holds it. The kernel
+        // never reuses a thread id: the ids given out after it are the same.
+        std::vector<int32_t> g_exited;
+
+        void exitDeleteThread(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            g_exited.push_back(bozo::port::kernel(rt).running());
+            ExitThread_0x10c250(ram, ctx, rt); // the ExitThread syscall: the guest stops there
+        }
 
         bool nativeInstruction(uint8_t *ram, R5900Context *ctx, Runtime *rt, uint32_t pc)
         {
@@ -131,8 +147,18 @@ namespace bofdq
         r.registerFunction(0x116f70, returnOne); // sceCdPause (cd_move_pause)
         // sceVpu0Reset (dma_init): resets VIF0 and VU0 through their registers. VU0's programs are native: nothing to reset.
         r.registerFunction(0x103ea0, returnZero);
+        r.registerFunction(0x10c260, exitDeleteThread); // ExitDeleteThread: the thread deleted at the frame's end
         bofdq::gs::install(r); // the frame's packets read natively, the textures, the frame boundary
         bofdq::scshot::install(r); // the memory card's picture (Mc_scshot_send_to_memory)
         r.nativeGraphics(&nativeInstruction);
+    }
+
+    void deleteExitedThreads(bozo::ee::Kernel &kernel)
+    {
+        for (const int32_t id : g_exited)
+            if (const bozo::ee::Thread *t = kernel.thread(id);
+                t && t->state == bozo::ee::ThreadState::Dormant && kernel.running() != id)
+                kernel.deleteThread(id, false);
+        g_exited.clear();
     }
 } // namespace bofdq

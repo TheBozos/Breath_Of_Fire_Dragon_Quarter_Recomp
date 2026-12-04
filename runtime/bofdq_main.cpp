@@ -28,8 +28,11 @@
 #include "bozo/app/video_settings.h"
 #endif
 
+void bofdqInstallCrashTrace(); // below: a crash's stack on stderr (the headless build)
+
 int main(int argc, char **argv)
 {
+    bofdqInstallCrashTrace();
     bozo::host::FreeOptions options;
     options.framePeriodCycles = 294912000 / 60;
     bool window = false;
@@ -145,6 +148,7 @@ int main(int argc, char **argv)
     const uint64_t threadsAt = std::getenv("BOFDQ_THREADS_AT") ? std::strtoull(std::getenv("BOFDQ_THREADS_AT"), nullptr, 0) : 0;
     host.onFrame = [&](uint64_t f, const R5900Context *ctx)
     {
+        bofdq::deleteExitedThreads(d.kernel());
         if (threadsAt && f == threadsAt)
             for (const auto &[id, t] : d.kernel().threads())
                 std::printf("[bofdq:threads] %d state=%u wait=%u object=%u entry=%x pc=%x %s\n", id, unsigned(t->state),
@@ -285,3 +289,68 @@ int main(int argc, char **argv)
     recording.close();
     return result;
 }
+
+#if defined(_WIN32) && !defined(BOFDQ_WITH_WINDOW)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <atomic>
+
+namespace
+{
+    // The faulting thread's stack, as exe+offset (addr2line -f -C -e bofdq-headless.exe <0x140000000 + offset>).
+    LONG WINAPI crashTrace(EXCEPTION_POINTERS *pointers)
+    {
+        static std::atomic<bool> s_entered{false};
+        if (s_entered.exchange(true))
+            Sleep(INFINITE); // another thread's trace ends the process
+        const EXCEPTION_RECORD &r = *pointers->ExceptionRecord;
+        std::fprintf(stderr, "[bofdq] crash: exception 0x%08lx, thread %lu", static_cast<unsigned long>(r.ExceptionCode),
+                     static_cast<unsigned long>(GetCurrentThreadId()));
+        if (r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r.NumberParameters >= 2)
+            std::fprintf(stderr, ", %s at 0x%llx", r.ExceptionInformation[0] == 0 ? "read" : r.ExceptionInformation[0] == 1 ? "write" : "execute",
+                         static_cast<unsigned long long>(r.ExceptionInformation[1]));
+        std::fprintf(stderr, "\n");
+        CONTEXT context = *pointers->ContextRecord;
+        for (int frame = 0; frame < 40 && context.Rip; ++frame)
+        {
+            HMODULE module = nullptr;
+            char name[MAX_PATH] = "?";
+            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                   reinterpret_cast<LPCSTR>(context.Rip), &module))
+            {
+                GetModuleFileNameA(module, name, MAX_PATH);
+                const char *slash = std::strrchr(name, '\\');
+                if (slash)
+                    std::memmove(name, slash + 1, std::strlen(slash));
+            }
+            std::fprintf(stderr, "[bofdq] crash:   #%d %s+0x%llx\n", frame, name,
+                         static_cast<unsigned long long>(context.Rip - reinterpret_cast<DWORD64>(module)));
+            DWORD64 imageBase = 0;
+            if (PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &imageBase, nullptr))
+            {
+                void *handlerData = nullptr;
+                DWORD64 establisher = 0;
+                RtlVirtualUnwind(UNW_FLAG_NHANDLER, imageBase, context.Rip, function, &context, &handlerData, &establisher, nullptr);
+            }
+            else
+            {
+                context.Rip = *reinterpret_cast<DWORD64 *>(context.Rsp);
+                context.Rsp += 8;
+            }
+        }
+        std::fflush(stderr);
+        TerminateProcess(GetCurrentProcess(), r.ExceptionCode);
+        return EXCEPTION_EXECUTE_HANDLER;
+    }
+} // namespace
+
+void bofdqInstallCrashTrace()
+{
+    SetUnhandledExceptionFilter(crashTrace);
+    ULONG guarantee = 64 * 1024;
+    SetThreadStackGuarantee(&guarantee);
+}
+#else
+void bofdqInstallCrashTrace() {}
+#endif

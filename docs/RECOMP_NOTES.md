@@ -84,6 +84,16 @@ Each was a stop of the headless runner.
 7. Skipping a movie: `movie_term` repeats `TerminateThread` / `DeleteThread` until `DeleteThread` returns the thread's
    id (BozoEngine returns 0: a native site counts 0 as the id, as Onimusha's `termAll`), and clears `D_CTRL.RELE`
    itself (native sites).
+   `movie_thread` itself ends every movie with `ExitDeleteThread` (`0x20b57c`). BozoEngine's kernel erased the calling
+   thread at once, its frames with it, while `Dispatcher::runFrame` still wrote to the frame it had run (`f.status`,
+   `f.ran`): a write to freed memory, which crashed only when the heap had given that page back. Seen in about 1 boot in
+   70 (2 of 6 at first), right after "decode thread: aborted" as START skipped the first boot movie. The crash trace
+   (headless: a crash's stack on stderr, `bofdq_main.cpp`) pointed at `runFrame`'s `f.ran = true` (`Frame` + 0xa84).
+   Now `runtime/bofdq_port.cpp` overrides `ExitDeleteThread` (`0x10c260`): the thread ends as `ExitThread` ends it
+   (dormant, its frames kept) and is deleted at the frame's end (`deleteExitedThreads`, from the host's frame
+   callback). The kernel never reuses a thread id, so the ids given out after it are the same; a run's kernel and
+   library call counts are unchanged (the override counter +1 a movie). After the fix, 180 boots under the same load:
+   no crash.
 8. **Main menu** (frame ~1250 with START at 400, 600 and 1000): the title, "PRESS START BUTTON", then NEW GAME /
    CONTINUE / OPTIONS.
 9. **New Game** (CROSS on NEW GAME): the code name registration screen (Ryu's ID card, the keyboard) on the resident
