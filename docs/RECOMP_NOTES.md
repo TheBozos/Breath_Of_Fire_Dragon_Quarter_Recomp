@@ -474,8 +474,11 @@ Making the same battle happen on both took three things:
   changes, the same.
 - **PCSX2's frames.** PINE reads and writes memory while PCSX2 runs, with no frame sync. PCSX2 emulates a frame in a
   burst and then waits for the next vblank: each frame's draws come as one or two bursts (gaps up to 7 ms), then about
-  13 ms of quiet. The script writes the seeds and the pad once nothing has changed for 8 ms, and checks those timings
-  for 5 s after the load. (The counter its vblank handler keeps at 0x2bb2c8 does not tick there.)
+  13 ms of quiet. The script wrote the seeds and the pad once nothing had changed for 8 ms. (The counter its vblank
+  handler keeps at 0x2bb2c8 does not tick there.) Now the frames come from the game itself: the in-game pin (below,
+  X010) counts them as main goes into the vblank's wait, and the script steps on each new count, while PCSX2 holds
+  main in that wait. The count also shows the frames the script missed (60 or so in a battle's run: their seeds not
+  written, harmless so far) and the steps that ran past a wait (0 to 2).
 
 Tantra, the party standing (`--stand`, `BOFDQ_BOT_STAND=1`): 133 changes, **identical on both sides**. Matching
 were Tantra's moves and his hits (11, 6 and 10 HP on the three at a round's start, then 59 on Ryu, 100 on Lin, 75 on
@@ -524,11 +527,30 @@ dumping the same memory on both sides at chosen changes (the bot's `BOFDQ_BOT_DU
   word matched (save a float's last bit). But during the 59 frames before the battle, the wanderers move, and PCSX2's
   script saw 55 of the frames: the rolls of the 4 it missed were not pinned. So by the battle's first change, the
   wanderers stood a unit apart, and the party's places with them. With the wanderers' records (Hito_w 2..4) copied
-  from the port's dump at that change (`--copy-hito`), all 141 changes are identical, and so are the rewards.
+  from the port's dump at that change (an option of the script then), all 141 changes were identical.
+
+The fix pins the field inside the game, as an outside script only writes in the waits it sees.
+tools/pcsx2/pcsx2_seeded.py puts 17 words in free memory (0xfff00, checked empty) and points `vsync_wait`'s call of
+the vblank's wait (0x124940, `jal 0x1011b0`) at them. They add 1 to a count (0xfff80), and outside a battle (the mode,
+0x7fd76c, not 3) set both generators to the field's seed, 0 (rand's state at `_impure_ptr` + 0xa8, Rnd's word at
+0x2bb1d4), then jump to the wait. That call is the port's frame boundary: the pc at `host.onFrame`, where the bot pins,
+is 0x1011b0 on every field frame but the boot's (frames 269-512, pc 0: no thread running; `BOFDQ_BOT_RNG=1` logs
+them). Two tries before it failed, each on one battle:
+
+- At main's call of `Rnd` (0x1248b0), after the vblank's wait and the top of main's loop: X010 matched, Tantra's
+  battle differed from Tantra's third hit.
+- At 0x124940 with the script still finding frames by their bursts: Tantra matched, but in X010 the battle began
+  1387 frames after the touch instead of 59. With the generators zeroed at each frame's end, the script's quiet
+  could fall in the middle of a frame, and a touch written there did not take: the wanderer roamed into Ryu much
+  later. The count fixed it: the script steps when it changes, main then in the wait.
+
+With it (2026-12-04), one script for both: X010's 141 changes identical, with no copy, the battle 59 frames after
+the touch, the rewards and the HP left at the end the same; Tantra's 133 identical. At X010's battle's first change
+the dumps differ, outside main's globals (buffers, counters), in three floats of hito 4 (+0x134 and +0x140: 2^-21
+in the port, 0 in PCSX2; +0x148 by its last bit), the PS2 FPU's rounding against the PC's, which nothing after
+depends on, and in 0x550fbc (the spell clips' cache, which the port forgets itself: PR #3).
 
 The rewards: 8 EXP to Ryu and Bosch, Ryu's level 2 with its HP (120 to 126) and stats, and the items and counts.
-(Pinning every frame in PCSX2 would need the pin inside the game, a patch run by its main loop, as an outside script
-only writes in the waits it sees.)
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 

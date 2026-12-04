@@ -1001,7 +1001,10 @@ namespace bofdq::bot
     {
         return g_host ? g_host->libraries().rand.state : 0;
     }
-    void traceRandom(const uint8_t *ram)
+    // The vblank's wait, which vsync_wait calls at 0x124940: where a frame stops while the game runs its main loop (a
+    // load's frames can stop elsewhere, pc 0 when no thread runs).
+    constexpr uint32_t kVblankWait = 0x1011b0;
+    void traceRandom(const uint8_t *ram, uint32_t pc)
     {
         static const bool on = [] { const char *e = std::getenv("BOFDQ_BOT_RNG"); return e && *e == '1'; }();
         static const bool seeding = [] { const char *e = std::getenv("BOFDQ_BOT_SEED"); return e && *e == '1'; }();
@@ -1016,6 +1019,17 @@ namespace bofdq::bot
         s_last = now;
         s_since += calls;
         const bool battle = (read16(ram, kGameMode) & 0xffu) == 3;
+        // BOFDQ_BOT_RNG=1: the field's frames that stop away from the vblank's wait, logged with the generators' state
+        // (rolls since the last pin: not 0). tools/pcsx2/pcsx2_seeded.py pins the field in the game, at vsync_wait's
+        // call of that wait: the same place but for these. (X010 from its quick save: only the boot's, frames 269-512,
+        // pc 0, a load with no thread running.)
+        if (on && !battle && pc != kVblankWait)
+        {
+            uint32_t rnd;
+            std::memcpy(&rnd, ram + kGameRandom, 4);
+            std::printf("[bofdq:bot] frame %llu, pc %x, rand %016llx (+%d), Rnd %08x\n", (unsigned long long)g_frame, pc,
+                        (unsigned long long)now, calls, rnd);
+        }
         static uint32_t s_key = ~0u, s_count = 0;
         // The seed: the battle's state digested (FNV-1a over the phase, the unit acting, every unit's HP and the party's
         // AP), 0 in the field: the same state the same seed on both sides, whatever frames a side's count of the
@@ -1132,10 +1146,10 @@ namespace bofdq::bot
     void noteControl() { g_lastControl = g_frame; }
     bool finished() { return g_finished; }
 
-    void frame(uint8_t *ram, uint64_t frameNumber)
+    void frame(uint8_t *ram, uint64_t frameNumber, uint32_t pc)
     {
         g_frame = frameNumber;
-        traceRandom(ram);
+        traceRandom(ram, pc);
         const float x = readF(ram, kPlayerX), z = readF(ram, kPlayerZ);
         g_yaw = readF(ram, kCameraYaw);
         learn(x, z);

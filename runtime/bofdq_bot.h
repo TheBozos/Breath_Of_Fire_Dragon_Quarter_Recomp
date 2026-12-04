@@ -66,8 +66,9 @@ namespace bofdq::bot
     bool start(bozo::host::FreeHost &host);
     // BOFDQ_RAND_TRACE=1: rand() (0x201c50) overridden to log each call (before the host's setUp).
     void installTraces(bozo::port::Registry &registry);
-    // Once a frame on the game thread (the frame boundary): the bot's decisions for the next frame.
-    void frame(uint8_t *ram, uint64_t frameNumber);
+    // Once a frame on the game thread (the frame boundary, pc where the frame stopped): the bot's decisions for the next
+    // frame.
+    void frame(uint8_t *ram, uint64_t frameNumber, uint32_t pc = 0);
     // The player's control: Pl_map_check was called this frame (runtime/bofdq_cheats.cpp tells it).
     void noteControl();
     bool finished();

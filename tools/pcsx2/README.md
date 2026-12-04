@@ -44,8 +44,13 @@ fresh copies. PCSX2 walks only on the left stick, which its Pad 1 binds to the k
   (docs/RECOMP_NOTES.md, "A battle without cheats"). From a quick save, Ryu walks to (X, Z) and talks (CROSS) until
   the battle, or (`--touch`) is put on an enemy with no input. In it, the game's two random
   generators are pinned at each frame's start to the port's seeds, and the turns follow the port's state-only policy.
-  The frame's start is the quiet after its burst of draws, calibrated for 5 s after the load. The run stops 10 s into
-  the battle's end and, like pcsx2_bot.py, refuses to start while another PCSX2 runs and stops if one starts.
+  The pin is partly in the game: from the LOAD screen, 17 words at 0xfff00 (free memory, checked empty) run from
+  `vsync_wait`'s call of the vblank's wait (0x124940, the port's frame boundary). They count the frames, and in the
+  field set both generators to the field's seed (0) on every frame. The script steps on each new count, main then held
+  in the wait (`--no-game-pin`: the frames found by the quiet after their draws instead, and the field pinned by the
+  script alone, which misses some). The run stops 10 s into the battle's end, or if those words are overwritten. Like
+  pcsx2_bot.py, it refuses to start while another PCSX2 runs and stops if one starts; at the end it prints the frames
+  it missed and the steps that ran past a wait.
 
 **Tantra, both sides** (the quick save: the route's checkpoint r6_x038, then in the port `talk 593 512`, `play`,
 `go 495 470`, the camp menu's Quit (START, DOWN x6, CROSS, CROSS) and `dumpcard`):
@@ -58,7 +63,7 @@ BOFDQ_BOT_SEED=1 BOFDQ_BOT_STAND=1 BOFDQ_BOT_JITTER=60 BOFDQ_BOT_EXIT=1 BOFDQ_BO
 diff <(grep -o 'battle [0-9]*: .*' port.log | sed 's/, [0-9]* calls//') <(grep -o 'battle [0-9]*: .*' pcsx2.log)
 ```
 
-Standing (2026-12-04): 133 changes, identical. Walking (without `--stand` and `BOFDQ_BOT_STAND`), the first 140
+Standing (2026-12-04): 133 changes, identical (again with the in-game pin). Walking (without `--stand` and `BOFDQ_BOT_STAND`), the first 140
 changes match. Then the virtual pad's delay on a walk (a frame more of it in PCSX2, 1 AP more spent) ends a turn
 differently (docs/RECOMP_NOTES.md).
 
@@ -66,21 +71,22 @@ differently (docs/RECOMP_NOTES.md).
 with START, the camp menu's Quit and `dumpcard`, Ryu at (1174.8, 451.25)):
 
 ```
-BOFDQ_BOT_SEED=1 BOFDQ_BOT_STAND=1 BOFDQ_BOT_JITTER=60 BOFDQ_BOT_EXIT=1 BOFDQ_BOT=tools/bot/x010_seeded.bot     BOFDQ_BOT_DUMP=<dir>:1 scripts/run.sh --card-dir <a copy of the save under mc0/> --frames 30000 > port.log
+BOFDQ_BOT_SEED=1 BOFDQ_BOT_STAND=1 BOFDQ_BOT_JITTER=60 BOFDQ_BOT_EXIT=1 BOFDQ_BOT=tools/bot/x010_seeded.bot \
+    scripts/run.sh --card-dir <a copy of the save under mc0/> --frames 30000 > port.log
 ps2mc.py add base.ps2 x010.ps2 <dumpcard dir>/BASLUS-20499BOF5_00_
-python tools/pcsx2/pcsx2_seeded.py x010.ps2 pcsx2.log --start-after <the port's LOAD capture> --stand     --touch 4 1174.8 451.25 --fix 2:1100.1:518.1 3:1119.4:517.8 4:1142.9:516.1 --copy-hito <dir>/port_1.bin 2 3 4
+python tools/pcsx2/pcsx2_seeded.py x010.ps2 pcsx2.log --start-after <the port's LOAD capture> --stand \
+    --touch 4 1174.8 451.25 --fix 2:1100.1:518.1 3:1119.4:517.8 4:1142.9:516.1
 ```
 
 No input in the field: the first frame the load puts Ryu back at his place, the three wanderers are put at fixed
 places and Ryu on one of them (`--touch`, `--fix`; the bot's `touch`), and its contact starts the battle 59 frames
 later. The touch also sets main's frame counter (0x2bb1dc), which `battle_init` passes to `srand`: the enemies' speeds,
-and so the turn order, come from it. In PCSX2 the generators are pinned from the LOAD screen on. But during the 59
-frames before the battle the script does not see every frame (4 of them in a run), and the rolls of the frames it
-misses are not pinned, so the wanderers end up a unit or so apart (and the party's places with them). `--copy-hito`
-writes the wanderers' records (Hito_w 2..4) as the port's dump has them at the battle's first change. Each side's
-"rewards:" line (levels, EXP, stats, items, on the first frame back in the field) is compared too. (2026-12-04): all
-141 changes identical, and the rewards (8 EXP each, Ryu's level 2, HP and stats, the items) and the HP left at the
-end. `BOFDQ_BOT_DUMP=<dir>:<n>,...` and `--dump DIR N...` write the same memory regions at changes N (0: the touch,
+and so the turn order, come from it. The wanderers keep moving during those 59 frames, on the field's rolls: the
+in-game pin keeps them the same on both sides (the script alone missed 4 of those frames, and the wanderers ended a
+unit apart, the party's places with them, Ryu's attack going for another enemy). Each side's "rewards:" line (levels,
+EXP, stats, items, on the first frame back in the field) is compared too. (2026-12-04, with the in-game pin, the same
+script as Tantra's): all 141 changes identical, and the rewards (8 EXP each, Ryu's level 2, HP and stats, the items)
+and the HP left at the end. `BOFDQ_BOT_DUMP=<dir>:<n>,...` and `--dump DIR N...` write the same memory regions at changes N (0: the touch,
 after its writes), and `BOFDQ_RAND_TRACE=1` logs each newlib `rand()` call in the port with its caller.
 
 The ending, compared (2026-12-03): PCSX2 through Bosch (area 0x3e), Bosch bonded with a dragon (0x83), Chetyre (0x84,

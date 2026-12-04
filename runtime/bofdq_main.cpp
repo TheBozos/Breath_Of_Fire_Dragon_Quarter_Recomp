@@ -176,7 +176,7 @@ int main(int argc, char **argv)
                 last[k] = v;
             }
         }
-        bofdq::bot::frame(d.runtime().memory.ram(), f);
+        bofdq::bot::frame(d.runtime().memory.ram(), f, ctx ? ctx->pc : 0);
         bofdq::cheats::apply(d.runtime().memory.ram()); // the frame boundary: the game thread
         bofdq::scshot::frameEnd(d.runtime().memory.ram()); // the memory card's picture, once its frame is published
         pacer.frameEnd();

@@ -5,9 +5,10 @@ The battle's rolls come from two generators: newlib's rand (a 64-bit LCG at _imp
 game's memory; the port answers it natively, the same generator) and the game's own Rnd (x * 5 + 1 at 0x2bb1d4, which
 the damage uses). Both are called every frame, so the number of frames a menu waits would change every roll after it:
 both sides pin them, at each frame's start, to a seed that only changes when the battle's phase or acting unit does
-(the n-th change: splitmix64(n)). Here a frame's start is the wait after its draws: PCSX2 emulates a frame in a burst,
-then waits for the next vblank; once the generators have not changed for QUIET ms (8) the burst is over, and the
-writes go in that wait. The party's turns are decided from the battle's state alone (the port's
+(the n-th change: splitmix64(n)). Here a frame's start is main's wait for the vblank, which the in-game pin
+(PIN_CODE) counts: the writes go in that wait, once the count changes. (With --no-game-pin, the wait after the frame's
+draws: PCSX2 emulates a frame in a burst, then waits for the next vblank; once the generators have not changed for
+QUIET ms (8) the burst is over.) The party's turns are decided from the battle's state alone (the port's
 seededTurn): an attack when an enemy is within reach and 10 AP are left (out of reach, a walk toward it first, the
 stick on 8 directions, unless --stand), else the turn's end (TRIANGLE, CIRCLE 20
 frames later); presses at 0 and 20 frames of each second from SETTLE frames after the last change.
@@ -35,6 +36,54 @@ MASK = (1 << 64) - 1
 # enemies' speeds and so the turn order. The touch sets it on both sides (the port's kTouchFrameCounter).
 MAIN_FRAME_COUNTER, TOUCH_FRAME_COUNTER = 0x2bb1dc, 0x1000
 DUMP_REGIONS = [(0x2bb000, 0x400), (0x54f000, 0x2400), (0x7cf9c0, 0x15e0), (0x7f6ba0, 0x5700)]
+# The field's pin inside the game (--no-game-pin to leave it out): vsync_wait's call of the vblank's wait (0x124940,
+# jal 0x1011b0), where the port's frame boundary is (its bot's pins), goes through a few words of free memory first.
+# They count the frames (PIN_COUNT, +1 each), and outside a battle (the game's mode, 0x7fd76c, not 3) set both
+# generators to the port's field seed (seed(0): rand's state at _impure_ptr + 0xa8, Rnd's word at 0x2bb1d4, all 0).
+# The count is the script's frame boundary: once it changes, main is in the vblank's wait (PCSX2 holds a frame there
+# until its time), where the steps write; a gap in it is a frame missed. (Found by the draws' bursts alone, a frame's
+# end could be misread: the touch written in the middle of a frame did not take.)
+WAIT_CALL, WAIT_CALL_WORD, PIN_CAVE, PIN_COUNT = 0x124940, 0x0c04046c, 0x000fff00, 0x000fff80
+PIN_CODE = [
+    0x3c080010,  # lui   t0, 0x10
+    0x8d09ff80,  # lw    t1, -0x80(t0)     the count (PIN_COUNT)
+    0x25290001,  # addiu t1, t1, 1
+    0xad09ff80,  # sw    t1, -0x80(t0)
+    0x3c080080,  # lui   t0, 0x80
+    0x9109d76c,  # lbu   t1, -0x2894(t0)   the game's mode (0x7fd76c)
+    0x240a0003,  # addiu t2, zero, 3
+    0x112a0007,  # beq   t1, t2, +7        a battle: the script's pins (the battle's state digested)
+    0x00000000,  # nop
+    0x3c08002b,  # lui   t0, 0x2b
+    0x8d09c220,  # lw    t1, -0x3de0(t0)   _impure_ptr (0x2ac220)
+    0xad2000a8,  # sw    zero, 0xa8(t1)    rand's state
+    0xad2000ac,  # sw    zero, 0xac(t1)
+    0x3c08002c,  # lui   t0, 0x2c
+    0xad00b1d4,  # sw    zero, -0x4e2c(t0) Rnd's word (0x2bb1d4)
+    0x0804046c,  # j     0x1011b0, the vblank's wait (its return vsync_wait's)
+    0x00000000,  # nop
+]
+PIN_CALL_WORD = 0x0c000000 | (PIN_CAVE >> 2)  # jal PIN_CAVE
+
+
+def install_game_pin(pine):
+    """The field's pin put in the game's memory; False (and why, printed) when the cave or the call are not as expected."""
+    have = pine.read([(PIN_CAVE + 4 * k, 4) for k in range(len(PIN_CODE))] + [(PIN_COUNT, 4), (WAIT_CALL, 4)])
+    if (have[-1] not in (WAIT_CALL_WORD, PIN_CALL_WORD) or any(w not in (0, c) for w, c in zip(have, PIN_CODE))
+            or (have[-1] == WAIT_CALL_WORD and have[-2] != 0)):
+        print(f'the in-game pin left out: the call {have[-1]:08x}, the cave {" ".join(f"{w:08x}" for w in have[:-1])}',
+              flush=True)
+        return False
+    pine.write([(PIN_CAVE + 4 * k, 4, c) for k, c in enumerate(PIN_CODE)] + [(PIN_COUNT, 4, 0)])
+    pine.write([(WAIT_CALL, 4, PIN_CALL_WORD)])
+    return True
+
+
+def game_pin_intact(pine):
+    have = pine.read([(PIN_CAVE + 4 * k, 4) for k in range(len(PIN_CODE))] + [(WAIT_CALL, 4)])
+    return have == PIN_CODE + [PIN_CALL_WORD]
+
+
 HITO, HITO_SIZE = 0x7f6ba0, 0x1d0  # (the people of the area, Hito_w: byte 0 the kind, 3 an enemy; x +0x10, z +0x18)
 
 
@@ -79,6 +128,8 @@ class Seeded:
         self.random_at = (pine.read([(IMPURE, 4)])[0] & 0x1ffffff) + 0xa8
         self.done = False
         self.dump_dir, self.dump_at = None, set()
+        self.game_pin = False
+        self.missed, self.late = 0, 0  # (with the in-game pin: frames the script did not see, steps that ran past a wait)
 
     def log(self, text):
         line = f'[pcsx2] frame {self.frame}, {text}'
@@ -102,7 +153,8 @@ class Seeded:
                 self.done = True  # (the battle is over: the field again)
                 self.log_rewards()
             self.key = None
-            self.pin(0)
+            if not self.game_pin:
+                self.pin(0)
             self.field()
             return
         key = (phase << 24) | acting
@@ -111,16 +163,6 @@ class Seeded:
             self.count += 1
             self.log_change(phase, acting)
             self.dump(self.count)
-            if self.count == 1 and getattr(self, 'copy_hito', None):
-                # (--copy-hito: the area's people K... as the port's dump has them at the battle's first change)
-                data = open(self.copy_hito[0], 'rb').read()
-                at = sum(n for _, n in DUMP_REGIONS[:3])
-                for k in self.copy_hito[1:]:
-                    off = at + HITO_SIZE * int(k)
-                    rec = data[off:off + HITO_SIZE]
-                    self.p.write([(HITO + HITO_SIZE * int(k) + o, 4, struct.unpack_from('<I', rec, o)[0])
-                                  for o in range(0, HITO_SIZE, 4)])
-                self.log(f'people {" ".join(self.copy_hito[1:])} copied from {self.copy_hito[0]}')
         else:
             self.since += 1
             if phase >= 9 and self.since > 600:  # (the results or the party's end, 10 s on: over)
@@ -291,8 +333,7 @@ def main():
                     help="the port's touch: Ryu put on enemy K once the load puts him at (X, Z)")
     ap.add_argument('--fix', nargs='*', metavar='K:X:Z', help="with --touch: enemy K put at (X, Z) first")
     ap.add_argument('--stand', action='store_true', help='no walk in the battle (BOFDQ_BOT_STAND=1)')
-    ap.add_argument('--copy-hito', nargs='+', metavar=('DUMP', 'K'), help="DUMP K...: at the battle's first change, "
-                    'the people K written as a port dump (BOFDQ_BOT_DUMP) has them (a diagnosis)')
+    ap.add_argument('--no-game-pin', action='store_true', help="the field's pin by the script alone (PIN_CODE)")
     ap.add_argument('--dump', nargs='+', metavar=('DIR', 'N'), help='DIR N...: the battle memory at changes N (DUMP_REGIONS)')
     a = ap.parse_args()
     if pcsx2_pids():  # (every PCSX2 gets the virtual pad's presses: one run at a time, whatever its data folder)
@@ -315,11 +356,14 @@ def main():
             h, loaded, bot, pine = None, None, None, None
             next_capture, next_tap, next_check = t0 + 1, t0 + 10, t0 + 5
             last_values, last_change, last_step, burst, quiet = None, 0.0, 0.0, False, a.quiet / 1000
-            calibration, bot_at = None, 0.0
+            calibration, bot_at, last_count = None, 0.0, None
             while time.perf_counter() - t0 < a.minutes * 60:
                 now = time.perf_counter()
                 if now >= next_check:  # another PCSX2 started (it would get this pad's presses): this run stops
                     next_check = now + 5
+                    if bot is not None and bot.game_pin and not game_pin_intact(pine):
+                        print('the in-game pin was overwritten: stopping this run', flush=True)
+                        break
                     others = pcsx2_pids() - {proc.pid}
                     if others:
                         print(f'another PCSX2 started ({sorted(others)}): stopping this run', flush=True)
@@ -350,7 +394,9 @@ def main():
                         bot.dump_dir, bot.dump_at = a.dump[0], {int(n) for n in a.dump[1:]}
                     bot.touch = (int(a.touch[0]), a.touch[1], a.touch[2]) if a.touch else None
                     bot.fix = a.fix
-                    bot.copy_hito = a.copy_hito
+                    if not a.no_game_pin:
+                        bot.game_pin = install_game_pin(pine)
+                        print(f'the in-game pin {"in place" if bot.game_pin else "not used"}', flush=True)
                     bot.loading = True
                 if bot.loading:
                     # The Temp Data's panel (DOWN), its question (CROSS), then LEFT (Yes) and CROSS every 1.5 s until the
@@ -368,10 +414,32 @@ def main():
                                 bot.loading = False
                                 bot_at, calibration = now, ([] if a.calibrate else None)
                                 print(f'loaded at {(now - t0):.1f} s', flush=True)
+                if bot.game_pin:
+                    # The frames: the in-game pin's count, +1 as main goes into the vblank's wait, where the step writes
+                    # (PCSX2 holds the frame there until its time). A count that moved on during the step: its writes
+                    # may have come after the wait (counted, `late`); one that moved by more than 1: frames missed.
+                    count = pine.read([(PIN_COUNT, 4)])[0]
+                    if count != last_count:
+                        if last_count is not None and count - last_count > 1:
+                            bot.missed += count - last_count - 1
+                        last_count = count
+                        if bot.loading:
+                            bot.frame += 1
+                            bot.try_touch()
+                        else:
+                            bot.step()
+                        if pine.read([(PIN_COUNT, 4)])[0] != count:
+                            bot.late += 1
+                        if bot.done:
+                            print('the battle is over', flush=True)
+                            break
+                    time.sleep(0.0003)
+                    continue
+                # (main's frame counter too: with the in-game pin a field frame can end with the generators as the last.)
                 # The frames: each one's draws come in a burst (PCSX2 emulates a frame at once, then waits for the next
                 # vblank); a burst over (QUIET with no change to either generator) is the frame's end, where the step
                 # writes. A wait with no draws at all (25 ms) is a frame too.
-                values = tuple(pine.read([(bot.random_at, 8), (GAME_RANDOM, 4)]))
+                values = tuple(pine.read([(bot.random_at, 8), (GAME_RANDOM, 4), (MAIN_FRAME_COUNTER, 2)]))
                 if calibration is not None:
                     # 5 s at first, nothing pressed or written: the gaps between changes, which show the bursts.
                     if values != last_values:
@@ -393,7 +461,8 @@ def main():
                 elif (burst and now - last_change >= quiet) or (not burst and now - last_step >= 0.025):
                     burst, last_step = False, now
                     if bot.loading:
-                        bot.pin(0)
+                        if not bot.game_pin:
+                            bot.pin(0)
                         bot.frame += 1
                         bot.try_touch()
                     else:
@@ -401,12 +470,14 @@ def main():
                     if bot.done:
                         print('the battle is over', flush=True)
                         break
-                    last_values = tuple(pine.read([(bot.random_at, 8), (GAME_RANDOM, 4)]))
+                    last_values = tuple(pine.read([(bot.random_at, 8), (GAME_RANDOM, 4), (MAIN_FRAME_COUNTER, 2)]))
                 time.sleep(0.0005)
     finally:
         if proc:
             proc.kill()
         ini_set(old)
+    if bot is not None and bot.game_pin:
+        print(f'frames missed: {bot.missed}, steps past a wait: {bot.late}', flush=True)
     print('done', a.out)
 
 
