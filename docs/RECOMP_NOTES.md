@@ -570,7 +570,11 @@ Two options of the script do it:
 
 X010 with the party walking (`x010_seeded.bot` without `BOFDQ_BOT_STAND`, the script without `--stand`, both
 options): 154 changes, **identical**, the 25 turns' decisions (place, distance, AP) the same, and the rewards and HP
-left at the end too. Standing with both options: the 141 changes, identical as before.
+left at the end too. Standing with both options: the 141 changes, identical as before. Tantra with the party walking
+(`tantra_seeded.bot` without `BOFDQ_BOT_STAND`, `--to 481 460` without `--stand`, both options): 296 changes to the
+party's end, **identical** (140 before, through the virtual pad), and the 43 decisions (action and AP) the same. Only
+the logged squared distances differ, by 1: the field's walk to Tantra is the port's `talk` on one side and the
+script's `--to` on the other, which leave the party a fraction of a unit apart, never enough to change a turn.
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 

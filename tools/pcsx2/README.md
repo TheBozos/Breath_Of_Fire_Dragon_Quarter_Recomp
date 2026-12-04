@@ -68,9 +68,11 @@ BOFDQ_BOT_SEED=1 BOFDQ_BOT_STAND=1 BOFDQ_BOT_JITTER=60 BOFDQ_BOT_EXIT=1 BOFDQ_BO
 diff <(grep -o 'battle [0-9]*: .*' port.log | sed 's/, [0-9]* calls//') <(grep -o 'battle [0-9]*: .*' pcsx2.log)
 ```
 
-Standing (2026-12-04): 133 changes, identical (again with the in-game pin). Walking (without `--stand` and `BOFDQ_BOT_STAND`), the first 140
-changes match. Then the virtual pad's delay on a walk (a frame more of it in PCSX2, 1 AP more spent) ends a turn
-differently (docs/RECOMP_NOTES.md).
+Standing (2026-12-04): 133 changes, identical (again with the in-game pin). Walking (without `--stand` and `BOFDQ_BOT_STAND`), through the
+virtual pad the first 140 changes match, then its delay on a walk (a frame more of it in PCSX2, 1 AP more spent) ends
+a turn differently (docs/RECOMP_NOTES.md); with `--lockstep --game-pad`, all 296 changes to the party's end are
+identical, and the 43 turns' decisions (the nearest enemy's squared distance at most 1 apart: the field walks to
+Tantra are not the same on the two sides).
 
 **A won battle, both sides** (X010, the story's first dungeon: the quick save made from the checkpoint s5t_tutorial
 with START, the camp menu's Quit and `dumpcard`, Ryu at (1174.8, 451.25)):
