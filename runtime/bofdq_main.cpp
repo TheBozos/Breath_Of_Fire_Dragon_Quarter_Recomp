@@ -149,7 +149,6 @@ int main(int argc, char **argv)
     const uint64_t threadsAt = std::getenv("BOFDQ_THREADS_AT") ? std::strtoull(std::getenv("BOFDQ_THREADS_AT"), nullptr, 0) : 0;
     host.onFrame = [&](uint64_t f, const R5900Context *ctx)
     {
-        bofdq::deleteExitedThreads(d.kernel());
         if (threadsAt && f == threadsAt)
             for (const auto &[id, t] : d.kernel().threads())
                 std::printf("[bofdq:threads] %d state=%u wait=%u object=%u entry=%x pc=%x %s\n", id, unsigned(t->state),

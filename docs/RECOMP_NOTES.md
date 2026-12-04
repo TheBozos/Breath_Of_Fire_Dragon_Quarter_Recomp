@@ -89,16 +89,11 @@ Each was a stop of the headless runner.
    `f.ran`): a write to freed memory, which crashed only when the heap had given that page back. Seen in about 1 boot in
    70 (2 of 6 at first), right after "decode thread: aborted" as START skipped the first boot movie. The crash trace
    (headless: a crash's stack on stderr, `bofdq_main.cpp`) pointed at `runFrame`'s `f.ran = true` (`Frame` + 0xa84).
-   Now `runtime/bofdq_port.cpp` overrides `ExitDeleteThread` (`0x10c260`): the thread ends as `ExitThread` ends it
-   (dormant, its frames kept) and is deleted at the frame's end (`deleteExitedThreads`, from the host's frame
-   callback). The kernel never reuses a thread id, so the ids given out after it are the same; a run's kernel and
-   library call counts are unchanged (the override counter +1 a movie). After the fix, 180 boots under the same load:
-   no crash.
-   The engine is fixed too (TheBozos/BozoEngine#231: the kernel keeps the threads and frames a call took away until
-   the dispatcher's next dispatch, `Kernel::releaseRetired`). The port's override is compiled only on an engine without
-   it (a `requires` on `releaseRetired`). Built on 0.7.3 + that commit (`BOZO_ENGINE_DIR`), the override is out (3113
-   overrides, not 3115), and 180 more boots ran with no crash. Once the pin moves to a release with it, the override
-   goes.
+   The port first overrode `ExitDeleteThread` (`0x10c260`): the thread ended as `ExitThread` ends it (dormant, its
+   frames kept) and was deleted at the frame's end, from the host's frame callback (180 boots under the same load: no
+   crash). The fix is now BozoEngine's (TheBozos/BozoEngine#231, released in 0.7.23): the kernel keeps the threads and
+   frames a call took away until the dispatcher's next dispatch (`Kernel::releaseRetired`), and the port's override is
+   gone.
 8. **Main menu** (frame ~1250 with START at 400, 600 and 1000): the title, "PRESS START BUTTON", then NEW GAME /
    CONTINUE / OPTIONS.
 9. **New Game** (CROSS on NEW GAME): the code name registration screen (Ryu's ID card, the keyboard) on the resident
