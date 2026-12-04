@@ -42,6 +42,10 @@ namespace bofdq
         // back (1 boot in about 70, as START skipped the boot movie). The thread ends as ExitThread ends it (dormant, its
         // frames kept) and is deleted at the frame's end (deleteExitedThreads), when no dispatch holds it. The kernel
         // never reuses a thread id: the ids given out after it are the same.
+        // Fixed in BozoEngine itself (TheBozos/BozoEngine#231: the kernel keeps what a call took away until
+        // the next dispatch, Kernel::releaseRetired): built on such an engine, the port needs none of this.
+        template <typename K>
+        constexpr bool kEngineRetiresThreads = requires(K &k) { k.releaseRetired(); };
         std::vector<int32_t> g_exited;
 
         void exitDeleteThread(uint8_t *ram, R5900Context *ctx, Runtime *rt)
@@ -147,7 +151,8 @@ namespace bofdq
         r.registerFunction(0x116f70, returnOne); // sceCdPause (cd_move_pause)
         // sceVpu0Reset (dma_init): resets VIF0 and VU0 through their registers. VU0's programs are native: nothing to reset.
         r.registerFunction(0x103ea0, returnZero);
-        r.registerFunction(0x10c260, exitDeleteThread); // ExitDeleteThread: the thread deleted at the frame's end
+        if constexpr (!kEngineRetiresThreads<bozo::ee::Kernel>)
+            r.registerFunction(0x10c260, exitDeleteThread); // ExitDeleteThread: the thread deleted at the frame's end
         bofdq::gs::install(r); // the frame's packets read natively, the textures, the frame boundary
         bofdq::scshot::install(r); // the memory card's picture (Mc_scshot_send_to_memory)
         r.nativeGraphics(&nativeInstruction);

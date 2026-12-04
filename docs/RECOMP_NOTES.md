@@ -94,6 +94,11 @@ Each was a stop of the headless runner.
    callback). The kernel never reuses a thread id, so the ids given out after it are the same; a run's kernel and
    library call counts are unchanged (the override counter +1 a movie). After the fix, 180 boots under the same load:
    no crash.
+   The engine is fixed too (TheBozos/BozoEngine#231: the kernel keeps the threads and frames a call took away until
+   the dispatcher's next dispatch, `Kernel::releaseRetired`). The port's override is compiled only on an engine without
+   it (a `requires` on `releaseRetired`). Built on 0.7.3 + that commit (`BOZO_ENGINE_DIR`), the override is out (3113
+   overrides, not 3115), and 180 more boots ran with no crash. Once the pin moves to a release with it, the override
+   goes.
 8. **Main menu** (frame ~1250 with START at 400, 600 and 1000): the title, "PRESS START BUTTON", then NEW GAME /
    CONTINUE / OPTIONS.
 9. **New Game** (CROSS on NEW GAME): the code name registration screen (Ryu's ID card, the keyboard) on the resident
