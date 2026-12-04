@@ -1,0 +1,317 @@
+"""A battle without cheats in PCSX2 under the port's comparison seeds (runtime/bofdq_bot.cpp, BOFDQ_BOT_SEED=1 and
+BOFDQ_BOT_STAND=1), logged as the port logs it, for a turn-by-turn comparison of the two.
+
+The battle's rolls come from two generators: newlib's rand (a 64-bit LCG at _impure_ptr (0x2ac220) + 0xa8 in the
+game's memory; the port answers it natively, the same generator) and the game's own Rnd (x * 5 + 1 at 0x2bb1d4, which
+the damage uses). Both are called every frame, so the number of frames a menu waits would change every roll after it:
+both sides pin them, at each frame's start, to a seed that only changes when the battle's phase or acting unit does
+(the n-th change: splitmix64(n)). Here a frame's start is the wait after its draws: PCSX2 emulates a frame in a burst,
+then waits for the next vblank; once the generators have not changed for QUIET ms (8) the burst is over, and the
+writes go in that wait. The party's turns are decided from the battle's state alone (the port's
+seededTurn): an attack when an enemy is within reach and 10 AP are left (out of reach, a walk toward it first, the
+stick on 8 directions, unless --stand), else the turn's end (TRIANGLE, CIRCLE 20
+frames later); presses at 0 and 20 frames of each second from SETTLE frames after the last change.
+
+From a quick save (the port's `dumpcard`, on a card with ps2mc.py add): the LOAD screen (START taps until PCSX2's
+picture is the port's), the Temp Data loaded, Ryu walked to (TX, TZ) and CROSS pressed until the battle starts, its
+turns, until it is over.
+  python tools/pcsx2/pcsx2_seeded.py CARD.ps2 OUT.log --start-after LOAD.png --to 481 460 [--settle 60] [--minutes M]
+"""
+import argparse, math, os, subprocess, sys, time
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from PIL import Image
+from pcsx2_capture import PCSX2, ISO, window_of, grab, picture, distance
+from pine import Pine
+from vpad import VirtualPad
+from pcsx2_bot import (DATA, INI, ini_set, pcsx2_pids, set_full, f32, AREA, MODE, PX, PZ, YAW, WORK, ACTING, MEMBER,
+                       PARTY, PARTY_SIZE, ENEMIES, ENEMY_SIZE, ENEMY_COUNT, STATUS, STATUS_SIZE, STATUS_COUNT, SAVE,
+                       SAVE_SIZE)
+
+GAME_RANDOM, IMPURE = 0x2bb1d4, 0x2ac220
+MASK = (1 << 64) - 1
+
+
+def seed(n):
+    """The port's pin(): (rand's 64-bit state, Rnd's word) for the n-th change."""
+    z = (0x9e3779b97f4a7c15 * n) & MASK
+    z = ((z ^ (z >> 30)) * 0xbf58476d1ce4e5b9) & MASK
+    z = ((z ^ (z >> 27)) * 0x94d049bb133111eb) & MASK
+    return z ^ (z >> 31), z & 0xffffffff
+
+
+# The battle's state, read each frame for the seed: the party's HP, max HP and AP, every enemy's flag, HP and max HP
+DIGEST_READS = ([(SAVE + m * SAVE_SIZE + o, n) for m in range(4) for o, n in ((0x18, 4), (0x64, 4), (0x1c, 2))]
+                + [(STATUS + e * STATUS_SIZE + o, n) for e in range(STATUS_COUNT)
+                   for o, n in ((0, 1), (0x18, 4), (0x64, 4))])
+
+
+def digest(phase, acting, v):
+    """The port's digest(): FNV-1a over the phase, the unit acting, the party's HP and AP, the enemies' HP."""
+    h = 0xcbf29ce484222325
+    def mix(x):
+        nonlocal h
+        h = ((h ^ x) * 0x100000001b3) & MASK
+    mix(phase)
+    mix(acting)
+    for m in range(4):
+        if v[3 * m + 1]:
+            mix(v[3 * m])
+            mix(v[3 * m + 2])
+    for e in range(STATUS_COUNT):
+        b = 12 + 3 * e
+        if v[b] and v[b + 2]:
+            mix(v[b + 1])
+    return h
+
+
+class Seeded:
+    def __init__(self, pine, pad, to, settle, out, stand=False):
+        self.p, self.pad, self.to, self.settle, self.out, self.stand = pine, pad, to, settle, out, stand
+        self.count, self.key, self.since = 0, None, 0
+        self.frame = 0
+        self.random_at = (pine.read([(IMPURE, 4)])[0] & 0x1ffffff) + 0xa8
+        self.done = False
+
+    def log(self, text):
+        line = f'[pcsx2] frame {self.frame}, {text}'
+        print(line, flush=True)
+        self.out.write(line + '\n')
+        self.out.flush()
+
+    def pin(self, n):
+        state, low = seed(n)
+        self.p.write([(self.random_at, 8, state), (GAME_RANDOM, 4, low)])
+
+    def step(self):
+        """Once a frame, in the wait after its vblank."""
+        self.frame += 1
+        v = self.p.read([(MODE, 1), (WORK, 4), (ACTING, 4)] + DIGEST_READS)
+        mode, work, acting = v[:3]
+        phase, command, step = work & 0xff, (work >> 8) & 0xff, (work >> 16) & 0xff
+        acting &= 0x1ffffff
+        if mode != 3:
+            if self.key is not None and self.count:
+                self.done = True  # (the battle is over: the field again)
+            self.key = None
+            self.pin(0)
+            self.field()
+            return
+        key = (phase << 24) | acting
+        if key != self.key:
+            self.key, self.since = key, 0
+            self.count += 1
+            self.log_change(phase, acting)
+        else:
+            self.since += 1
+            if phase >= 9 and self.since > 600:  # (the results or the party's end, 10 s on: over)
+                self.done = True
+        self.pin(digest(phase, acting, v[3:]))
+        self.turn(phase, command, step, acting)
+
+    def log_change(self, phase, acting):
+        if PARTY <= acting < PARTY + 3 * PARTY_SIZE:
+            unit = f'p{(acting - PARTY) // PARTY_SIZE}'
+        elif ENEMIES <= acting < ENEMIES + ENEMY_COUNT * ENEMY_SIZE:
+            unit = f'e{(acting - ENEMIES) // ENEMY_SIZE}'
+        else:
+            unit = '-'
+        reads = [(SAVE + m * SAVE_SIZE + o, 4) for m in range(4) for o in (0x18, 0x64)]
+        reads += [(STATUS + e * STATUS_SIZE + o, n) for e in range(STATUS_COUNT) for o, n in ((0, 1), (0x18, 4), (0x64, 4))]
+        v = self.p.read(reads)
+        party = [str(v[2 * m]) for m in range(4) if v[2 * m + 1]]
+        enemies = [str(v[8 + 3 * e + 1]) for e in range(STATUS_COUNT) if v[8 + 3 * e] and v[8 + 3 * e + 2]]
+        self.log(f'battle {self.count}: phase {phase}, unit {unit}; HP {" ".join(party)} | {" ".join(enemies)}'.rstrip())
+
+    def field(self):
+        """As the port's talk: to (TX, TZ), CROSS every 20 frames within 6 units or once held short of it 20 frames
+        (someone's body in the way); the scene's messages read on with the same presses, until the battle."""
+        x, z, yaw = (f32(w) for w in self.p.read([(PX, 4), (PZ, 4), (YAW, 4)]))
+        dx, dz = self.to[0] - x, self.to[1] - z
+        lx = ly = 128
+        moved = (x - getattr(self, 'last_x', x)) ** 2 + (z - getattr(self, 'last_z', z)) ** 2
+        self.last_x, self.last_z = x, z
+        if dx * dx + dz * dz >= 25:
+            a = yaw - math.atan2(dx, dz)
+            lx, ly = int(round(128 + 127 * math.sin(a))), int(round(128 - 127 * math.cos(a)))
+            self.stuck = getattr(self, 'stuck', 0) + 1 if moved < 0.6 else 0
+        near = dx * dx + dz * dz < 36 or getattr(self, 'stuck', 0) > 20 or getattr(self, 'talked', False)
+        self.talked = near
+        if self.frame % 120 == 0:
+            mode = self.p.read([(MODE, 1)])[0]
+            print(f'[pcsx2] frame {self.frame}: field, at ({x:.1f}, {z:.1f}), mode {mode}, stick ({lx}, {ly}), '
+                  f'{"CROSS" if near else "walking"}', flush=True)
+        self.pad.set_full({'CROSS'} if near and self.frame % 20 < 4 else set(), lx, ly)
+
+    def turn(self, phase, command, step, acting):
+        """seededTurn's decisions; the results' screens (phase 9 on) read on with CROSS."""
+        press = None
+        if not (PARTY <= acting < PARTY + 3 * PARTY_SIZE):
+            press = 'CROSS' if phase >= 9 else None
+            self.pad.set_full({press} if press and self.frame % 30 < 6 else set(), 128, 128)
+            return
+        if phase == 4 and step == 2:
+            ux, uz = (f32(w) for w in self.p.read([(acting + 0x10, 4), (acting + 0x18, 4)]))
+            reads = []
+            for k in range(ENEMY_COUNT):
+                b = ENEMIES + k * ENEMY_SIZE
+                reads += [(b, 1), (b + 0x10, 4), (b + 0x18, 4)]
+            v = self.p.read(reads + [(MEMBER, 4)])
+            member = v[-1] & 0x1ffffff
+            best, nx, nz = 1e30, ux, uz
+            for k in range(ENEMY_COUNT):
+                if v[3 * k] & 1:
+                    px, pz = f32(v[3 * k + 1]), f32(v[3 * k + 2])
+                    d = (px - ux) ** 2 + (pz - uz) ** 2
+                    if d < best:
+                        best, nx, nz = d, px, pz
+            ap = self.p.read([(member + 0x1c, 2)])[0] if member else 0
+            gunner, caster = member == SAVE + 2 * SAVE_SIZE, member == SAVE + SAVE_SIZE
+            able, reach = not caster and ap >= 10, best <= (1600 if gunner else 256)
+            attack = able and reach
+            # Out of reach: toward the nearest enemy, the stick on one of 8 directions, until within reach, under 10
+            # AP or held 30 frames (the port's seededTurn).
+            if self.since < getattr(self, 'walk_since', 0):
+                self.held, self.walk_at = 0, (ux, uz)
+            if self.since <= getattr(self, 'walk_since', -1):  # (a turn's first look: its decision logged)
+                self.mode = -1
+            self.walk_since = self.since
+            # The decision's inputs, logged when it changes (as the port's "decide" lines)
+            held = getattr(self, 'held', 0)
+            mode = 0 if able and not reach and not self.stand and held <= 30 else 1 if attack else 2
+            if self.since >= self.settle and mode != getattr(self, 'mode', -1):
+                self.log(f'decide: at ({ux:.1f}, {uz:.1f}), nearest {best:.0f}, AP {ap}, held {held}: '
+                         + ('walk', 'attack', 'end')[mode])
+                self.mode = mode
+            if able and not reach and not self.stand and getattr(self, 'held', 0) <= 30 and self.since >= self.settle:
+                lx0, lz0 = getattr(self, 'walk_at', (ux, uz))
+                self.held = self.held + 1 if (ux - lx0) ** 2 + (uz - lz0) ** 2 < 1e-4 else 0
+                self.walk_at = (ux, uz)
+                yaw = f32(self.p.read([(YAW, 4)])[0])
+                quarter = math.pi / 4
+                a = yaw - math.atan2(nx - ux, nz - uz)
+                q = math.floor(a / quarter + 0.5) * quarter
+                self.pad.set_full(set(), int(math.floor(128 + 127 * math.sin(q) + 0.5)),
+                                  int(math.floor(128 - 127 * math.cos(q) + 0.5)))
+                return
+            # (Turn End's list opens over the move phase, the battle's work unchanged: End move, CIRCLE, 20 frames on)
+            press = 'CIRCLE' if attack or self.since % 60 >= 20 else 'TRIANGLE'
+        elif phase == 5 and step == 2 and (command <= 2 or command == 6):
+            press = 'CIRCLE'
+        elif phase == 6:
+            press = 'CIRCLE'
+        ok = press and self.since >= self.settle and (self.since % 60 < 6 or 20 <= self.since % 60 < 26)
+        self.pad.set_full({press} if ok else set(), 128, 128)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('card'); ap.add_argument('out')
+    ap.add_argument('--start-after', required=True)
+    ap.add_argument('--to', type=float, nargs=2, required=True)
+    ap.add_argument('--settle', type=int, default=60)
+    ap.add_argument('--minutes', type=float, default=30)
+    ap.add_argument('--quiet', type=float, default=8.0)
+    ap.add_argument('--stand', action='store_true', help='no walk in the battle (BOFDQ_BOT_STAND=1)')
+    a = ap.parse_args()
+    if pcsx2_pids():  # (every PCSX2 gets the virtual pad's presses: one run at a time, whatever its data folder)
+        sys.exit('another PCSX2 is running: not starting')
+    if not os.path.exists(INI):
+        sys.exit(f'no PCSX2 data folder at {DATA} (tools/pcsx2/README.md: make one)')
+    card = os.path.abspath(a.card)
+    old = ini_set({('EmuCore', 'EnablePINE'): 'true', ('Folders', 'MemoryCards'): os.path.dirname(card),
+                   ('MemoryCards', 'Slot1_Filename'): os.path.basename(card), ('MemoryCards', 'Slot2_Enable'): 'false',
+                   ('EmuCore', 'McdFolderAutoManage'): 'false'})
+    target = Image.open(a.start_after).convert('RGB')
+    proc = None
+    try:
+        with VirtualPad() as pad, open(a.out, 'w') as out:
+            pad.set_full = lambda names, lx, ly: set_full(pad, names, lx, ly)
+            time.sleep(1)
+            proc = subprocess.Popen([PCSX2, '-datapath', DATA, '-batch', '-nofullscreen', '-fastboot', '--',
+                                     os.path.abspath(ISO)])
+            t0 = time.perf_counter()
+            h, loaded, bot, pine = None, None, None, None
+            next_capture, next_tap, next_check = t0 + 1, t0 + 10, t0 + 5
+            last_values, last_change, last_step, burst, quiet = None, 0.0, 0.0, False, a.quiet / 1000
+            calibration, bot_at = None, 0.0
+            while time.perf_counter() - t0 < a.minutes * 60:
+                now = time.perf_counter()
+                if now >= next_check:  # another PCSX2 started (it would get this pad's presses): this run stops
+                    next_check = now + 5
+                    others = pcsx2_pids() - {proc.pid}
+                    if others:
+                        print(f'another PCSX2 started ({sorted(others)}): stopping this run', flush=True)
+                        break
+                if loaded is None:
+                    if now >= next_capture:
+                        next_capture += 0.5
+                        h = window_of(proc.pid) if h is None else h
+                        im = grab(h) if h else None
+                        if im is None or im.size[1] < 100:
+                            h = window_of(proc.pid)
+                            im = grab(h) if h else None
+                        if im is not None and distance(picture(im), target) < 6:
+                            loaded = now
+                            print(f'the LOAD screen at {(now - t0):.1f} s', flush=True)
+                    if loaded is None and now >= next_tap:
+                        pad.set({'START'}); time.sleep(0.1); pad.set(()); next_tap = now + 1.5
+                    time.sleep(0.01)
+                    continue
+                since = int((now - loaded) * 60)
+                if pine is None:
+                    pine = Pine()
+                if bot is None:
+                    # The Temp Data's panel (DOWN), its question (CROSS), then LEFT (Yes) and CROSS every 1.5 s until the
+                    # game is in an area (the question's cursor starts on No; a press may be missed).
+                    if since < 200:
+                        pad.set({n for f, n in [(54, 'DOWN'), (109, 'CROSS')] if f <= since < f + 6})
+                    else:
+                        k = (since - 200) % 90
+                        pad.set({'LEFT'} if k < 6 else {'CROSS'} if 45 <= k < 51 else set())
+                        if since % 60 == 0 and pine.read([(AREA, 2)])[0] not in (0, 0xffff) and \
+                                pine.read([(MODE, 1)])[0] == 0:
+                            pad.set(())
+                            bot = Seeded(pine, pad, a.to, a.settle, out, a.stand)
+                            bot_at, calibration = now, []
+                            print(f'loaded at {(now - t0):.1f} s', flush=True)
+                    time.sleep(0.005)
+                    continue
+                # The frames: each one's draws come in a burst (PCSX2 emulates a frame at once, then waits for the next
+                # vblank); a burst over (QUIET with no change to either generator) is the frame's end, where the step
+                # writes. A wait with no draws at all (25 ms) is a frame too.
+                values = tuple(pine.read([(bot.random_at, 8), (GAME_RANDOM, 4)]))
+                if calibration is not None:
+                    # 5 s at first, nothing pressed or written: the gaps between changes, which show the bursts.
+                    if values != last_values:
+                        if last_values is not None:
+                            calibration.append(now - last_change)
+                        last_values, last_change = values, now
+                    if now - bot_at > 5:
+                        calibration.sort()
+                        short = [g for g in calibration if g < 0.008]
+                        print(f'calibrated: {len(calibration)} changes; gaps under 8 ms: {len(short)}, the longest '
+                              f'{(short[-1] if short else 0) * 1000:.2f} ms; over: '
+                              f'{" ".join(f"{g * 1000:.1f}" for g in calibration[len(short):len(short) + 12])} ...',
+                              flush=True)
+                        calibration = None
+                    time.sleep(0.0002)
+                    continue
+                if values != last_values:
+                    last_values, last_change, burst = values, now, True
+                elif (burst and now - last_change >= quiet) or (not burst and now - last_step >= 0.025):
+                    burst, last_step = False, now
+                    bot.step()
+                    if bot.done:
+                        print('the battle is over', flush=True)
+                        break
+                    last_values = tuple(pine.read([(bot.random_at, 8), (GAME_RANDOM, 4)]))
+                time.sleep(0.0005)
+    finally:
+        if proc:
+            proc.kill()
+        ini_set(old)
+    print('done', a.out)
+
+
+if __name__ == '__main__':
+    main()

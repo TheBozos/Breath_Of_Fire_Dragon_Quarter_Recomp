@@ -1,0 +1,29 @@
+# Tantra's battle without cheats, for the comparison with PCSX2 (tools/pcsx2/pcsx2_seeded.py). From the boot, with
+# --card-dir holding a quick save beside Tantra in IndustTwo (X038: the route's checkpoint r6_x038, its body examined
+# and that scene over, Ryu walked to (495, 470), the camp menu's Quit; tools/pcsx2/README.md). The Temp Data loaded
+# (START x4, DOWN, CROSS, LEFT, CROSS: as tools/pcsx2/scripts/battle.pad), Tantra talked to, his battle, played with
+# BOFDQ_BOT_SEED=1 BOFDQ_BOT_JITTER=60 (runtime/bofdq_bot.h).
+cheat hp off
+cheat kills off
+cheat ap off
+cheat dcounter off
+wait 400
+press START 6
+wait 87
+press START 6
+wait 87
+press START 6
+wait 87
+press START 6
+wait 163
+press DOWN 6
+wait 43
+press CROSS 6
+wait 123
+press LEFT 6
+wait 33
+press CROSS 6
+control 6000
+talk 481 460 4000
+play 60000
+end

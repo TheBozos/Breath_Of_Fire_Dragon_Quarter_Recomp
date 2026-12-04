@@ -34,6 +34,13 @@
 // BOFDQ_BOT_EXIT=1 ends the run 2 s after the script ends or stops; BOFDQ_BOT_STATES=<dir>: a relative `save` path is
 // under it (tools/bot/route/: the story's legs).
 // BOFDQ_BOT_TRACE=1 logs the walk each frame and a battle's state each second (BOFDQ_BOT_TRACE_BATTLE=1: every 5 frames).
+// The comparison of a battle with PCSX2 (tools/pcsx2/pcsx2_seeded.py): BOFDQ_BOT_SEED=1 logs each change of a battle's
+// phase or acting unit with every unit's HP ("battle N: ..."), pins the game's two random generators (the engine's
+// rand, the game's Rnd at 0x2bb1d4) at every frame's start to splitmix64 of a digest of the battle's state (the phase,
+// the unit acting, every unit's HP, the party's AP), and plays the party's turns by the battle's state alone (an attack
+// within reach, a walk toward the nearest enemy on 8 directions, the turn's end), pressing from BOFDQ_BOT_JITTER frames
+// after each change (0; the comparisons use 60); BOFDQ_BOT_STAND=1: no walk. Each turn's decision is logged ("decide:
+// ...": where the unit stands, the nearest enemy's squared distance, its AP). BOFDQ_BOT_RNG=1 logs the draws per frame.
 // Each step logs "[bofdq:bot]"; a step that times out logs why and the bot stops (the run goes on idle), unless it is
 // written with a "?" (go?, exit?, ...): then the script goes on.
 #pragma once

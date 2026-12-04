@@ -438,6 +438,54 @@ chapter 30; his key where he stood, (770, 750): "Obtained D-Key." (key item 5).
   move phase, R2 held, CIRCLE half a second later; at the target, released 20 frames, CIRCLE held N frames
   (`tools/bot/chetyre.bot`: 3000, from the battle to the ending). Short taps of L2 / R2 did nothing (the first tries).
 
+## A battle without cheats, turn by turn against PCSX2
+
+The route's battles run under cheats; this compares one without any, number for number, with PCSX2: Tantra in
+IndustTwo (X038), from a quick save beside him (`tools/bot/tantra_seeded.bot` in the port,
+`tools/pcsx2/pcsx2_seeded.py` in PCSX2). Each side logs every change of the battle's phase or acting unit with every
+unit's HP, and the two logs are diffed.
+
+Making the same battle happen on both took three things:
+- **The random numbers.** There are two generators. newlib's `rand` (0x201c50, a 64-bit LCG) is answered natively by
+  the engine (`Libraries::rand`, the same generator), so its state is the engine's, not the game's `_impure_ptr + 0xa8`.
+  The damage instead uses the game's own `Rnd` (0x156470: x * 5 + 1 at 0x2bb1d4; `Rnd2` takes its low 31 bits).
+  Both are drawn on almost every frame, menus' waits included, so a press a frame later changes every roll after it.
+  Both sides therefore pin both generators, at each frame's start, to splitmix64 of a digest of the battle's state:
+  FNV-1a over the phase, the acting unit, every unit's HP and the party's AP (`BOFDQ_BOT_SEED=1`). A first version
+  seeded with a count of the battle's changes instead, and one PCSX2 run then missed a state that lasted a single frame
+  ("phase 3, unit p1" between Nina's turn and Tantra's). From there its count stayed one behind, and every roll after
+  it differed. With the digest, the same state gives the same seed whichever frames a side saw.
+- **The turns.** The party's choices are made from the battle's state alone, never from how long a menu has waited:
+  an attack when an enemy is within reach and 10 AP are left, otherwise a walk toward the nearest enemy (the stick on
+  8 directions, so C++ floats and Python doubles pick the same) or the turn's end. A press may come only 60 frames
+  after a change and never during an attack. A press inside an attack chains the next one, and the hit then depends
+  on the frame it came in. The port against itself, with presses 45 or 100 frames after each change, plays the same
+  battle to the HP (212 changes, to the results); with the digest seed, Tantra standing at 45 and 60 frames: 133
+  changes, the same.
+- **PCSX2's frames.** PINE reads and writes memory while PCSX2 runs, with no frame sync. PCSX2 emulates a frame in a
+  burst and then waits for the next vblank: each frame's draws come as one or two bursts (gaps up to 7 ms), then about
+  13 ms of quiet. The script writes the seeds and the pad once nothing has changed for 8 ms, and checks those timings
+  for 5 s after the load. (The counter its vblank handler keeps at 0x2bb2c8 does not tick there.)
+
+Tantra, the party standing (`--stand`, `BOFDQ_BOT_STAND=1`): 133 changes, **identical on both sides**. Matching
+were Tantra's moves and his hits (11, 6 and 10 HP on the three at a round's start, then 59 on Ryu, 100 on Lin, 75 on
+Nina, ...). So were Lin's death at change 74, Ryu's at 100, Nina's at 132, and the party's end at change 133. (The
+count-seeded version before it: 120 changes, identical too.)
+
+With the party walking (out of reach: toward the nearest enemy on the stick; the count-seeded run), the two sides
+match for 140 changes:
+Lin walks into range and shoots Tantra from 1300 down to 1215, his hits on the party are the same, and so are his
+heals. Then they part, and not because of the game. The virtual pad reaches PCSX2 with a delay of a frame or so, and
+Lin's first walk lasted 9 frames there against the port's 8, plus a little more after the release. She stopped 0.8
+units further on ((442.4, 465.3) against (441.6, 465.2)), having spent 1 AP more. Every shot costs 10 AP, so after 13
+shots she has 9 AP left in PCSX2 against 10 in the port. The policy (an attack needs 10) then ends her turn in PCSX2
+and shoots in the port, and the two battles differ from there. Each turn's decision, with the unit's position, the
+nearest enemy's squared distance and the AP, is logged on both sides ("decide: ..."). The party's starting places
+also follow where Ryu stopped on the field, which the stick's timing sets to within a unit: Nina at (427.4, 451.6) in
+PCSX2 against (427.5, 451.7), and at (427.8, 451.7) with Ryu sent 2 units aside. This was harmless standing, but a
+walk's distance cannot be made the same through a virtual pad. Exact walking would need the pad's input written in
+PCSX2's memory, frame by frame, as the seeds are.
+
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
 SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,

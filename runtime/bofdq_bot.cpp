@@ -561,6 +561,95 @@ namespace bofdq::bot
         // the turn's AP less what the walk cost.
         constexpr uint32_t kBattleMember = 0x2bb144, kBattleWork = 0x550ee0; // (+0 the phase: 4 move, 5 a command; +1 the
         // command: 0..2 the attacks, 6 Turn End, 9 run away; +2 its step: 2 the move phase waiting for the pad)
+        // A party turn with BOFDQ_BOT_SEED (the comparison's battles): decided by the battle's state alone, never by
+        // how long a menu has waited, so the same battle takes the same turns whatever the frames between presses. One
+        // press (6 frames) at a time, `settled` frames after the last change of phase or unit (BOFDQ_BOT_JITTER), at 0
+        // and 20 frames of each second while nothing changes:
+        //   the move phase waiting (4, step 2): CIRCLE (the attack's list) with 10 AP or more and an enemy within reach
+        //     (16 units; Lin 40), Nina never; out of reach a walk toward it first (below); else TRIANGLE (Turn End's list), CIRCLE 20 frames later (End move);
+        //   an attack's list (5, command 0..2, step 2): CIRCLE, its first skill; Turn End's (5, command 6): CIRCLE, End move;
+        //   the target (6): CIRCLE.
+        void seededTurn(const uint8_t *ram, uint64_t t, uint32_t acting, uint64_t settled)
+        {
+            release();
+            const uint8_t phase = ram[kBattleWork], command = ram[kBattleWork + 1], step = ram[kBattleWork + 2];
+            const uint64_t since = settled; // (frames since the last change; the jitter's wait is over)
+            uint16_t press = 0;
+            if (phase == 4 && step == 2)
+            {
+                const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
+                float best = 1e30f, nx = x, nz = z;
+                for (uint32_t k = 0; k < kBattleEnemyCount; ++k)
+                {
+                    const uint32_t b = kBattleEnemies + kBattleEnemySize * k;
+                    if ((ram[b] & 1) == 0)
+                        continue;
+                    const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
+                    const float d = (px - x) * (px - x) + (pz - z) * (pz - z);
+                    if (d < best)
+                        best = d, nx = px, nz = pz;
+                }
+                const uint32_t member = read32(ram, kBattleMember) & 0x1ffffffu;
+                const uint32_t ap = member ? read16(ram, member + 0x1c) : 0;
+                const bool gunner = member == 0x765340u + 2u * 0x118u, caster = member == 0x765340u + 0x118u;
+                const bool able = !caster && ap >= 10, reach = best <= (gunner ? 1600.0f : 256.0f);
+                const bool attack = able && reach;
+                // Out of reach: toward the nearest enemy (unless BOFDQ_BOT_STAND=1), the stick on one of 8 directions
+                // (the other side's arithmetic, in doubles, then picks the same), until within reach, under 10 AP or
+                // held 30 frames (the move's ring, someone in the way).
+                static const bool stand = [] { const char *e = std::getenv("BOFDQ_BOT_STAND"); return e && *e == '1'; }();
+                static uint64_t s_lastSince = 0;
+                static int s_held = 0;
+                static float s_lastX = 0, s_lastZ = 0;
+                static int s_mode = -1;
+                if (since < s_lastSince)
+                    s_held = 0, s_lastX = x, s_lastZ = z;
+                if (since <= s_lastSince) // (a turn's first look: its decision logged)
+                    s_mode = -1;
+                s_lastSince = since;
+                // The decision's inputs, logged when it changes (a comparison's divergence traced to its cause)
+                const int mode = able && !reach && !stand && s_held <= 30 ? 0 : attack ? 1 : 2;
+                if (mode != s_mode)
+                {
+                    char text[160];
+                    std::snprintf(text, sizeof text, "decide: at (%.1f, %.1f), nearest %.0f, AP %u, held %d: %s", x, z,
+                                  best, ap, s_held, mode == 0 ? "walk" : mode == 1 ? "attack" : "end");
+                    std::printf("[bofdq:bot] frame %llu, %s\n", (unsigned long long)g_frame, text);
+                    s_mode = mode;
+                }
+                if (able && !reach && !stand && s_held <= 30)
+                {
+                    const float mx = x - s_lastX, mz = z - s_lastZ;
+                    s_held = mx * mx + mz * mz < 1e-4f ? s_held + 1 : 0;
+                    s_lastX = x, s_lastZ = z;
+                    const float quarter = 0.785398163f;
+                    const float a = g_yaw - std::atan2(nx - x, nz - z);
+                    const float q = std::floor(a / quarter + 0.5f) * quarter;
+                    g_lx.store(static_cast<uint8_t>(std::lround(128 + 127 * std::sin(q))), std::memory_order_relaxed);
+                    g_ly.store(static_cast<uint8_t>(std::lround(128 - 127 * std::cos(q))), std::memory_order_relaxed);
+                    g_steered = true;
+                    g_buttons.store(0, std::memory_order_relaxed);
+                    return;
+                }
+                // (Turn End's list opens over the move phase, the battle work unchanged: its End move, CIRCLE, 20
+                // frames after the TRIANGLE)
+                press = attack ? kPadCircle : since % 60 >= 20 ? kPadCircle : kPadTriangle;
+            }
+            else if (phase == 5 && step == 2 && (command <= 2 || command == 6))
+                press = kPadCircle;
+            else if (phase == 6)
+                press = kPadCircle;
+            g_buttons.store(press && (since % 60 < 6 || (since % 60 >= 20 && since % 60 < 26)) ? press : 0,
+                            std::memory_order_relaxed);
+            if (std::getenv("BOFDQ_BOT_TRACE") && t % 15 == 0)
+            {
+                char text[120];
+                std::snprintf(text, sizeof text, "seeded turn: work %02x %02x %02x %02x, since %llu, press %04x", phase,
+                              command, step, ram[kBattleWork + 3], (unsigned long long)since, unsigned(press));
+                log("", text);
+            }
+        }
+
         void battleInput(const uint8_t *ram, uint64_t t)
         {
             static uint32_t s_acting = 0;
@@ -569,6 +658,25 @@ namespace bofdq::bot
             static int s_held = 0;
             const uint32_t acting = read32(ram, kBattleActing) & 0x1ffffffu;
             static uint64_t s_enemySince = 0;
+            // BOFDQ_BOT_JITTER=N: nothing pressed for N frames after each change of the battle's phase or unit (the
+            // presses later than they would be: with BOFDQ_BOT_SEED the battle must play out the same).
+            static const long jitter = [] { const char *e = std::getenv("BOFDQ_BOT_JITTER"); return e ? std::atol(e) : 0L; }();
+            static uint32_t s_jitterKey = ~0u;
+            static uint64_t s_jitterAt = 0;
+            const uint32_t jitterKey = (static_cast<uint32_t>(ram[kBattleWork]) << 24) | acting;
+            if (jitterKey != s_jitterKey)
+                s_jitterKey = jitterKey, s_jitterAt = t;
+            // With BOFDQ_BOT_SEED, nothing pressed during an attack either (phases 7 and 8: a press there chains the next
+            // attack, whose hit then depends on the frame it came in): one attack at a time, each from a settled stance.
+            static const bool seeded = [] { const char *e = std::getenv("BOFDQ_BOT_SEED"); return e && *e == '1'; }();
+            const bool attacking = ram[kBattleWork] == 7 || ram[kBattleWork] == 8;
+            if ((jitter > 0 && t - s_jitterAt < static_cast<uint64_t>(jitter)) ||
+                (seeded && attacking && acting >= kBattleParty && acting < kBattleParty + 3 * kBattlePartySize))
+            {
+                release();
+                g_buttons.store(0, std::memory_order_relaxed);
+                return;
+            }
             // A notice over the battle ("Victory Conditions: Eliminate all enemies while protecting Nina.", "Return to
             // game": Nina's ward in Trinity) or a scene's message inside it ("That child is proof of the government's
             // dark deeds!") holds it at a turn's start (phase 2): over 10 s there, CROSS and START, one each 2 s (START
@@ -592,13 +700,18 @@ namespace bofdq::bot
                 release();
                 if (s_acting != 0 || s_enemySince == 0)
                     s_enemySince = t;
-                const bool waiting = t - s_enemySince > 600;
+                const bool waiting = t - s_enemySince > 600 && !seeded;
                 g_buttons.store((ram[kBattleWork] >= 9 && t % 30 < 6) || (waiting && t % 60 < 6) ? kPadCross : 0,
                                 std::memory_order_relaxed);
                 s_acting = 0; // (the same member's next turn: a turn of its own)
                 return;
             }
             s_enemySince = 0;
+            if (seeded)
+            {
+                seededTurn(ram, t, acting, t - s_jitterAt);
+                return;
+            }
             const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
             if (ram[kBattleWork] <= 3) // (a turn's start: the same member's next turn too, with no enemy's between)
                 s_acting = 0;
@@ -638,7 +751,11 @@ namespace bofdq::bot
             // Nina (Save_work's second record) only ends her turns: her attacks are Magic Circles, set on free ground
             // ("Can't set Magic Circle. Space already occupied." over an enemy); Ryu and Bosch do the fighting.
             const bool caster = member == 0x765340u + 0x118u;
-            const bool ending = (age >= 60 && (ap < 10 || caster)) || age >= 600 || (s_held > 60 && !reach);
+            // BOFDQ_BOT_STAND=1: no walk; a unit attacks what is within its reach, else ends its turn (the enemies come
+            // to it): the same turns on both sides of a comparison, the walks' frames not counted.
+            static const bool stand = [] { const char *e = std::getenv("BOFDQ_BOT_STAND"); return e && *e == '1'; }();
+            const bool ending = (age >= 60 && (ap < 10 || caster)) || age >= 600 || (s_held > 60 && !reach) ||
+                                (stand && !reach);
             if (s_held > 60 && !reach)
                 s_skip = target; // (the next turns go for another)
             // A target that cannot be taken (phase 6, the select, for 2.5 s): cancelled with TRIANGLE.
@@ -649,7 +766,7 @@ namespace bofdq::bot
                 s_selectAt = 0;
             const bool selectHeld = s_selectAt && t - s_selectAt > 150;
             // (Lin walks to 20 units: at 29.5 in Nina's ward her shot did not go off, the skill list opened and closed)
-            if (!ending && best > (gunner ? 400.0f : 64.0f) && s_held <= 60)
+            if (!ending && !stand && best > (gunner ? 400.0f : 64.0f) && s_held <= 60)
             {
                 const float mx = x - s_lastX, mz = z - s_lastZ;
                 s_held = age > 30 && mx * mx + mz * mz < 1e-4f ? s_held + 1 : 0;
@@ -821,12 +938,125 @@ namespace bofdq::bot
         return true;
     }
 
+    // The game's random numbers: newlib's rand (0x201c50), a 64-bit LCG (x * 0x5851f42d4c957f2d + 1, one step a call).
+    // The engine answers rand and srand natively (Libraries::rand, the same generator): its state is the engine's, not the
+    // game's _impure_ptr + 0xa8, which stays as it was. BOFDQ_BOT_RNG=1 logs, each battle frame, how many calls the frame
+    // made (the steps from last frame's state, up to 4096) with the battle work's phase, command and step.
+    constexpr uint32_t kGameRandom = 0x2bb1d4;
+    uint64_t randomState(const uint8_t *)
+    {
+        return g_host ? g_host->libraries().rand.state : 0;
+    }
+    void traceRandom(const uint8_t *ram)
+    {
+        static const bool on = [] { const char *e = std::getenv("BOFDQ_BOT_RNG"); return e && *e == '1'; }();
+        static const bool seeding = [] { const char *e = std::getenv("BOFDQ_BOT_SEED"); return e && *e == '1'; }();
+        if (!on && !seeding)
+            return;
+        static uint64_t s_last = 0;
+        static int s_since = 0; // (calls since the battle's last change)
+        const uint64_t now = randomState(ram);
+        int calls = 0;
+        for (uint64_t v = s_last; v != now && calls <= 4096; ++calls)
+            v = v * 0x5851f42d4c957f2dull + 1;
+        s_last = now;
+        s_since += calls;
+        const bool battle = (read16(ram, kGameMode) & 0xffu) == 3;
+        static uint32_t s_key = ~0u, s_count = 0;
+        // The seed: the battle's state digested (FNV-1a over the phase, the unit acting, every unit's HP and the party's
+        // AP), 0 in the field: the same state the same seed on both sides, whatever frames a side's count of the
+        // changes missed (PCSX2's frame detection can miss a state that lasts one frame).
+        auto digest = [&] {
+            uint64_t h = 0xcbf29ce484222325ull;
+            auto mix = [&](uint32_t v) { h = (h ^ v) * 0x100000001b3ull; };
+            mix(ram[kBattleWork]);
+            mix(read32(ram, kBattleActing) & 0x1ffffffu);
+            for (uint32_t k = 0; k < 4; ++k)
+                if (read32(ram, 0x765340 + 0x118 * k + 0x64))
+                    mix(read32(ram, 0x765340 + 0x118 * k + 0x18)), mix(read16(ram, 0x765340 + 0x118 * k + 0x1c));
+            for (uint32_t k = 0; k < 20; ++k)
+            {
+                const uint32_t b = 0x7cf9c0 + 0x118 * k;
+                if (ram[b] && read32(ram, b + 0x64))
+                    mix(read32(ram, b + 0x18));
+            }
+            return h;
+        };
+        auto pin = [&](uint64_t n) {
+            if (!seeding || !g_host)
+                return;
+            uint64_t z = 0x9e3779b97f4a7c15ull * n; // (splitmix64)
+            z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+            z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+            g_host->libraries().rand.state = s_last = z ^ (z >> 31);
+            // And the game's own generator, which the damage uses (Rnd, 0x156470: x * 5 + 1 at gp - 0x6d9c, 0x2bb1d4;
+            // Rnd2 its low 31 bits): the seed's low word. (`ram` is the game's memory: written here at a frame's
+            // start, as the engine's state above.)
+            const uint32_t low = static_cast<uint32_t>(z);
+            std::memcpy(const_cast<uint8_t *>(ram) + kGameRandom, &low, 4);
+        };
+        if (!battle)
+        {
+            s_key = ~0u;
+            pin(0); // (the field too: a scene's rolls before its battle the same on both sides)
+            return;
+        }
+        // A change of the battle's phase or of the unit acting: logged with every unit's HP (the comparison with PCSX2
+        // reads these lines), and with BOFDQ_BOT_SEED=1 the generator reseeded, the same seed for the same change on
+        // both sides: from there the rolls do not depend on how many frames a menu waited for its press.
+        const uint32_t acting = read32(ram, kBattleActing) & 0x1ffffffu;
+        const uint32_t key = (static_cast<uint32_t>(ram[kBattleWork]) << 24) | acting;
+        if (key != s_key)
+        {
+            s_key = key;
+            ++s_count;
+            std::string text;
+            char item[48];
+            std::snprintf(item, sizeof item, "battle %u: phase %u, unit ", s_count, ram[kBattleWork]);
+            text += item;
+            if (acting >= kBattleParty && acting < kBattleParty + 3 * kBattlePartySize)
+                std::snprintf(item, sizeof item, "p%u", (acting - kBattleParty) / kBattlePartySize);
+            else if (acting >= kBattleEnemies && acting < kBattleEnemies + kBattleEnemyCount * kBattleEnemySize)
+                std::snprintf(item, sizeof item, "e%u", (acting - kBattleEnemies) / kBattleEnemySize);
+            else
+                std::snprintf(item, sizeof item, "-");
+            text += item;
+            std::snprintf(item, sizeof item, ", %d calls; HP", s_since);
+            text += item;
+            for (uint32_t k = 0; k < 4; ++k)
+                if (read32(ram, 0x765340 + 0x118 * k + 0x64))
+                {
+                    std::snprintf(item, sizeof item, " %u", read32(ram, 0x765340 + 0x118 * k + 0x18));
+                    text += item;
+                }
+            text += " |";
+            for (uint32_t k = 0; k < 20; ++k)
+            {
+                const uint32_t b = 0x7cf9c0 + 0x118 * k;
+                if (ram[b] && read32(ram, b + 0x64))
+                {
+                    std::snprintf(item, sizeof item, " %u", read32(ram, b + 0x18));
+                    text += item;
+                }
+            }
+            std::printf("[bofdq:bot] frame %llu, %s\n", (unsigned long long)g_frame, text.c_str());
+            s_since = 0;
+        }
+        // The seed: the same at every frame's start while the battle's state is (a roll made in the frame of a press,
+        // the target's confirm, would otherwise depend on how long the menu waited).
+        pin(digest());
+        if (on && calls)
+            std::printf("[bofdq:bot] frame %llu, rng: +%d, work %02x %02x %02x\n", (unsigned long long)g_frame,
+                        std::min(calls, 4096), ram[kBattleWork], ram[kBattleWork + 1], ram[kBattleWork + 2]);
+    }
+
     void noteControl() { g_lastControl = g_frame; }
     bool finished() { return g_finished; }
 
     void frame(uint8_t *ram, uint64_t frameNumber)
     {
         g_frame = frameNumber;
+        traceRandom(ram);
         const float x = readF(ram, kPlayerX), z = readF(ram, kPlayerZ);
         g_yaw = readF(ram, kCameraYaw);
         learn(x, z);
