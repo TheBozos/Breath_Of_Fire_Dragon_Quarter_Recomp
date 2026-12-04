@@ -63,6 +63,7 @@ namespace bofdq::bot
         std::vector<Step> g_steps;
         size_t g_step = 0;
         uint64_t g_frame = 0, g_stepStart = 0, g_lastControl = 0, g_battleOver = 0;
+        bool g_touched = false, g_fought = false; // (the touch step's move made; a battle seen by fight, await, touch)
         bool g_begun = false, g_finished = false, g_stopped = false;
         int g_counter = 0;
         bool g_inBattle = false;
@@ -639,6 +640,8 @@ namespace bofdq::bot
                 press = kPadCircle;
             else if (phase == 6)
                 press = kPadCircle;
+            else if (phase >= 9) // (the results, a victory's: read on, as after an enemy's turn)
+                press = kPadCross;
             g_buttons.store(press && (since % 60 < 6 || (since % 60 >= 20 && since % 60 < 26)) ? press : 0,
                             std::memory_order_relaxed);
             if (std::getenv("BOFDQ_BOT_TRACE") && t % 15 == 0)
@@ -997,6 +1000,30 @@ namespace bofdq::bot
         };
         if (!battle)
         {
+            if (s_key != ~0u && seeding)
+            {
+                // The battle's outcome, on the first frame back in the field: each member's level (+0x1e), EXP (+0x20),
+                // HP and the stats a level raises (+0x64..+0x70), and the words a won battle changed besides (counts,
+                // the items: found by a diff of the memory before and after one)
+                std::string text = "rewards:";
+                char item[96];
+                for (uint32_t k = 0; k < 4; ++k)
+                {
+                    const uint32_t b = 0x765340 + 0x118 * k;
+                    if (!read32(ram, b + 0x64))
+                        continue;
+                    std::snprintf(item, sizeof item, " [L%u EXP %u HP %u/%u %08x %08x %08x]", read16(ram, b + 0x1e),
+                                  read32(ram, b + 0x20), read32(ram, b + 0x18), read32(ram, b + 0x64), read32(ram, b + 0x68),
+                                  read32(ram, b + 0x6c), read32(ram, b + 0x70));
+                    text += item;
+                }
+                for (uint32_t a : {0x7657b0u, 0x765c48u, 0x766570u, 0x766940u, 0x76699cu, 0x7669a0u, 0x766dfcu})
+                {
+                    std::snprintf(item, sizeof item, " %08x", read32(ram, a));
+                    text += item;
+                }
+                std::printf("[bofdq:bot] frame %llu, %s\n", (unsigned long long)g_frame, text.c_str());
+            }
             s_key = ~0u;
             pin(0); // (the field too: a scene's rolls before its battle the same on both sides)
             return;
@@ -1090,6 +1117,7 @@ namespace bofdq::bot
         {
             g_begun = true;
             g_stepStart = g_frame;
+            g_touched = g_fought = false;
             g_stuck = 0;
             g_tryDir = 0;
             g_path.clear();
@@ -1239,22 +1267,59 @@ namespace bofdq::bot
             if (age > 36000)
                 next("time up");
         }
-        else if (s.op == "fight")
+        else if (s.op == "touch" && mode != 3 && !g_touched)
+        {
+            // Ryu put on enemy K (Hito_w) on the first frame he stands at (X, Z), the place a quick save's load puts
+            // him: the battle begins by its contact, with no input in the field (the same frame on both sides of a
+            // comparison); then as await.
+            release();
+            const uint32_t b = kHito + kHitoSize * static_cast<uint32_t>(argInt(s, 0, 0));
+            const float x = readF(ram, kPlayerX), z = readF(ram, kPlayerZ);
+            if (ram[b] == 3 && std::fabs(x - argFloat(s, 1, 0)) < 0.01f && std::fabs(z - argFloat(s, 2, 0)) < 0.01f)
+            {
+                // Then K:X:Z arguments: enemy K put at (X, Z) first (the enemies' wandering until then left out of a
+                // comparison: PCSX2's frames during a load are not all seen)
+                log("before the touch, the people:", people(ram));
+                for (size_t i = 4; i < s.args.size(); ++i)
+                {
+                    unsigned k = 0;
+                    float px = 0, pz = 0;
+                    if (std::sscanf(s.args[i].c_str(), "%u:%f:%f", &k, &px, &pz) == 3 && k < kHitoCount)
+                    {
+                        std::memcpy(ram + kHito + kHitoSize * k + 0x10, &px, 4);
+                        std::memcpy(ram + kHito + kHitoSize * k + 0x18, &pz, 4);
+                    }
+                }
+                std::memcpy(ram + kPlayerX, ram + b + 0x10, 4);
+                std::memcpy(ram + kPlayerZ, ram + b + 0x18, 4);
+                g_touched = true;
+                char text[96];
+                std::snprintf(text, sizeof text, "Ryu put on enemy %d at (%.1f, %.1f)", argInt(s, 0, 0), readF(ram, b + 0x10),
+                              readF(ram, b + 0x18));
+                log(text);
+            }
+            if (timedOut(argInt(s, 3, 6000)))
+                fail("Ryu never stood there");
+        }
+        else if (s.op == "fight" || s.op == "await" || s.op == "touch")
         {
             // In battle (mode 3): attack with CIRCLE; every 4th second end the turn (TRIANGLE). Over once out of it.
+            // `await`: nothing pressed until a battle begins (an enemy that comes to Ryu: the field without any input,
+            // the same on both sides of a comparison), then the same.
             const bool battle = mode == 3;
             if (battle)
             {
                 g_counter = 0;
+                g_fought = true;
                 battleInput(ram, age);
             }
             else
             {
-                g_buttons.store(0, std::memory_order_relaxed);
-                if (++g_counter > 120 && age > 180)
+                release();
+                if ((s.op == "fight" || g_fought) && ++g_counter > 120 && age > 180)
                     next(underControl() ? "done (under control)" : "done");
             }
-            if (timedOut(argInt(s, 0, 6000)))
+            if (timedOut(argInt(s, s.op == "touch" ? 3 : 0, 6000)))
                 fail("the battle did not end");
         }
         else if (s.op == "go" || s.op == "exit" || s.op == "talk" || s.op == "clear")

@@ -17,7 +17,7 @@ picture is the port's), the Temp Data loaded, Ryu walked to (TX, TZ) and CROSS p
 turns, until it is over.
   python tools/pcsx2/pcsx2_seeded.py CARD.ps2 OUT.log --start-after LOAD.png --to 481 460 [--settle 60] [--minutes M]
 """
-import argparse, math, os, subprocess, sys, time
+import argparse, math, os, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
 from pcsx2_capture import PCSX2, ISO, window_of, grab, picture, distance
@@ -29,6 +29,7 @@ from pcsx2_bot import (DATA, INI, ini_set, pcsx2_pids, set_full, f32, AREA, MODE
 
 GAME_RANDOM, IMPURE = 0x2bb1d4, 0x2ac220
 MASK = (1 << 64) - 1
+HITO, HITO_SIZE = 0x7f6ba0, 0x1d0  # (the people of the area, Hito_w: byte 0 the kind, 3 an enemy; x +0x10, z +0x18)
 
 
 def seed(n):
@@ -92,6 +93,7 @@ class Seeded:
         if mode != 3:
             if self.key is not None and self.count:
                 self.done = True  # (the battle is over: the field again)
+                self.log_rewards()
             self.key = None
             self.pin(0)
             self.field()
@@ -122,10 +124,54 @@ class Seeded:
         enemies = [str(v[8 + 3 * e + 1]) for e in range(STATUS_COUNT) if v[8 + 3 * e] and v[8 + 3 * e + 2]]
         self.log(f'battle {self.count}: phase {phase}, unit {unit}; HP {" ".join(party)} | {" ".join(enemies)}'.rstrip())
 
+    def log_rewards(self):
+        """The port's "rewards:" line: each member's level, EXP, HP and stats, and the words a won battle changes."""
+        reads = [(SAVE + m * SAVE_SIZE + o, n) for m in range(4)
+                 for o, n in ((0x64, 4), (0x1e, 2), (0x20, 4), (0x18, 4), (0x68, 4), (0x6c, 4), (0x70, 4))]
+        words = (0x7657b0, 0x765c48, 0x766570, 0x766940, 0x76699c, 0x7669a0, 0x766dfc)
+        v = self.p.read(reads + [(a, 4) for a in words])
+        text = 'rewards:'
+        for m in range(4):
+            hp_max, level, exp, hp, s1, s2, s3 = v[7 * m: 7 * m + 7]
+            if hp_max:
+                text += f' [L{level} EXP {exp} HP {hp}/{hp_max} {s1:08x} {s2:08x} {s3:08x}]'
+        text += ''.join(f' {w:08x}' for w in v[28:])
+        self.log(text)
+
+    def try_touch(self):
+        """The port's touch: on the first frame Ryu stands at (X, Z) (the load's), Ryu put on enemy K."""
+        if self.touch is None or getattr(self, 'touched', False):
+            return
+        k, tx, tz = self.touch
+        hito = HITO + HITO_SIZE * k
+        kind, hx, hz, px, pz = self.p.read([(hito, 1), (hito + 0x10, 4), (hito + 0x18, 4), (PX, 4), (PZ, 4)])
+        if kind == 3 and abs(f32(px) - tx) < 0.01 and abs(f32(pz) - tz) < 0.01:
+            # (--fix K:X:Z: enemies put there first, as the port's touch arguments)
+            writes = []
+            for item in getattr(self, 'fix', None) or []:
+                fk, fx, fz = item.split(':')
+                b = HITO + HITO_SIZE * int(fk)
+                fxw, fzw = struct.unpack('<I', struct.pack('<f', float(fx)))[0], struct.unpack('<I', struct.pack('<f', float(fz)))[0]
+                writes += [(b + 0x10, 4, fxw), (b + 0x18, 4, fzw)]
+                if int(fk) == k:
+                    hx, hz = fxw, fzw
+            self.p.write(writes + [(PX, 4, hx), (PZ, 4, hz)])
+            self.touched = True
+            self.log(f'Ryu put on enemy {k} at ({f32(hx):.1f}, {f32(hz):.1f})')
+
     def field(self):
         """As the port's talk: to (TX, TZ), CROSS every 20 frames within 6 units or once held short of it 20 frames
         (someone's body in the way); the scene's messages read on with the same presses, until the battle."""
+        if self.touch is not None:  # (the port's `touch K X Z`: no input in the field)
+            self.try_touch()
+            self.pad.set_full(set(), 128, 128)
+            return
         x, z, yaw = (f32(w) for w in self.p.read([(PX, 4), (PZ, 4), (YAW, 4)]))
+        if self.to is None:  # (the port's `await`: no input until an enemy comes to Ryu)
+            if self.frame % 120 == 0:
+                print(f'[pcsx2] frame {self.frame}: field, at ({x:.1f}, {z:.1f}), waiting', flush=True)
+            self.pad.set_full(set(), 128, 128)
+            return
         dx, dz = self.to[0] - x, self.to[1] - z
         lx = ly = 128
         moved = (x - getattr(self, 'last_x', x)) ** 2 + (z - getattr(self, 'last_z', z)) ** 2
@@ -199,6 +245,8 @@ class Seeded:
             press = 'CIRCLE'
         elif phase == 6:
             press = 'CIRCLE'
+        elif phase >= 9:  # (the results, a victory's: read on, as after an enemy's turn)
+            press = 'CROSS'
         ok = press and self.since >= self.settle and (self.since % 60 < 6 or 20 <= self.since % 60 < 26)
         self.pad.set_full({press} if ok else set(), 128, 128)
 
@@ -207,10 +255,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('card'); ap.add_argument('out')
     ap.add_argument('--start-after', required=True)
-    ap.add_argument('--to', type=float, nargs=2, required=True)
+    ap.add_argument('--to', type=float, nargs=2, help='walk there and talk (CROSS); without it, no input until a battle')
     ap.add_argument('--settle', type=int, default=60)
     ap.add_argument('--minutes', type=float, default=30)
     ap.add_argument('--quiet', type=float, default=8.0)
+    ap.add_argument('--calibrate', action='store_true', help='5 s after the load measuring the bursts (nothing written)')
+    ap.add_argument('--touch', type=float, nargs=3, metavar=('K', 'X', 'Z'),
+                    help="the port's touch: Ryu put on enemy K once the load puts him at (X, Z)")
+    ap.add_argument('--fix', nargs='*', metavar='K:X:Z', help="with --touch: enemy K put at (X, Z) first")
     ap.add_argument('--stand', action='store_true', help='no walk in the battle (BOFDQ_BOT_STAND=1)')
     a = ap.parse_args()
     if pcsx2_pids():  # (every PCSX2 gets the virtual pad's presses: one run at a time, whatever its data folder)
@@ -261,6 +313,13 @@ def main():
                 if pine is None:
                     pine = Pine()
                 if bot is None:
+                    # From the LOAD screen on, every frame's generators pinned as the port's are from its boot (the
+                    # field's rolls, the enemies' spawns and walks, the same on both sides once the area loads).
+                    bot = Seeded(pine, pad, a.to, a.settle, out, a.stand)
+                    bot.touch = (int(a.touch[0]), a.touch[1], a.touch[2]) if a.touch else None
+                    bot.fix = a.fix
+                    bot.loading = True
+                if bot.loading:
                     # The Temp Data's panel (DOWN), its question (CROSS), then LEFT (Yes) and CROSS every 1.5 s until the
                     # game is in an area (the question's cursor starts on No; a press may be missed).
                     if since < 200:
@@ -268,14 +327,14 @@ def main():
                     else:
                         k = (since - 200) % 90
                         pad.set({'LEFT'} if k < 6 else {'CROSS'} if 45 <= k < 51 else set())
-                        if since % 60 == 0 and pine.read([(AREA, 2)])[0] not in (0, 0xffff) and \
-                                pine.read([(MODE, 1)])[0] == 0:
-                            pad.set(())
-                            bot = Seeded(pine, pad, a.to, a.settle, out, a.stand)
-                            bot_at, calibration = now, []
-                            print(f'loaded at {(now - t0):.1f} s', flush=True)
-                    time.sleep(0.005)
-                    continue
+                        if getattr(bot, 'touched', False) or (since % 60 == 0 and since != getattr(bot, 'checked', -1)):
+                            bot.checked = since
+                            # (in an area: the field, or already a battle, as a touch's begins at once)
+                            if pine.read([(AREA, 2)])[0] not in (0, 0xffff) and pine.read([(MODE, 1)])[0] in (0, 3):
+                                pad.set(())
+                                bot.loading = False
+                                bot_at, calibration = now, ([] if a.calibrate else None)
+                                print(f'loaded at {(now - t0):.1f} s', flush=True)
                 # The frames: each one's draws come in a burst (PCSX2 emulates a frame at once, then waits for the next
                 # vblank); a burst over (QUIET with no change to either generator) is the frame's end, where the step
                 # writes. A wait with no draws at all (25 ms) is a frame too.
@@ -300,7 +359,12 @@ def main():
                     last_values, last_change, burst = values, now, True
                 elif (burst and now - last_change >= quiet) or (not burst and now - last_step >= 0.025):
                     burst, last_step = False, now
-                    bot.step()
+                    if bot.loading:
+                        bot.pin(0)
+                        bot.frame += 1
+                        bot.try_touch()
+                    else:
+                        bot.step()
                     if bot.done:
                         print('the battle is over', flush=True)
                         break

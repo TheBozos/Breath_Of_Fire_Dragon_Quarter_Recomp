@@ -1,0 +1,28 @@
+# A won battle without cheats, for the comparison with PCSX2 (tools/pcsx2/pcsx2_seeded.py --touch): X010, Ryu and
+# Bosch against the three wanderers by the route's first battle. From the boot, with --card-dir holding a quick save
+# (the story's checkpoint s5t_tutorial, START, Ryu left standing at (1174.8, 451.25), the camp menu's Quit; the card
+# written with dumpcard). The Temp Data loaded (as tantra_seeded.bot), then no input in the field: the first frame the
+# load puts Ryu back at his place, the wanderers are put at fixed places and Ryu on one of them, whose contact starts
+# the battle. Played with BOFDQ_BOT_SEED=1 BOFDQ_BOT_STAND=1 BOFDQ_BOT_JITTER=60 (runtime/bofdq_bot.h).
+cheat hp off
+cheat kills off
+cheat ap off
+cheat dcounter off
+wait 400
+press START 6
+wait 87
+press START 6
+wait 87
+press START 6
+wait 87
+press START 6
+wait 163
+press DOWN 6
+wait 43
+press CROSS 6
+wait 123
+press LEFT 6
+wait 33
+press CROSS 6
+touch 4 1174.8 451.25 20000 2:1100.1:518.1 3:1119.4:517.8 4:1142.9:516.1
+end

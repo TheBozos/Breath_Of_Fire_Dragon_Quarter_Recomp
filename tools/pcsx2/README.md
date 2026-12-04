@@ -39,9 +39,10 @@ fresh copies. PCSX2 walks only on the left stick, which its Pad 1 binds to the k
   with PINE on, this game's pad settings), so the shared Documents/PCSX2 settings are never changed; it refuses to
   start while another PCSX2 runs, and stops if one starts (every PCSX2 gets the virtual pad's presses).
 - `pine.py`: PINE's requests (reads and writes, batched).
-- `pcsx2_seeded.py CARD OUT.log --start-after LOAD.png --to X Z [--stand]`: a battle without cheats, logged change by
-  change as the port's `BOFDQ_BOT_SEED=1` logs it, for a diff of the two (docs/RECOMP_NOTES.md, "A battle without
-  cheats"). From a quick save, Ryu walks to (X, Z) and talks (CROSS) until the battle. In it, the game's two random
+- `pcsx2_seeded.py CARD OUT.log --start-after LOAD.png (--to X Z | --touch K X Z [--fix K:X:Z ...]) [--stand]`: a
+  battle without cheats, logged change by change as the port's `BOFDQ_BOT_SEED=1` logs it, for a diff of the two
+  (docs/RECOMP_NOTES.md, "A battle without cheats"). From a quick save, Ryu walks to (X, Z) and talks (CROSS) until
+  the battle, or (`--touch`) is put on an enemy with no input. In it, the game's two random
   generators are pinned at each frame's start to the port's seeds, and the turns follow the port's state-only policy.
   The frame's start is the quiet after its burst of draws, calibrated for 5 s after the load. The run stops 10 s into
   the battle's end and, like pcsx2_bot.py, refuses to start while another PCSX2 runs and stops if one starts.
@@ -60,6 +61,21 @@ diff <(grep -o 'battle [0-9]*: .*' port.log | sed 's/, [0-9]* calls//') <(grep -
 Standing (2026-12-04): 133 changes, identical. Walking (without `--stand` and `BOFDQ_BOT_STAND`), the first 140
 changes match. Then the virtual pad's delay on a walk (a frame more of it in PCSX2, 1 AP more spent) ends a turn
 differently (docs/RECOMP_NOTES.md).
+
+**A won battle, both sides** (X010, the story's first dungeon: the quick save made from the checkpoint s5t_tutorial
+with START, the camp menu's Quit and `dumpcard`, Ryu at (1174.8, 451.25)):
+
+```
+python tools/pcsx2/pcsx2_seeded.py x010.ps2 pcsx2.log --start-after <the port's LOAD capture> --stand     --touch 4 1174.8 451.25 --fix 2:1100.1:518.1 3:1119.4:517.8 4:1142.9:516.1
+BOFDQ_BOT_SEED=1 BOFDQ_BOT_STAND=1 BOFDQ_BOT_JITTER=60 BOFDQ_BOT_EXIT=1 BOFDQ_BOT=tools/bot/x010_seeded.bot     scripts/run.sh --card-dir <a copy of the save under mc0/> --frames 12000 > port.log
+```
+
+No input in the field: the first frame the load puts Ryu back at his place, the three wanderers are put at fixed
+places and Ryu on one of them (`--touch`, `--fix`; the bot's `touch`), and its contact starts the battle. In PCSX2
+the generators are pinned from the LOAD screen on. Each side's "rewards:" line (levels, EXP, stats, items, on the
+first frame back in the field) is compared too. (2026-12-04) The first 48 changes are identical. Then a different
+enemy acts first (e0 in PCSX2, e1 in the port), and the two battles differ from there. The rewards are the same: 8
+EXP each, Ryu's level 2, its HP and stats, and the items. Only the HP left at the end differs.
 
 The ending, compared (2026-12-03): PCSX2 through Bosch (area 0x3e), Bosch bonded with a dragon (0x83), Chetyre (0x84,
 D-Breath) to the ending (game mode 13) in about 30 minutes; its scenes and credits against the port's: 278 pairs,

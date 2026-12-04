@@ -12,6 +12,10 @@
 //                      BTN (UP, DOWN) pressed between: a menu answered with other than its first choice
 //   fight [N]          a battle: attack (CIRCLE), end the turn when nothing more is done (TRIANGLE) until it is over
 //                      (N, 6000); the cheats make it short
+//   await [N]          nothing pressed until a battle begins (an enemy coming to Ryu), then as fight (N, 6000)
+//   touch K X Z [N] [J:X:Z ...]  Ryu put on enemy K (Hito_w) on the first frame he stands at (X, Z) (where a quick
+//                      save's load puts him), enemies J put at (X, Z) first: its battle by contact, no input in the field;
+//                      then as await
 //   clear R [N]        beat the area's enemies (Hito_w kind 3) within R of where the step began: to the nearest one, the
 //                      field attack (CROSS) on it, its battle fought, until none is left (N, 12000): a Danger Room's
 //                      "! EMERGENCY" doors open once its enemies are beaten
@@ -40,7 +44,9 @@
 // the unit acting, every unit's HP, the party's AP), and plays the party's turns by the battle's state alone (an attack
 // within reach, a walk toward the nearest enemy on 8 directions, the turn's end), pressing from BOFDQ_BOT_JITTER frames
 // after each change (0; the comparisons use 60); BOFDQ_BOT_STAND=1: no walk. Each turn's decision is logged ("decide:
-// ...": where the unit stands, the nearest enemy's squared distance, its AP). BOFDQ_BOT_RNG=1 logs the draws per frame.
+// ...": where the unit stands, the nearest enemy's squared distance, its AP), and a battle's outcome on the first frame
+// back in the field ("rewards: ...": each member's level, EXP, HP and stats, the words the battle changed besides).
+// BOFDQ_BOT_RNG=1 logs the draws per frame.
 // Each step logs "[bofdq:bot]"; a step that times out logs why and the bot stops (the run goes on idle), unless it is
 // written with a "?" (go?, exit?, ...): then the script goes on.
 #pragma once

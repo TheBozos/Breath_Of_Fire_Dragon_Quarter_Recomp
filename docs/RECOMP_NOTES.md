@@ -486,6 +486,24 @@ PCSX2 against (427.5, 451.7), and at (427.8, 451.7) with Ryu sent 2 units aside.
 walk's distance cannot be made the same through a virtual pad. Exact walking would need the pad's input written in
 PCSX2's memory, frame by frame, as the seeds are.
 
+A battle the party wins, for the rewards: X010, Ryu and Bosch against three wanderers (`tools/bot/x010_seeded.bot`).
+Its enemies roam and never come to a standing Ryu, and a walk to them reaches them on different frames on the two
+sides, so the battle is started without input. The quick save puts Ryu back at his place. On that first frame, both
+sides put the three wanderers at fixed places and Ryu on one of them (the bot's `touch`, `--touch`/`--fix` in
+PCSX2), and the contact starts the battle 59-60 frames later on both. (Without the fixed places, the wanderers stood
+differently in a PCSX2 run: its frames during the load are not all seen, so some of the field's rolls are not
+pinned.) Each side also logs the outcome on the first frame back in the field ("rewards:": each member's level
+(+0x1e), EXP (+0x20), HP and stats (+0x64..+0x70), and the words of the items and counts a won battle changed, found
+by a diff of the memory before and after one).
+
+The first 48 changes are identical: the enemy's hit on Ryu (120 to 92), and Ryu's four hits killing an enemy (90 to
+71, 51, 31, 11, 0). Then a different enemy acts first (e0 in PCSX2, e1 in the port), with the same frames between
+the changes on both sides, so the turn order comes from something not fixed. Candidates are the enemies' field state
+besides their places, or a roll made during the battle's loading frames. The rewards are the same: 8 EXP to Ryu and
+Bosch, Ryu's level 2 with its HP (120 to 126) and stats, and the items and counts. Only the HP left at the end
+differs. An earlier pair, started by a walk, also differed from its 6th change and also agreed on its rewards (5 EXP
+each).
+
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
 SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,
