@@ -511,13 +511,29 @@ pinned.) Each side also logs the outcome on the first frame back in the field ("
 (+0x1e), EXP (+0x20), HP and stats (+0x64..+0x70), and the words of the items and counts a won battle changed, found
 by a diff of the memory before and after one).
 
-The first 48 changes are identical: the enemy's hit on Ryu (120 to 92), and Ryu's four hits killing an enemy (90 to
-71, 51, 31, 11, 0). Then a different enemy acts first (e0 in PCSX2, e1 in the port), with the same frames between
-the changes on both sides, so the turn order comes from something not fixed. Candidates are the enemies' field state
-besides their places, or a roll made during the battle's loading frames. The rewards are the same: 8 EXP to Ryu and
-Bosch, Ryu's level 2 with its HP (120 to 126) and stats, and the items and counts. Only the HP left at the end
-differs. An earlier pair, started by a walk, also differed from its 6th change and also agreed on its rewards (5 EXP
-each).
+The first run matched for 48 changes: the enemy's hit on Ryu (120 to 92), and Ryu's four hits killing an enemy (90
+to 71, 51, 31, 11, 0). Then a different enemy acted first (e0 in PCSX2, e1 in the port). Two causes, both found by
+dumping the same memory on both sides at chosen changes (the bot's `BOFDQ_BOT_DUMP`, `--dump` in PCSX2) and diffing:
+
+- The turn order. The battle's turn list (battle work 0x550ee0: +0x68 the index, +0x69 the count, +0x6a.. the units,
+  0x80|unit for an enemy) is sorted by speed in `mv_seq_set` (0x1026cf0), ties to the lower index. An enemy's speed
+  is its stat (+0x70) times a percentage (+0x188) that `bem_set_comn` (0x1032aa0) draws as `rand() % 10 + 95`.
+  `battle_init` (0x10174e0) seeds `rand` first: `srand` of main's frame counter (gp - 0x6d94, 0x2bb1dc, a u16 that
+  `main` adds 1 to after each `vsync_wait`). The counter counts the frames since the boot, which the two sides do not
+  share (PCSX2's presses go by time): 0x5b2 in the port at the battle's first change, 0x5b5 in PCSX2, and `srand`
+  then took 0x5fd and 0x600. srand(0x5fd) gives the speeds 96, 101, 96, srand(0x600) 100, 101, 103, PCSX2's, which `BOFDQ_RAND_TRACE=1` confirmed call by call in the port. The touch
+  now also sets the counter (0x1000) on both sides. The turn order then matched, and the rewards and the HP left at
+  the end as well.
+- The wanderers. From change 102 on, Ryu's attack hit e2 in the port and e1 in PCSX2: the game's attack goes for the
+  nearest enemy, and Ryu stood at (1140.9, 520.4) in the port, (1140.4, 520.9) in PCSX2. At the touch, every dumped
+  word matched (save a float's last bit). But during the 59 frames before the battle, the wanderers move, and PCSX2's
+  script saw 55 of the frames: the rolls of the 4 it missed were not pinned. So by the battle's first change, the
+  wanderers stood a unit apart, and the party's places with them. With the wanderers' records (Hito_w 2..4) copied
+  from the port's dump at that change (`--copy-hito`), all 141 changes are identical, and so are the rewards.
+
+The rewards: 8 EXP to Ryu and Bosch, Ryu's level 2 with its HP (120 to 126) and stats, and the items and counts.
+(Pinning every frame in PCSX2 would need the pin inside the game, a patch run by its main loop, as an outside script
+only writes in the waits it sees.)
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 

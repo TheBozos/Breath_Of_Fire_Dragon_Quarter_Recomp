@@ -29,6 +29,12 @@ from pcsx2_bot import (DATA, INI, ini_set, pcsx2_pids, set_full, f32, AREA, MODE
 
 GAME_RANDOM, IMPURE = 0x2bb1d4, 0x2ac220
 MASK = (1 << 64) - 1
+# --dump: the battle's memory at a change, as the port's BOFDQ_BOT_DUMP writes it (the same regions, one after the
+# other): gp's globals, the enemies, the party and the battle work, the status records, the area's people.
+# main's frame counter (gp - 0x6d94, +1 after each vsync_wait): battle_init seeds rand with it (srand), which draws the
+# enemies' speeds and so the turn order. The touch sets it on both sides (the port's kTouchFrameCounter).
+MAIN_FRAME_COUNTER, TOUCH_FRAME_COUNTER = 0x2bb1dc, 0x1000
+DUMP_REGIONS = [(0x2bb000, 0x400), (0x54f000, 0x2400), (0x7cf9c0, 0x15e0), (0x7f6ba0, 0x5700)]
 HITO, HITO_SIZE = 0x7f6ba0, 0x1d0  # (the people of the area, Hito_w: byte 0 the kind, 3 an enemy; x +0x10, z +0x18)
 
 
@@ -72,6 +78,7 @@ class Seeded:
         self.frame = 0
         self.random_at = (pine.read([(IMPURE, 4)])[0] & 0x1ffffff) + 0xa8
         self.done = False
+        self.dump_dir, self.dump_at = None, set()
 
     def log(self, text):
         line = f'[pcsx2] frame {self.frame}, {text}'
@@ -103,12 +110,30 @@ class Seeded:
             self.key, self.since = key, 0
             self.count += 1
             self.log_change(phase, acting)
+            self.dump(self.count)
+            if self.count == 1 and getattr(self, 'copy_hito', None):
+                # (--copy-hito: the area's people K... as the port's dump has them at the battle's first change)
+                data = open(self.copy_hito[0], 'rb').read()
+                at = sum(n for _, n in DUMP_REGIONS[:3])
+                for k in self.copy_hito[1:]:
+                    off = at + HITO_SIZE * int(k)
+                    rec = data[off:off + HITO_SIZE]
+                    self.p.write([(HITO + HITO_SIZE * int(k) + o, 4, struct.unpack_from('<I', rec, o)[0])
+                                  for o in range(0, HITO_SIZE, 4)])
+                self.log(f'people {" ".join(self.copy_hito[1:])} copied from {self.copy_hito[0]}')
         else:
             self.since += 1
             if phase >= 9 and self.since > 600:  # (the results or the party's end, 10 s on: over)
                 self.done = True
         self.pin(digest(phase, acting, v[3:]))
         self.turn(phase, command, step, acting)
+
+    def dump(self, n):
+        """--dump: the memory at change N (0: the touch, after its writes)."""
+        if self.dump_dir and n in self.dump_at:
+            data = b''.join(self.p.read_bytes(a, k) for a, k in DUMP_REGIONS)
+            with open(os.path.join(self.dump_dir, f'pcsx2_{n}.bin'), 'wb') as f:
+                f.write(data)
 
     def log_change(self, phase, acting):
         if PARTY <= acting < PARTY + 3 * PARTY_SIZE:
@@ -155,8 +180,10 @@ class Seeded:
                 writes += [(b + 0x10, 4, fxw), (b + 0x18, 4, fzw)]
                 if int(fk) == k:
                     hx, hz = fxw, fzw
-            self.p.write(writes + [(PX, 4, hx), (PZ, 4, hz)])
+            # (and main's frame counter, battle_init's srand seed: the port's touch writes the same)
+            self.p.write(writes + [(PX, 4, hx), (PZ, 4, hz), (MAIN_FRAME_COUNTER, 2, TOUCH_FRAME_COUNTER)])
             self.touched = True
+            self.dump(0)
             self.log(f'Ryu put on enemy {k} at ({f32(hx):.1f}, {f32(hz):.1f})')
 
     def field(self):
@@ -264,6 +291,9 @@ def main():
                     help="the port's touch: Ryu put on enemy K once the load puts him at (X, Z)")
     ap.add_argument('--fix', nargs='*', metavar='K:X:Z', help="with --touch: enemy K put at (X, Z) first")
     ap.add_argument('--stand', action='store_true', help='no walk in the battle (BOFDQ_BOT_STAND=1)')
+    ap.add_argument('--copy-hito', nargs='+', metavar=('DUMP', 'K'), help="DUMP K...: at the battle's first change, "
+                    'the people K written as a port dump (BOFDQ_BOT_DUMP) has them (a diagnosis)')
+    ap.add_argument('--dump', nargs='+', metavar=('DIR', 'N'), help='DIR N...: the battle memory at changes N (DUMP_REGIONS)')
     a = ap.parse_args()
     if pcsx2_pids():  # (every PCSX2 gets the virtual pad's presses: one run at a time, whatever its data folder)
         sys.exit('another PCSX2 is running: not starting')
@@ -316,8 +346,11 @@ def main():
                     # From the LOAD screen on, every frame's generators pinned as the port's are from its boot (the
                     # field's rolls, the enemies' spawns and walks, the same on both sides once the area loads).
                     bot = Seeded(pine, pad, a.to, a.settle, out, a.stand)
+                    if a.dump:
+                        bot.dump_dir, bot.dump_at = a.dump[0], {int(n) for n in a.dump[1:]}
                     bot.touch = (int(a.touch[0]), a.touch[1], a.touch[2]) if a.touch else None
                     bot.fix = a.fix
+                    bot.copy_hito = a.copy_hito
                     bot.loading = True
                 if bot.loading:
                     # The Temp Data's panel (DOWN), its question (CROSS), then LEFT (Yes) and CROSS every 1.5 s until the

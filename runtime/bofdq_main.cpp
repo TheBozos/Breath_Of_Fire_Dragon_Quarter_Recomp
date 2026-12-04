@@ -132,6 +132,7 @@ int main(int argc, char **argv)
     d.setFunctions(bofdq_function_table, bofdq_function_count, bofdq_resume_table, bofdq_resume_count);
     bozo::port::Registry registry;
     bofdq::install(d.runtime(), registry);
+    bofdq::bot::installTraces(registry);
     bofdq::installState(*host.stateSections());
     std::string error;
     if (!host.setUp(d, bofdq_external_table, bofdq_external_count, &registry, error))

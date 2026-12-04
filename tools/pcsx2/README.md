@@ -66,16 +66,22 @@ differently (docs/RECOMP_NOTES.md).
 with START, the camp menu's Quit and `dumpcard`, Ryu at (1174.8, 451.25)):
 
 ```
-python tools/pcsx2/pcsx2_seeded.py x010.ps2 pcsx2.log --start-after <the port's LOAD capture> --stand     --touch 4 1174.8 451.25 --fix 2:1100.1:518.1 3:1119.4:517.8 4:1142.9:516.1
-BOFDQ_BOT_SEED=1 BOFDQ_BOT_STAND=1 BOFDQ_BOT_JITTER=60 BOFDQ_BOT_EXIT=1 BOFDQ_BOT=tools/bot/x010_seeded.bot     scripts/run.sh --card-dir <a copy of the save under mc0/> --frames 12000 > port.log
+BOFDQ_BOT_SEED=1 BOFDQ_BOT_STAND=1 BOFDQ_BOT_JITTER=60 BOFDQ_BOT_EXIT=1 BOFDQ_BOT=tools/bot/x010_seeded.bot     BOFDQ_BOT_DUMP=<dir>:1 scripts/run.sh --card-dir <a copy of the save under mc0/> --frames 30000 > port.log
+ps2mc.py add base.ps2 x010.ps2 <dumpcard dir>/BASLUS-20499BOF5_00_
+python tools/pcsx2/pcsx2_seeded.py x010.ps2 pcsx2.log --start-after <the port's LOAD capture> --stand     --touch 4 1174.8 451.25 --fix 2:1100.1:518.1 3:1119.4:517.8 4:1142.9:516.1 --copy-hito <dir>/port_1.bin 2 3 4
 ```
 
 No input in the field: the first frame the load puts Ryu back at his place, the three wanderers are put at fixed
-places and Ryu on one of them (`--touch`, `--fix`; the bot's `touch`), and its contact starts the battle. In PCSX2
-the generators are pinned from the LOAD screen on. Each side's "rewards:" line (levels, EXP, stats, items, on the
-first frame back in the field) is compared too. (2026-12-04) The first 48 changes are identical. Then a different
-enemy acts first (e0 in PCSX2, e1 in the port), and the two battles differ from there. The rewards are the same: 8
-EXP each, Ryu's level 2, its HP and stats, and the items. Only the HP left at the end differs.
+places and Ryu on one of them (`--touch`, `--fix`; the bot's `touch`), and its contact starts the battle 59 frames
+later. The touch also sets main's frame counter (0x2bb1dc), which `battle_init` passes to `srand`: the enemies' speeds,
+and so the turn order, come from it. In PCSX2 the generators are pinned from the LOAD screen on. But during the 59
+frames before the battle the script does not see every frame (4 of them in a run), and the rolls of the frames it
+misses are not pinned, so the wanderers end up a unit or so apart (and the party's places with them). `--copy-hito`
+writes the wanderers' records (Hito_w 2..4) as the port's dump has them at the battle's first change. Each side's
+"rewards:" line (levels, EXP, stats, items, on the first frame back in the field) is compared too. (2026-12-04): all
+141 changes identical, and the rewards (8 EXP each, Ryu's level 2, HP and stats, the items) and the HP left at the
+end. `BOFDQ_BOT_DUMP=<dir>:<n>,...` and `--dump DIR N...` write the same memory regions at changes N (0: the touch,
+after its writes), and `BOFDQ_RAND_TRACE=1` logs each newlib `rand()` call in the port with its caller.
 
 The ending, compared (2026-12-03): PCSX2 through Bosch (area 0x3e), Bosch bonded with a dragon (0x83), Chetyre (0x84,
 D-Breath) to the ending (game mode 13) in about 30 minutes; its scenes and credits against the port's: 278 pairs,

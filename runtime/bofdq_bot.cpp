@@ -562,6 +562,33 @@ namespace bofdq::bot
         // the turn's AP less what the walk cost.
         constexpr uint32_t kBattleMember = 0x2bb144, kBattleWork = 0x550ee0; // (+0 the phase: 4 move, 5 a command; +1 the
         // command: 0..2 the attacks, 6 Turn End, 9 run away; +2 its step: 2 the move phase waiting for the pad)
+        // BOFDQ_BOT_DUMP=<dir>:<n>[,<n>...]: the battle's memory at those changes, to <dir>/port_<n>.bin (gp's globals,
+        // the enemies, the party and the battle work, the status records, the area's people; the regions
+        // tools/pcsx2/pcsx2_seeded.py --dump writes). Change 0 is the touch, after its writes.
+        void dumpBattle(const uint8_t *ram, uint32_t count)
+        {
+            static const std::string dumpSpec = [] { const char *e = std::getenv("BOFDQ_BOT_DUMP"); return std::string(e ? e : ""); }();
+            const size_t colon = dumpSpec.rfind(':');
+            if (colon == std::string::npos || colon <= 1)
+                return;
+            bool wanted = false;
+            for (size_t at = colon + 1; at < dumpSpec.size();)
+            {
+                char *end = nullptr;
+                wanted |= std::strtoul(dumpSpec.c_str() + at, &end, 10) == count;
+                at = static_cast<size_t>(end - dumpSpec.c_str()) + 1;
+            }
+            if (!wanted)
+                return;
+            if (FILE *f = std::fopen((dumpSpec.substr(0, colon) + "/port_" + std::to_string(count) + ".bin").c_str(), "wb"))
+            {
+                for (const auto &[at, n] : {std::pair<uint32_t, uint32_t>{0x2bb000, 0x400}, {0x54f000, 0x2400},
+                                            {0x7cf9c0, 0x15e0}, {0x7f6ba0, 0x5700}})
+                    std::fwrite(ram + at, 1, n, f);
+                std::fclose(f);
+            }
+        }
+
         // A party turn with BOFDQ_BOT_SEED (the comparison's battles): decided by the battle's state alone, never by
         // how long a menu has waited, so the same battle takes the same turns whatever the frames between presses. One
         // press (6 frames) at a time, `settled` frames after the last change of phase or unit (BOFDQ_BOT_JITTER), at 0
@@ -930,6 +957,28 @@ namespace bofdq::bot
         }
     } // namespace
 
+    // BOFDQ_RAND_TRACE=1: every rand() call logged with its frame, its number in the frame, its caller and the value
+    // (the engine's generator, Libraries::rand, as the native call: the same values; only the port override counter
+    // counts the calls). Where a frame's rolls come from, to compare with PCSX2's.
+    void installTraces(bozo::port::Registry &registry)
+    {
+        static const bool on = [] { const char *e = std::getenv("BOFDQ_RAND_TRACE"); return e && *e == '1'; }();
+        if (!on)
+            return;
+        registry.registerFunction(0x201c50, [](uint8_t *, R5900Context *ctx, Runtime *) {
+            static uint64_t s_frame = ~0ull;
+            static uint32_t s_call = 0;
+            if (g_frame != s_frame)
+                s_frame = g_frame, s_call = 0;
+            const uint64_t before = g_host ? g_host->libraries().rand.state : 0;
+            const int32_t v = g_host ? g_host->libraries().rand.next() : 0;
+            std::printf("[bofdq:rand] frame %llu, call %u from 0x%x, state %016llx: %d (%% 10 = %d, %% 100 = %d)\n",
+                        (unsigned long long)g_frame, s_call++, ctx->r[31].uw[0], (unsigned long long)before, v, v % 10, v % 100);
+            ctx->r[2].ud[0] = static_cast<uint64_t>(static_cast<int64_t>(v));
+            ctx->pc = ctx->r[31].uw[0];
+        });
+    }
+
     bool start(bozo::host::FreeHost &host)
     {
         const char *script = std::getenv("BOFDQ_BOT");
@@ -946,6 +995,8 @@ namespace bofdq::bot
     // game's _impure_ptr + 0xa8, which stays as it was. BOFDQ_BOT_RNG=1 logs, each battle frame, how many calls the frame
     // made (the steps from last frame's state, up to 4096) with the battle work's phase, command and step.
     constexpr uint32_t kGameRandom = 0x2bb1d4;
+    constexpr uint32_t kMainFrameCounter = 0x2bb1dc; // (gp - 0x6d94: main's frame count, battle_init's srand seed)
+    constexpr uint16_t kTouchFrameCounter = 0x1000;  // (its value at a touch, on both sides of a comparison)
     uint64_t randomState(const uint8_t *)
     {
         return g_host ? g_host->libraries().rand.state : 0;
@@ -1068,6 +1119,7 @@ namespace bofdq::bot
             }
             std::printf("[bofdq:bot] frame %llu, %s\n", (unsigned long long)g_frame, text.c_str());
             s_since = 0;
+            dumpBattle(ram, s_count);
         }
         // The seed: the same at every frame's start while the battle's state is (a roll made in the frame of a press,
         // the target's confirm, would otherwise depend on how long the menu waited).
@@ -1292,7 +1344,14 @@ namespace bofdq::bot
                 }
                 std::memcpy(ram + kPlayerX, ram + b + 0x10, 4);
                 std::memcpy(ram + kPlayerZ, ram + b + 0x18, 4);
+                // And main's frame counter (gp - 0x6d94, a u16 main adds 1 to after each vsync_wait): battle_init seeds
+                // rand with it (srand), which draws each enemy's speed (bem_set_comn: rand() % 10 + 95 percent) and so
+                // the turn order. It counts the frames since the boot, which the two sides' boots and loads do not
+                // share (PCSX2's presses go by time); from here they count the same frames.
+                const uint16_t counter = kTouchFrameCounter;
+                std::memcpy(ram + kMainFrameCounter, &counter, 2);
                 g_touched = true;
+                dumpBattle(ram, 0);
                 char text[96];
                 std::snprintf(text, sizeof text, "Ryu put on enemy %d at (%.1f, %.1f)", argInt(s, 0, 0), readF(ram, b + 0x10),
                               readF(ram, b + 0x18));

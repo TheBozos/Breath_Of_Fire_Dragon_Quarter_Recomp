@@ -53,6 +53,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include "bozo/port.h"
 
 namespace bozo::host
 {
@@ -63,6 +64,8 @@ namespace bofdq::bot
 {
     // Installs the bot as player 1's controller when BOFDQ_BOT is set; false otherwise.
     bool start(bozo::host::FreeHost &host);
+    // BOFDQ_RAND_TRACE=1: rand() (0x201c50) overridden to log each call (before the host's setUp).
+    void installTraces(bozo::port::Registry &registry);
     // Once a frame on the game thread (the frame boundary): the bot's decisions for the next frame.
     void frame(uint8_t *ram, uint64_t frameNumber);
     // The player's control: Pl_map_check was called this frame (runtime/bofdq_cheats.cpp tells it).
