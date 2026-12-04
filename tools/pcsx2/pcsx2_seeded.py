@@ -11,7 +11,9 @@ draws: PCSX2 emulates a frame in a burst, then waits for the next vblank; once t
 QUIET ms (8) the burst is over.) The party's turns are decided from the battle's state alone (the port's
 seededTurn): an attack when an enemy is within reach and 10 AP are left (out of reach, a walk toward it first, the
 stick on 8 directions, unless --stand), else the turn's end (TRIANGLE, CIRCLE 20
-frames later); presses at 0 and 20 frames of each second from SETTLE frames after the last change.
+frames later); presses at 0 and 20 frames of each second from SETTLE frames after the last change. For a walk to
+match the port's, --lockstep (the game waits for each frame's step) and --game-pad (the pad's report written in the
+game, not through the virtual pad, whose presses come a frame or so late).
 
 From a quick save (the port's `dumpcard`, on a card with ps2mc.py add): the LOAD screen (START taps until PCSX2's
 picture is the port's), the Temp Data loaded, Ryu walked to (TX, TZ) and CROSS pressed until the battle starts, its
@@ -43,12 +45,23 @@ DUMP_REGIONS = [(0x2bb000, 0x400), (0x54f000, 0x2400), (0x7cf9c0, 0x15e0), (0x7f
 # The count is the script's frame boundary: once it changes, main is in the vblank's wait (PCSX2 holds a frame there
 # until its time), where the steps write; a gap in it is a frame missed. (Found by the draws' bursts alone, a frame's
 # end could be misread: the touch written in the middle of a frame did not take.)
-WAIT_CALL, WAIT_CALL_WORD, PIN_CAVE, PIN_COUNT = 0x124940, 0x0c04046c, 0x000fff00, 0x000fff80
+# (The words the script and the caves share are in a page of their own, 0xfe000: PCSX2 drops its compiled code of a
+# page written to, and a write in the caves' page while the game ran them crashed it.)
+WAIT_CALL, WAIT_CALL_WORD, PIN_CAVE, PIN_COUNT = 0x124940, 0x0c04046c, 0x000fff00, 0x000fef80
+# (--lockstep: PIN_LOCK set, the game waits there until the script writes the count to PIN_ACK, after its step: no
+# frame missed, PCSX2 then as slow as the script)
+PIN_LOCK, PIN_ACK = 0x000fef84, 0x000fef88
 PIN_CODE = [
     0x3c080010,  # lui   t0, 0x10
-    0x8d09ff80,  # lw    t1, -0x80(t0)     the count (PIN_COUNT)
+    0x8d09ef80,  # lw    t1, -0x1080(t0)   the count (PIN_COUNT)
     0x25290001,  # addiu t1, t1, 1
-    0xad09ff80,  # sw    t1, -0x80(t0)
+    0xad09ef80,  # sw    t1, -0x1080(t0)
+    0x8d0aef84,  # lw    t2, -0x107c(t0)   lockstep on (PIN_LOCK)
+    0x11400004,  # beq   t2, zero, +4      (to the mode)
+    0x00000000,  # nop
+    0x8d0aef88,  # lw    t2, -0x1078(t0)   the script's answer (PIN_ACK)
+    0x1549fffe,  # bne   t2, t1, -2        until it is this frame's count
+    0x00000000,  # nop
     0x3c080080,  # lui   t0, 0x80
     0x9109d76c,  # lbu   t1, -0x2894(t0)   the game's mode (0x7fd76c)
     0x240a0003,  # addiu t2, zero, 3
@@ -63,25 +76,88 @@ PIN_CODE = [
     0x0804046c,  # j     0x1011b0, the vblank's wait (its return vsync_wait's)
     0x00000000,  # nop
 ]
+# --game-pad: the pad's report written in the game's memory, frame by frame, instead of the virtual pad's (whose
+# presses reach PCSX2 a frame or so late: a walk's length is not the port's). pad_read_ctrl's call of scePad2Read
+# (0x12840c) goes through these words: after the read, with PAD_ON set, the 18 bytes at PAD_DATA (the report the
+# engine's scePad2Read makes of the port's bot's pad) over the game's buffer (0x2c4860). The one pad read, player 1's.
+PAD_CALL, PAD_CALL_WORD, PAD_CAVE, PAD_ON, PAD_DATA = 0x12840c, 0x0c08c0c8, 0x000ffe00, 0x000fef90, 0x000fefa0
+PAD_CODE = [
+    0x27bdfff0,  # addiu sp, sp, -16
+    0xffbf0000,  # sd    ra, 0(sp)
+    0x0c08c0c8,  # jal   scePad2Read (a0 the socket, a1 0x2c4860: set by the caller)
+    0x00000000,  # nop
+    0xdfbf0000,  # ld    ra, 0(sp)
+    0x3c080010,  # lui   t0, 0x10
+    0x8d09ef90,  # lw    t1, -0x1070(t0)   the script's pad on (PAD_ON)
+    0x1120000d,  # beq   t1, zero, +13     (to the return)
+    0x00000000,  # nop
+    0x3c0a002c,  # lui   t2, 0x2c
+    0x8d0befa0,  # lw    t3, -0x1060(t0)   the report (PAD_DATA), 18 bytes
+    0xad4b4860,  # sw    t3, 0x4860(t2)    over the game's (0x2c4860)
+    0x8d0befa4,  # lw    t3, -0x105c(t0)
+    0xad4b4864,  # sw    t3, 0x4864(t2)
+    0x8d0befa8,  # lw    t3, -0x1058(t0)
+    0xad4b4868,  # sw    t3, 0x4868(t2)
+    0x8d0befac,  # lw    t3, -0x1054(t0)
+    0xad4b486c,  # sw    t3, 0x486c(t2)
+    0x950befb0,  # lhu   t3, -0x1050(t0)
+    0xa54b4870,  # sh    t3, 0x4870(t2)
+    0x24020012,  # addiu v0, zero, 18      its size
+    0x03e00008,  # jr    ra
+    0x27bd0010,  # addiu sp, sp, 16
+]
 PIN_CALL_WORD = 0x0c000000 | (PIN_CAVE >> 2)  # jal PIN_CAVE
+PAD_CALL_WORD_CAVE = 0x0c000000 | (PAD_CAVE >> 2)  # jal PAD_CAVE
 
 
-def install_game_pin(pine):
-    """The field's pin put in the game's memory; False (and why, printed) when the cave or the call are not as expected."""
-    have = pine.read([(PIN_CAVE + 4 * k, 4) for k in range(len(PIN_CODE))] + [(PIN_COUNT, 4), (WAIT_CALL, 4)])
-    if (have[-1] not in (WAIT_CALL_WORD, PIN_CALL_WORD) or any(w not in (0, c) for w, c in zip(have, PIN_CODE))
-            or (have[-1] == WAIT_CALL_WORD and have[-2] != 0)):
-        print(f'the in-game pin left out: the call {have[-1]:08x}, the cave {" ".join(f"{w:08x}" for w in have[:-1])}',
-              flush=True)
+def install_game_pin(pine, lockstep=False, game_pad=False):
+    """The field's pin put in the game's memory (with --lockstep and --game-pad, theirs too); False (and why, printed)
+    when the caves, their words or the calls are not as expected (free memory: zeros)."""
+    words = [(PIN_CAVE + 4 * k, 4) for k in range(len(PIN_CODE))] + [(PAD_CAVE + 4 * k, 4) for k in range(len(PAD_CODE))]
+    data = [(a, 4) for a in (PIN_COUNT, PIN_LOCK, PIN_ACK, PAD_ON)] + [(PAD_DATA + 4 * k, 4) for k in range(5)]
+    have = pine.read(words + data + [(WAIT_CALL, 4), (PAD_CALL, 4)])
+    if have[-2] != WAIT_CALL_WORD or have[-1] != PAD_CALL_WORD or any(have[:-2]):
+        print(f'the in-game pin left out: the calls {have[-2]:08x} {have[-1]:08x}, the caves and their words '
+              f'{" ".join(f"{w:08x}" for w in have[:-2] if w)}', flush=True)
         return False
-    pine.write([(PIN_CAVE + 4 * k, 4, c) for k, c in enumerate(PIN_CODE)] + [(PIN_COUNT, 4, 0)])
-    pine.write([(WAIT_CALL, 4, PIN_CALL_WORD)])
+    pine.write([(PIN_CAVE + 4 * k, 4, c) for k, c in enumerate(PIN_CODE)]
+               + [(PAD_CAVE + 4 * k, 4, c) for k, c in enumerate(PAD_CODE)])
+    pine.write([(WAIT_CALL, 4, PIN_CALL_WORD)] + ([(PAD_CALL, 4, PAD_CALL_WORD_CAVE)] if game_pad else [])
+               + ([(PIN_LOCK, 4, 1)] if lockstep else []))
     return True
 
 
 def game_pin_intact(pine):
-    have = pine.read([(PIN_CAVE + 4 * k, 4) for k in range(len(PIN_CODE))] + [(WAIT_CALL, 4)])
-    return have == PIN_CODE + [PIN_CALL_WORD]
+    have = pine.read([(PIN_CAVE + 4 * k, 4) for k in range(len(PIN_CODE))]
+                     + [(PAD_CAVE + 4 * k, 4) for k in range(len(PAD_CODE))] + [(WAIT_CALL, 4)])
+    return have == PIN_CODE + PAD_CODE + [PIN_CALL_WORD]
+
+
+class GamePad:
+    """The pad as --game-pad gives it: the report at PAD_DATA, as the engine's scePad2Read makes it of the port's bot's
+    pad (runtime/bofdq_bot.cpp BotPad): the buttons active low, the right stick centred, the left stick, every pressed
+    button's pressure 255. The d-pad's directions push the left stick to its end too (as the virtual pad's set)."""
+    BITS = {'SELECT': 0, 'L3': 1, 'R3': 2, 'START': 3, 'UP': 4, 'RIGHT': 5, 'DOWN': 6, 'LEFT': 7, 'L2': 8, 'R2': 9,
+            'L1': 10, 'R1': 11, 'TRIANGLE': 12, 'CIRCLE': 13, 'CROSS': 14, 'SQUARE': 15}
+    PRESSURES = ['RIGHT', 'LEFT', 'UP', 'DOWN', 'TRIANGLE', 'CIRCLE', 'CROSS', 'SQUARE', 'L1', 'R1', 'L2', 'R2']
+
+    def __init__(self, pine):
+        self.p, self.last = pine, None
+
+    def set_full(self, names, lx, ly):
+        buttons = sum(1 << self.BITS[n] for n in names if n in self.BITS)
+        d = struct.pack('<HBBBB', ~buttons & 0xffff, 0x80, 0x80, lx, ly) + bytes(
+            255 if n in names else 0 for n in self.PRESSURES) + bytes(2)
+        if d != self.last:
+            self.p.write([(PAD_DATA + 4 * k, 4, struct.unpack_from('<I', d, 4 * k)[0]) for k in range(5)]
+                         + [(PAD_ON, 4, 1)])
+            self.last = d
+
+    def set(self, names):
+        names = set(names)
+        lx = 0 if 'LEFT' in names else 255 if 'RIGHT' in names else 128
+        ly = 0 if 'UP' in names else 255 if 'DOWN' in names else 128
+        self.set_full(names, lx, ly)
 
 
 HITO, HITO_SIZE = 0x7f6ba0, 0x1d0  # (the people of the area, Hito_w: byte 0 the kind, 3 an enemy; x +0x10, z +0x18)
@@ -334,6 +410,8 @@ def main():
     ap.add_argument('--fix', nargs='*', metavar='K:X:Z', help="with --touch: enemy K put at (X, Z) first")
     ap.add_argument('--stand', action='store_true', help='no walk in the battle (BOFDQ_BOT_STAND=1)')
     ap.add_argument('--no-game-pin', action='store_true', help="the field's pin by the script alone (PIN_CODE)")
+    ap.add_argument('--lockstep', action='store_true', help="the game waits for each frame's step (PIN_LOCK)")
+    ap.add_argument('--game-pad', action='store_true', help='the pad written in the game, frame by frame (PAD_CODE)')
     ap.add_argument('--dump', nargs='+', metavar=('DIR', 'N'), help='DIR N...: the battle memory at changes N (DUMP_REGIONS)')
     a = ap.parse_args()
     if pcsx2_pids():  # (every PCSX2 gets the virtual pad's presses: one run at a time, whatever its data folder)
@@ -395,22 +473,26 @@ def main():
                     bot.touch = (int(a.touch[0]), a.touch[1], a.touch[2]) if a.touch else None
                     bot.fix = a.fix
                     if not a.no_game_pin:
-                        bot.game_pin = install_game_pin(pine)
-                        print(f'the in-game pin {"in place" if bot.game_pin else "not used"}', flush=True)
+                        bot.game_pin = install_game_pin(pine, a.lockstep, a.game_pad)
+                        print(f'the in-game pin {"in place" if bot.game_pin else "not used"}'
+                              + (', lockstep' if bot.game_pin and a.lockstep else '')
+                              + (', the pad in the game' if bot.game_pin and a.game_pad else ''), flush=True)
+                        if bot.game_pin and a.game_pad:
+                            bot.pad = GamePad(pine)
                     bot.loading = True
                 if bot.loading:
                     # The Temp Data's panel (DOWN), its question (CROSS), then LEFT (Yes) and CROSS every 1.5 s until the
                     # game is in an area (the question's cursor starts on No; a press may be missed).
                     if since < 200:
-                        pad.set({n for f, n in [(54, 'DOWN'), (109, 'CROSS')] if f <= since < f + 6})
+                        bot.pad.set({n for f, n in [(54, 'DOWN'), (109, 'CROSS')] if f <= since < f + 6})
                     else:
                         k = (since - 200) % 90
-                        pad.set({'LEFT'} if k < 6 else {'CROSS'} if 45 <= k < 51 else set())
+                        bot.pad.set({'LEFT'} if k < 6 else {'CROSS'} if 45 <= k < 51 else set())
                         if getattr(bot, 'touched', False) or (since % 60 == 0 and since != getattr(bot, 'checked', -1)):
                             bot.checked = since
                             # (in an area: the field, or already a battle, as a touch's begins at once)
                             if pine.read([(AREA, 2)])[0] not in (0, 0xffff) and pine.read([(MODE, 1)])[0] in (0, 3):
-                                pad.set(())
+                                bot.pad.set(())
                                 bot.loading = False
                                 bot_at, calibration = now, ([] if a.calibrate else None)
                                 print(f'loaded at {(now - t0):.1f} s', flush=True)
@@ -430,6 +512,8 @@ def main():
                             bot.step()
                         if pine.read([(PIN_COUNT, 4)])[0] != count:
                             bot.late += 1
+                        if bot.game_pin and a.lockstep:
+                            pine.write([(PIN_ACK, 4, count)])  # (the game goes on)
                         if bot.done:
                             print('the battle is over', flush=True)
                             break

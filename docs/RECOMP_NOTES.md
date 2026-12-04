@@ -497,7 +497,7 @@ nearest enemy's squared distance and the AP, is logged on both sides ("decide: .
 also follow where Ryu stopped on the field, which the stick's timing sets to within a unit: Nina at (427.4, 451.6) in
 PCSX2 against (427.5, 451.7), and at (427.8, 451.7) with Ryu sent 2 units aside. This was harmless standing, but a
 walk's distance cannot be made the same through a virtual pad. Exact walking would need the pad's input written in
-PCSX2's memory, frame by frame, as the seeds are.
+PCSX2's memory, frame by frame, as the seeds are: it now is (X010 walking, below).
 
 A battle the party wins, for the rewards: X010, Ryu and Bosch against three wanderers (`tools/bot/x010_seeded.bot`).
 Its enemies roam and never come to a standing Ryu, and a walk to them reaches them on different frames on the two
@@ -530,8 +530,10 @@ dumping the same memory on both sides at chosen changes (the bot's `BOFDQ_BOT_DU
   from the port's dump at that change (an option of the script then), all 141 changes were identical.
 
 The fix pins the field inside the game, as an outside script only writes in the waits it sees.
-tools/pcsx2/pcsx2_seeded.py puts 17 words in free memory (0xfff00, checked empty) and points `vsync_wait`'s call of
-the vblank's wait (0x124940, `jal 0x1011b0`) at them. They add 1 to a count (0xfff80), and outside a battle (the mode,
+tools/pcsx2/pcsx2_seeded.py puts a few words in free memory (0xfff00, checked empty) and points `vsync_wait`'s call of
+the vblank's wait (0x124940, `jal 0x1011b0`) at them. They add 1 to a count (0xfef80: the words the script writes are
+in a page of their own, as PCSX2 drops its compiled code of a page written to, and a write in the code's page while
+the game ran it crashed or hung PCSX2), and outside a battle (the mode,
 0x7fd76c, not 3) set both generators to the field's seed, 0 (rand's state at `_impure_ptr` + 0xa8, Rnd's word at
 0x2bb1d4), then jump to the wait. That call is the port's frame boundary: the pc at `host.onFrame`, where the bot pins,
 is 0x1011b0 on every field frame but the boot's (frames 269-512, pc 0: no thread running; `BOFDQ_BOT_RNG=1` logs
@@ -551,6 +553,24 @@ in the port, 0 in PCSX2; +0x148 by its last bit), the PS2 FPU's rounding against
 depends on, and in 0x550fbc (the spell clips' cache, which the port forgets itself: PR #3).
 
 The rewards: 8 EXP to Ryu and Bosch, Ryu's level 2 with its HP (120 to 126) and stats, and the items and counts.
+
+**Walking, exact (2026-12-04).** The port's walk is decided frame by frame from the unit's place (the stick toward the
+nearest enemy until within reach), so PCSX2 has to see every frame and get the stick on the same frame as the port.
+Two options of the script do it:
+
+- `--lockstep`: the pin's words wait, in the vblank's wait, until the script has written the count back (0xfef88)
+  after its step. No frame is missed (60 or so before, in a battle's run), and PCSX2 runs as fast as the script.
+- `--game-pad`: the pad's report is written in the game instead of going through the virtual pad. pad_read_ctrl's
+  call of libpad2's `scePad2Read` (0x12840c, its one call: player 1) goes through a second cave (0xffe00): after the
+  read, if the script has set 0xfef90, the 18 bytes at 0xfefa0 go over the game's buffer (0x2c4860). They are the
+  report the engine's `scePad2Read` makes of the port's bot pad: the buttons (2 bytes, active low, libpad's bit
+  order), the right stick centred (0x80, 0x80), the left stick, and the 12 pressures (255 for a held button). The read
+  comes before main's `Rnd` and the vblank's wait, so a pad written in a step is read on the next frame, as the
+  port's bot pad is.
+
+X010 with the party walking (`x010_seeded.bot` without `BOFDQ_BOT_STAND`, the script without `--stand`, both
+options): 154 changes, **identical**, the 25 turns' decisions (place, distance, AP) the same, and the rewards and HP
+left at the end too. Standing with both options: the 141 changes, identical as before.
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 

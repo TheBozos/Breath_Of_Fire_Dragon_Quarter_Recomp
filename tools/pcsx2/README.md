@@ -39,16 +39,21 @@ fresh copies. PCSX2 walks only on the left stick, which its Pad 1 binds to the k
   with PINE on, this game's pad settings), so the shared Documents/PCSX2 settings are never changed; it refuses to
   start while another PCSX2 runs, and stops if one starts (every PCSX2 gets the virtual pad's presses).
 - `pine.py`: PINE's requests (reads and writes, batched).
-- `pcsx2_seeded.py CARD OUT.log --start-after LOAD.png (--to X Z | --touch K X Z [--fix K:X:Z ...]) [--stand]`: a
+- `pcsx2_seeded.py CARD OUT.log --start-after LOAD.png (--to X Z | --touch K X Z [--fix K:X:Z ...]) [--stand]
+  [--lockstep] [--game-pad]`: a
   battle without cheats, logged change by change as the port's `BOFDQ_BOT_SEED=1` logs it, for a diff of the two
   (docs/RECOMP_NOTES.md, "A battle without cheats"). From a quick save, Ryu walks to (X, Z) and talks (CROSS) until
   the battle, or (`--touch`) is put on an enemy with no input. In it, the game's two random
   generators are pinned at each frame's start to the port's seeds, and the turns follow the port's state-only policy.
-  The pin is partly in the game: from the LOAD screen, 17 words at 0xfff00 (free memory, checked empty) run from
-  `vsync_wait`'s call of the vblank's wait (0x124940, the port's frame boundary). They count the frames, and in the
+  The pin is partly in the game: from the LOAD screen, a few words at 0xfff00 (free memory, checked empty) run from
+  `vsync_wait`'s call of the vblank's wait (0x124940, the port's frame boundary); the words the script writes are in
+  a page of their own (0xfef80.., as PCSX2 drops its compiled code of a page written to). They count the frames, and in the
   field set both generators to the field's seed (0) on every frame. The script steps on each new count, main then held
   in the wait (`--no-game-pin`: the frames found by the quiet after their draws instead, and the field pinned by the
-  script alone, which misses some). The run stops 10 s into the battle's end, or if those words are overwritten. Like
+  script alone, which misses some). `--lockstep`: the game waits there for each step (no frame missed, PCSX2 as fast
+  as the script). `--game-pad`: the pad's report (the port's bot pad's: buttons, left stick, pressures) written over
+  the game's buffer after its `scePad2Read` (0x12840c, a second cave at 0xffe00) instead of the virtual pad, so the
+  stick comes on the port's frame: with both, walking battles match. The run stops 10 s into the battle's end, or if those words are overwritten. Like
   pcsx2_bot.py, it refuses to start while another PCSX2 runs and stops if one starts; at the end it prints the frames
   it missed and the steps that ran past a wait.
 
@@ -86,7 +91,9 @@ in-game pin keeps them the same on both sides (the script alone missed 4 of thos
 unit apart, the party's places with them, Ryu's attack going for another enemy). Each side's "rewards:" line (levels,
 EXP, stats, items, on the first frame back in the field) is compared too. (2026-12-04, with the in-game pin, the same
 script as Tantra's): all 141 changes identical, and the rewards (8 EXP each, Ryu's level 2, HP and stats, the items)
-and the HP left at the end. `BOFDQ_BOT_DUMP=<dir>:<n>,...` and `--dump DIR N...` write the same memory regions at changes N (0: the touch,
+and the HP left at the end. With the party walking (the port without `BOFDQ_BOT_STAND`, the script without `--stand`,
+with `--lockstep --game-pad`): 154 changes identical, the turns' decisions and the rewards too; standing with both
+options, the 141 again. `BOFDQ_BOT_DUMP=<dir>:<n>,...` and `--dump DIR N...` write the same memory regions at changes N (0: the touch,
 after its writes), and `BOFDQ_RAND_TRACE=1` logs each newlib `rand()` call in the port with its caller.
 
 The ending, compared (2026-12-03): PCSX2 through Bosch (area 0x3e), Bosch bonded with a dragon (0x83), Chetyre (0x84,
