@@ -742,7 +742,44 @@ everything after it differs too:
 
 The frames move too: -1 at 58 in run 1, and -1 at 21 and 226 and +1 at 164 in run 2, each back in step at the next
 press. Three PCSX2 runs of one record: one matched every change, two each differed in one hit. The port plays the
-record the same way every time, so the difference is on PCSX2's side, and still not explained.
+record the same way every time, so the difference is on PCSX2's side.
+
+### PCSX2's hit variance: a walk a frame short (2026-12-05)
+
+The varying hit comes from a walk, not from the rolls. Each battle frame's draws, compared side by side
+(`pcsx2_seeded.py --rng` beside the port's `BOFDQ_BOT_RNG=1`, and `Rnd` through `--watch`/`BOFDQ_WATCH`):
+- In one run that matched (16,000 battle frames), `Rnd` ends every frame where both sides are in the same state with
+  the same value. The 11 frames that differ are frames where PCSX2 is a sub-step ahead or behind.
+- In runs that differ, the pins themselves differ from p1's action on. The pin is a digest of the phase, the unit
+  acting, the HP and the party's AP, so the state differs somewhere the battle lines don't show.
+
+Memory dumps at replay frames 2990-3048 (`--dump`, `BOFDQ_BOT_RECORD_DUMP`), in three PCSX2 runs:
+- In every run, a few floats differ by one ULP: the PS2's FPU rounds toward zero.
+- In the run that went on to differ, a member has 59 AP where the port has 58, stands one step back (478.75 against
+  479.52), and the "walked" count at 0x550f00 is 1 against 2. Its walk was one frame shorter.
+- That run's enemy action before the walk (change 58) ended a frame early, so the recorded stick reached the move phase
+  a frame late.
+
+Why PCSX2 ends an action a frame early or late, differently each run: the game's frames take two vblanks in PCSX2,
+and some take one or three. `sceGsSyncV`'s field bit, which `vsync_wait` stores at 0x2bb1fc, flips each frame in the
+port but holds over most frames in PCSX2. In two runs of one record, 356 and 254 flips in 2,500 frames, only 35 at
+the same frames. A frame's length depends on how long the lockstep held the game in its wait (the script's time),
+and the drive and the sound run on meanwhile.
+
+The replay now keeps a battle's changes to the port's frames, as it keeps the loads:
+- The record's sixth column is the port's count of the battle's changes and ends after each frame.
+- `pcsx2_seeded.py --replay` holds frame N while PCSX2 is one change behind (the pad as it was, the generators still
+  pinned), and jumps N to the port's frame of a change PCSX2 reached first.
+- Each hold or jump is logged as "change: M at the port frame N, D frames sooner/later". The change lines keep
+  PCSX2's own frames, so the frame differences still show.
+- A hold or jump also moves main's frame counter (0x2bb1dc) by the same amount. A battle's start seeds rand with it
+  (the turn order). Without that, a jump at the first battle's end gave the second battle another turn order, the
+  same way in two runs.
+
+Leg 08 replayed three times with this:
+- All three runs have all 330 changes and both rewards identical.
+- Their anchors were at changes 58, 95, 155, 162, 164, 320 and 329, one or two frames each.
+- Another run, without the counter's shift, matched too: its anchors came after the second battle's start.
 
 ### Spells and items (2026-12-05)
 

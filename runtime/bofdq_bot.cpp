@@ -1137,6 +1137,10 @@ namespace bofdq::bot
     constexpr uint32_t kGameRandom = 0x2bb1d4;
     constexpr uint32_t kMainFrameCounter = 0x2bb1dc; // (gp - 0x6d94: main's frame count, battle_init's srand seed)
     constexpr uint16_t kTouchFrameCounter = 0x1000;  // (its value at a touch, on both sides of a comparison)
+    // The battle's changes (its phase or the unit acting), counted over the run as the "battle N:" lines number them, the
+    // last one's key (~0u in the field) and the battles ended (the first frame back in the field). recordFrame writes
+    // the changes and ends after each frame, for PCSX2's side.
+    uint32_t g_battleKey = ~0u, g_battleCount = 0, g_battleEnds = 0;
     uint64_t randomState(const uint8_t *)
     {
         return g_host ? g_host->libraries().rand.state : 0;
@@ -1170,7 +1174,7 @@ namespace bofdq::bot
             std::printf("[bofdq:bot] frame %llu, pc %x, rand %016llx (+%d), Rnd %08x\n", (unsigned long long)g_frame, pc,
                         (unsigned long long)now, calls, rnd);
         }
-        static uint32_t s_key = ~0u, s_count = 0;
+        uint32_t &s_key = g_battleKey, &s_count = g_battleCount;
         // The seed: the battle's state digested (FNV-1a over the phase, the unit acting, every unit's HP and the party's
         // AP), 0 in the field: the same state the same seed on both sides, whatever frames a side's count of the
         // changes missed (PCSX2's frame detection can miss a state that lasts one frame).
@@ -1229,6 +1233,8 @@ namespace bofdq::bot
                 }
                 std::printf("[bofdq:bot] frame %llu, %s\n", (unsigned long long)g_frame, text.c_str());
             }
+            if (s_key != ~0u)
+                ++g_battleEnds;
             s_key = ~0u;
             pin(0); // (the field too: a scene's rolls before its battle the same on both sides)
             return;
@@ -1316,8 +1322,15 @@ namespace bofdq::bot
         const uint64_t n = g_frame - g_syncFrame;
         if (g_record && n > 0)
         {
-            std::fprintf(g_record, "%llu %u %u %u %04x\n", (unsigned long long)(n - 1), g_buttons.load(std::memory_order_relaxed),
-                         g_lx.load(std::memory_order_relaxed), g_ly.load(std::memory_order_relaxed), read16(ram, kArea));
+            // (and the battle's changes and ends after frame K + 1, this frame's counted: PCSX2's side keeps to them, as
+            // the frames an action takes there can differ by one or two from run to run, and a walk after it would then
+            // be cut short)
+            const bool battle = (read16(ram, kGameMode) & 0xffu) == 3;
+            const uint32_t key = (static_cast<uint32_t>(ram[kBattleWork]) << 24) | (read32(ram, kBattleActing) & 0x1ffffffu);
+            const uint32_t marks = g_battleCount + g_battleEnds + (battle ? key != g_battleKey : g_battleKey != ~0u);
+            std::fprintf(g_record, "%llu %u %u %u %04x %u\n", (unsigned long long)(n - 1), g_buttons.load(std::memory_order_relaxed),
+                         g_lx.load(std::memory_order_relaxed), g_ly.load(std::memory_order_relaxed), read16(ram, kArea),
+                         marks);
             std::fflush(g_record);
         }
         std::printf("[bofdq:bot] frame %llu, watch %llu: area %04x mode %u move %u at %08x %08x yaw %08x chapter %u\n",

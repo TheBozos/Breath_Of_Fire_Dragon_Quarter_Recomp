@@ -232,6 +232,7 @@ class Seeded:
         self.sound, self.sound_was = False, None
         self.stall_ms, self.stall_at = 0, set()
         self.watch, self.watch_was = [], None
+        self.rng, self.pinned = False, None  # (--rng: each battle frame's draws since the last pin)
         self.game_pin = False
         self.missed, self.late = 0, 0  # (with the in-game pin: frames the script did not see, steps that ran past a wait)
 
@@ -244,6 +245,22 @@ class Seeded:
     def pin(self, n):
         state, low = seed(n)
         self.p.write([(self.random_at, 8, state), (GAME_RANDOM, 4, low)])
+        self.pinned = (state, low)
+
+    def log_rng(self, n, work):
+        """--rng: the draws the frame made since its pin, of rand (64-bit LCG) and of the game's Rnd (x * 5 + 1), as the
+        port's BOFDQ_BOT_RNG=1 logs rand's ("rng: +K, work P C S"); up to 4096 each, more shown as 4097."""
+        if not self.rng or self.pinned is None:
+            return
+        state, rnd = self.p.read([(self.random_at, 8), (GAME_RANDOM, 4)])
+        def steps(v, want, step):
+            k = 0
+            while v != want and k <= 4096:
+                v, k = step(v), k + 1
+            return k
+        calls = steps(self.pinned[0], state, lambda v: (v * 0x5851f42d4c957f2d + 1) & MASK)
+        draws = steps(self.pinned[1], rnd, lambda v: (v * 5 + 1) & 0xffffffff)
+        self.log(f'rng {n}: +{calls}, Rnd +{draws}, work {work & 0xff:02x} {(work >> 8) & 0xff:02x} {(work >> 16) & 0xff:02x}')
 
     def step(self):
         """Once a frame, in the wait after its vblank."""
@@ -442,6 +459,7 @@ PLATFORM_GLOBALS = [(0x2bb104, 4), (0x2bb110, 4), (0x2bb120, 8), (0x2bb138, 2), 
                     (0x2bb1dc, 2), (0x2bb1e4, 12), (0x2bb1fc, 1), (0x2bb200, 1), (0x2bb224, 8), (0x2bb2c0, 4),
                     (0x2bb2c8, 4), (0x2bb2f0, 16), (0x2bb36c, 24)]
 SV_DIR, PARTICLE_NO = 0x2bb224, 0x2bb138
+HOLD_MAX = 30  # (--replay: the most frames a battle's change waits for, or skips to, the port's)
 
 
 def fnv32(data):
@@ -460,7 +478,15 @@ class Replay(Seeded):
     a new area before the port, N jumps to the port's frame of it; each load's difference is logged ("load:").
     A battle on the way: its changes logged ("battle N:") and its generators pinned as the port's are, and its rewards
     on the first frame back in the field. --dump DIR N ...: the hashed regions, then the battle's, at frame N
-    (DIR/pcsx2_N.bin, as the port's BOFDQ_BOT_RECORD_DUMP). Needs --lockstep --game-pad."""
+    (DIR/pcsx2_N.bin, as the port's BOFDQ_BOT_RECORD_DUMP). Needs --lockstep --game-pad.
+
+    A battle's changes and its end keep to the port's frames too (the record's sixth column: the port's count of them
+    after each frame). The frames an action takes here can be the port's plus or minus one or two, differently from
+    run to run: a frame's length in vblanks depends on how long the lockstep held the game, and the drive and the
+    sound go on meanwhile. A walk replayed after it would start a frame early or late, end elsewhere with other AP left,
+    and every roll after it would differ. One change behind the port: N waits (the pad as it was, the generators still
+    pinned); one ahead: N jumps to the port's frame of it; logged ("change:"), as loads are. The change lines keep
+    PCSX2's own frames."""
 
     def __init__(self, pine, pad, out, record, sync):
         super().__init__(pine, pad, None, 0, out)
@@ -469,7 +495,10 @@ class Replay(Seeded):
         self.pads = [tuple(int(w) for w in r[1:4]) for r in rows]
         # (the port's area after each frame N: record line N - 1's; frame 0's the sync's)
         self.areas = [None] + [int(r[4], 16) for r in rows]
+        # (the port's battle changes and ends so far after each frame N: line N - 1's sixth column, when there is one)
+        self.marks = [None] + [int(r[5]) if len(r) > 5 else None for r in rows]
         self.sync, self.n, self.waited, self.loads = sync, None, 0, []
+        self.ends, self.held = 0, 0
 
     def try_touch(self):
         if self.n is not None:
@@ -514,6 +543,25 @@ class Replay(Seeded):
                 self.loads.append((area, n, self.waited))
                 self.log(f'load: area {area:04x} at the port frame {n}, {self.waited} frames later')
             self.area, self.waited = area, 0
+        if n < len(self.marks) and self.marks[n] is not None:
+            work, acting = self.p.read([(WORK, 4), (ACTING, 4)])
+            key = ((work & 0xff) << 24) | (acting & 0x1ffffff)
+            marks = self.count + self.ends + (key != self.key if mode == 3 else self.key is not None)
+            # (main's frame counter kept to the port's frame N too: a battle's start seeds rand with it)
+            if marks == self.marks[n] - 1 and self.held < HOLD_MAX:  # (behind the port: its frame N waits)
+                self.held += 1
+                self.shift_counter(-1)
+                self.battle_frame(self.n, mode)
+                return
+            if marks == self.marks[n] + 1:  # (ahead: on to the port's frame of this change)
+                later = next((k for k in range(n, min(n + HOLD_MAX, len(self.marks))) if self.marks[k] == marks), None)
+                if later is not None:
+                    self.log(f'change: {marks} at the port frame {later}, {later - n} frames sooner')
+                    self.shift_counter(later - n)
+                    n = later
+            if self.held:
+                self.log(f'change: {marks} at the port frame {n}, {self.held} frames later')
+                self.held = 0
         self.n = n
         self.log(f'watch {n}: area {area:04x} mode {mode} move {move} at {px:08x} {pz:08x} yaw {yaw:08x} '
                  f'chapter {chapter}')
@@ -538,21 +586,34 @@ class Replay(Seeded):
         if n in self.stall_at:  # (--stall: the step held, the game spinning in the lockstep's wait meanwhile)
             self.log(f'stall {n}: {self.stall_ms} ms')
             time.sleep(self.stall_ms / 1000)
-        if mode == 3:  # (a battle: its generators pinned as the port's are, by the state's digest)
+        self.battle_frame(n, mode)
+        if n < len(self.pads):
+            self.pad.set_raw(*self.pads[n])
+        else:
+            self.done = True
+
+    def shift_counter(self, d):
+        """Main's frame counter moved by d frames (it counts on by itself after the vblank's wait)."""
+        if d:
+            v = self.p.read([(MAIN_FRAME_COUNTER, 2)])[0]
+            self.p.write([(MAIN_FRAME_COUNTER, 2, (v + d) & 0xffff)])
+
+    def battle_frame(self, n, mode):
+        """A battle's frame: its change logged, its generators pinned as the port's are (by the state's digest); the
+        first frame back in the field: the port's "rewards:" line."""
+        if mode == 3:
             v = self.p.read([(WORK, 4), (ACTING, 4)] + DIGEST_READS)
             phase, acting = v[0] & 0xff, v[1] & 0x1ffffff
+            self.log_rng(n, v[0])
             if (phase << 24) | acting != self.key:  # (each change logged as the port's "battle N:" lines)
                 self.key = (phase << 24) | acting
                 self.count += 1
                 self.log_change(phase, acting)
             self.pin(digest(phase, acting, v[2:]))
-        elif self.key is not None:  # (the first frame back in the field: the port's "rewards:" line)
+        elif self.key is not None:
             self.key = None
+            self.ends += 1
             self.log_rewards()
-        if n < len(self.pads):
-            self.pad.set_raw(*self.pads[n])
-        else:
-            self.done = True
 
 
 def main():
@@ -574,6 +635,7 @@ def main():
     ap.add_argument('--replay', metavar='RECORD', help="the port's pad, frame by frame (BOFDQ_BOT_RECORD), from --sync")
     ap.add_argument('--sync', type=float, nargs=2, metavar=('X', 'Z'), help="with --replay: the bot's sync X Z")
     ap.add_argument('--sound', action='store_true', help="log the sound clip's work and the IOP's status on change")
+    ap.add_argument('--rng', action='store_true', help="each battle frame's draws of rand and Rnd since its pin")
     ap.add_argument('--watch', metavar='A,A...', help="words (hex addresses) logged when they change, as BOFDQ_WATCH")
     ap.add_argument('--stall', nargs='+', metavar=('MS', 'N'),
                     help="MS N...: the step of frames N held MS ms (with --lockstep: the game spins in the pin's wait)")
@@ -656,6 +718,7 @@ def main():
                            else Seeded(pine, pad, a.to, a.settle, out, a.stand))
                     bot.sound = a.sound
                     bot.watch = [int(w, 16) for w in a.watch.split(',')] if a.watch else []
+                    bot.rng = a.rng
                     if a.stall:
                         bot.stall_ms, bot.stall_at = int(a.stall[0]), {int(n) for n in a.stall[1:]}
                     if a.dump:

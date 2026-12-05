@@ -92,7 +92,15 @@ RECOMP_NOTES.md "Frame timing"), every turn start the same to the frame, the fir
 the second through change 243: an action's disc seek takes a few frames more in PCSX2, so the party's next walk is
 cut short there. Replay the record of the same port build: another build's walk meets the second battle elsewhere.
 `--watch A,A...` logs those words each frame they change ("words N:"), as the port's `BOFDQ_WATCH`; before the
-replay's sync, from the LOAD screen, as "words -F:" (F: PCSX2's frames since then).
+replay's sync, from the LOAD screen, as "words -F:" (F: PCSX2's frames since then). `--rng` logs each battle frame's
+draws since its pin ("rng N: +K, Rnd +J"), as the port's `BOFDQ_BOT_RNG=1`.
+
+A record with a sixth column (the port's battle changes and ends after each frame, written since 2026-12-05) keeps
+PCSX2's battle changes to the port's frames. PCSX2 ends some actions a frame early or late, differently each run
+(the lockstep's wait changes how long a frame is in vblanks). Without the anchor, a walk replayed after such an
+action started a frame off, left other AP, and every roll after it differed. Holds and jumps are logged as
+"change:". With it, leg 08 gave 330/330 changes and both rewards identical in three runs out of three (docs/
+RECOMP_NOTES.md, "PCSX2's hit variance").
 
 **Spells and items** (Tantra's battle with Heal Kits and Nina's G-Flare, cheats off: `tools/bot/tantra_replay.bot`
 from the Tantra quick save below). In the port, add `BOFDQ_BOT_SPELLS=1`. In PCSX2, use `--sync 491.74 469.46`. Cut
