@@ -20,7 +20,7 @@ picture is the port's), the Temp Data loaded, Ryu walked to (TX, TZ) and CROSS p
 turns, until it is over.
   python tools/pcsx2/pcsx2_seeded.py CARD.ps2 OUT.log --start-after LOAD.png --to 481 460 [--settle 60] [--minutes M]
 """
-import argparse, contextlib, math, os, struct, subprocess, sys, time
+import argparse, contextlib, math, os, random, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
 from pcsx2_capture import PCSX2, ISO, window_of, grab, picture, distance
@@ -232,6 +232,7 @@ class Seeded:
         self.dump_dir, self.dump_at = None, set()
         self.sound, self.sound_was = False, None
         self.stall_ms, self.stall_at = 0, set()
+        self.jitter, self.jitter_rng = 0.0, None
         self.watch, self.watch_was = [], None
         self.rng, self.pinned = False, None  # (--rng: each battle frame's draws since the last pin)
         self.times = False  # (--times: the host's time on the words lines)
@@ -590,6 +591,8 @@ class Replay(Seeded):
         if n in self.stall_at:  # (--stall: the step held, the game spinning in the lockstep's wait meanwhile)
             self.log(f'stall {n}: {self.stall_ms} ms')
             time.sleep(self.stall_ms / 1000)
+        if self.jitter:  # (--jitter: every step held a random time, the game's frames as many vblanks as it falls)
+            time.sleep(self.jitter_rng.uniform(0, self.jitter) / 1000)
         self.battle_frame(n, mode)
         if n < len(self.pads):
             self.pad.set_raw(*self.pads[n])
@@ -643,6 +646,8 @@ def main():
     ap.add_argument('--times', action='store_true', help="the host's time (ms) on each --watch line: PCSX2 keeps the "
                     "emulated time to it, so a load's frames can be read in ms")
     ap.add_argument('--watch', metavar='A,A...', help="words (hex addresses) logged when they change, as BOFDQ_WATCH")
+    ap.add_argument('--jitter', nargs=2, type=float, metavar=('MS', 'SEED'),
+                    help="each step after the sync held a random 0 to MS ms (seeded): the frames' vblanks shaken")
     ap.add_argument('--stall', nargs='+', metavar=('MS', 'N'),
                     help="MS N...: the step of frames N held MS ms (with --lockstep: the game spins in the pin's wait)")
     ap.add_argument('--dump', nargs='+', metavar=('DIR', 'N'), help='DIR N...: the battle memory at changes N (DUMP_REGIONS)')
@@ -726,6 +731,8 @@ def main():
                     bot.sound = a.sound
                     bot.watch = [int(w, 16) for w in a.watch.split(',')] if a.watch else []
                     bot.rng, bot.times = a.rng, a.times
+                    if a.jitter:
+                        bot.jitter, bot.jitter_rng = a.jitter[0], random.Random(int(a.jitter[1]))
                     if a.stall:
                         bot.stall_ms, bot.stall_at = int(a.stall[0]), {int(n) for n in a.stall[1:]}
                     if a.dump:

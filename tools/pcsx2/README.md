@@ -117,6 +117,8 @@ the record after the party's loss (`head -13500`). All 216 changes are identical
 early runs hung at the end of one of Lin's actions (the sound clip's status: docs/RECOMP_NOTES.md), and 14 later runs
 did not. `--sound` logs the clip's work and the sound driver's status words on each change ("sound N:"). `--stall MS
 N...` holds the step of replay frames N for MS ms, with the game spinning in the lockstep's wait meanwhile.
+`--jitter MS SEED` holds every step a random 0 to MS ms (seeded), so the game's frames take a varying number of
+vblanks. Three replays with it (0-30 ms twice, 0-60 ms) and more held runs since: no hang in 54 more clips.
 
 **Tantra, both sides** (the quick save: the route's checkpoint r6_x038, then in the port `talk 593 512`, `play`,
 `go 495 470`, the camp menu's Quit (START, DOWN x6, CROSS, CROSS) and `dumpcard`):

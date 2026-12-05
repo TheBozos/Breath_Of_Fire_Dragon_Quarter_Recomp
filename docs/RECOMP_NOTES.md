@@ -924,6 +924,28 @@ time runs on during the spin). The hang has not come back. The same day:
 That is 14 runs with no hang, against 2 hangs in 2 runs the night before. Its cause is still open. `--sound` logs the
 clip's work and the three status words on each change ("sound N:"), so the next hang shows which step it stops at.
 
+**The hang, looked at again (2026-12-05, the 0.7.26 record `tantra_13500.rec`).** The clips in question are Lin's:
+with BOFDQ_EECOM_TRACE=1 the port logs `Ads_play_on_memory(0x1dad000)` from 0x104787c (action 0x4b) a few frames
+before each of her actions' phase 7, 15 of them in a row from frame 6570 (n 4924), all from the archive file 0x168
+read once before the first. No file is read between them, so no load lands on the clip's memory (the dragon dive's
+fault, "A clip's header gone" below) and the port's silence guard never fires. In every PCSX2 run with `--sound`
+each clip goes the same way: the frame after the ask, status 3 with +0x40 3 and +0x20 1; 20 to 75 frames later
++0x20 0 and status 0. Both hangs were at clip starts (replay frames 5478 and 9378 of their record).
+
+Ruled out, from SNDDRV's compiled code (build/bozo/bofdq_audio_gen/snddrv_iop.cpp) and the game's `ads_ctrl`:
+- A race on the game's side: `ads_ctrl`'s step 0 clears bit 1 of +0x40 before it sends 0x2b.
+- A race on the driver's side: the 0x2b handler (0x6f578) sends +0x20 = 1, reads the clip's two headers from EE
+  memory and only then sends +0x40 with bit 1. 0x2c can only come after the headers are in.
+- A lost message: SNDDRV's EE call (0x6c0ec) waits for the last call to finish (`sceSifCheckStatRpc`, then
+  `DelayThread(100)`) before it sends the next; +0x20 = 0 comes from 0x6cb8c at the stream's end.
+- The lockstep's timing: steps held 200 ms on each of a clip's first six frames (745-750, the ask at 746); three
+  full replays with `--jitter` (every step held 0-30 ms, twice, and 0-60 ms: frames of 2 to 5 vblanks, 50% 49 and
+  65 ms). All 216 changes each, all 54 clips ended.
+
+What is left is the stream's end itself: SNDDRV sends +0x20 = 0 when its voice is done, which in PCSX2 is its
+emulated SPU2. Not reproduced in 17 runs and 54 jittered clips since the two hangs, which came one after the other
+that night. The port runs SNDDRV natively and its clips always end; nothing in the port depends on it.
+
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
 SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,
