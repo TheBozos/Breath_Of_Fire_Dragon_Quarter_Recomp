@@ -698,7 +698,7 @@ battle's start came 36 frames after PCSX2's, the action's wait still 6 frames). 
 (the distance from the last sector read) is the next step; until then the party's move phase can start a few frames
 later in PCSX2 than in the port, so a replayed record's walk is cut short there and the two sides part.
 
-**The seek model (BozoEngine PR #239, not released yet).** The loader's state 2 to 6, in frames, against the distance
+**The seek model (BozoEngine PR #239, released in 0.7.26, on in the port).** The loader's state 2 to 6, in frames, against the distance
 from the end of the drive's last read (PCSX2 with `--watch`, the port 1 frame each time):
 
 | Distance (sectors) | PCSX2 | Port |
@@ -729,9 +729,10 @@ true`), and its record replayed in PCSX2:
 - the six action ends that were 3 frames early (changes 9, 65, 162, 175, 244, 329, from the record of the build without
   the model) are on PCSX2's frame.
 
-Compare each side from its own "synced" frame: the seeks move the port's sync from 1644 to 1650. The port turns the
-model on once an engine release has it (one line where the port sets up the host's libraries, with the cmake/bozo_engine.json pin moved
-to that release).
+Compare each side from its own "synced" frame: the seeks move the port's sync from 1644 to 1653. The port pins
+BozoEngine 0.7.26 and turns the model on (`host.libraries().cd.seekTime = true` in runtime/bofdq_main.cpp). The
+release build's leg 08 is the validated run's to the byte (the same record, the same battle lines); the engine-bump
+checks pass: 180 boots with the movie skipped, X010's 141 changes as their reference, Chetyre's state to frame 669000.
 
 ### Spells and items (2026-12-05)
 

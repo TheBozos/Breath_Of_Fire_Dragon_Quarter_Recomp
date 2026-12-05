@@ -129,6 +129,10 @@ int main(int argc, char **argv)
     // Twisted Metal: Black's float in f12 -> f0). Otherwise it hands back its argument: a distance squared (the lift's
     // walk off in X036 ran 2000 frames instead of 100, off the map).
     host.libraries().softDouble = true;
+    // The disc's seeks (BozoEngine 0.7.26): a read 15,000 sectors or more from the last ends 55 ms later. The loader
+    // (Cd_work, 0x75c580) polls sceCdSync(1) once a frame: a long seek's load comes 3 frames later, as on PCSX2, and
+    // a battle action's data with it (docs/RECOMP_NOTES.md, "Frame timing").
+    host.libraries().cd.seekTime = true;
     d.setFunctions(bofdq_function_table, bofdq_function_count, bofdq_resume_table, bofdq_resume_count);
     bozo::port::Registry registry;
     bofdq::install(d.runtime(), registry);
