@@ -231,6 +231,7 @@ class Seeded:
         self.dump_dir, self.dump_at = None, set()
         self.sound, self.sound_was = False, None
         self.stall_ms, self.stall_at = 0, set()
+        self.watch, self.watch_was = [], None
         self.game_pin = False
         self.missed, self.late = 0, 0  # (with the in-game pin: frames the script did not see, steps that ran past a wait)
 
@@ -524,6 +525,11 @@ class Replay(Seeded):
                     f.write(self.p.read_bytes(a, size))
         if self.sound:
             self.log_sound(n)
+        if self.watch:  # (--watch: words logged when they change, as the port's BOFDQ_WATCH)
+            v = self.p.read([(a, 4) for a in self.watch])
+            if v != self.watch_was:
+                self.watch_was = v
+                self.log(f'words {n}: ' + ' '.join(f'{a:x}={w:08x}' for a, w in zip(self.watch, v)))
         if n in self.stall_at:  # (--stall: the step held, the game spinning in the lockstep's wait meanwhile)
             self.log(f'stall {n}: {self.stall_ms} ms')
             time.sleep(self.stall_ms / 1000)
@@ -563,6 +569,7 @@ def main():
     ap.add_argument('--replay', metavar='RECORD', help="the port's pad, frame by frame (BOFDQ_BOT_RECORD), from --sync")
     ap.add_argument('--sync', type=float, nargs=2, metavar=('X', 'Z'), help="with --replay: the bot's sync X Z")
     ap.add_argument('--sound', action='store_true', help="log the sound clip's work and the IOP's status on change")
+    ap.add_argument('--watch', metavar='A,A...', help="words (hex addresses) logged when they change, as BOFDQ_WATCH")
     ap.add_argument('--stall', nargs='+', metavar=('MS', 'N'),
                     help="MS N...: the step of frames N held MS ms (with --lockstep: the game spins in the pin's wait)")
     ap.add_argument('--dump', nargs='+', metavar=('DIR', 'N'), help='DIR N...: the battle memory at changes N (DUMP_REGIONS)')
@@ -643,6 +650,7 @@ def main():
                     bot = (Replay(pine, pad, out, a.replay, a.sync) if a.replay
                            else Seeded(pine, pad, a.to, a.settle, out, a.stand))
                     bot.sound = a.sound
+                    bot.watch = [int(w, 16) for w in a.watch.split(',')] if a.watch else []
                     if a.stall:
                         bot.stall_ms, bot.stall_at = int(a.stall[0]), {int(n) for n in a.stall[1:]}
                     if a.dump:

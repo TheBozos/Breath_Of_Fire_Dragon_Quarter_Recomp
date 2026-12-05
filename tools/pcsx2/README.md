@@ -86,9 +86,12 @@ python tools/pcsx2/compare_replay.py port.log pcsx2.log
 
 **A leg with its battles** (route leg 08, X010 to the X036 lift, cheats off: `tools/bot/s5x_replay.bot` from the X010
 quick save above): the same commands with `--sync 1174.8 451.25`, the record cut to its first 19000 frames (the third
-battle is lost: `head -19000`). Both battles' 329 changes and rewards identical; an enemy's turn start lasts 87 frames
-in PCSX2 and 102-135 in the port (its route search's time budget, docs/RECOMP_NOTES.md), so some frames' camera and
-state come at other frames.
+battle is lost: `head -19000`). With the engine's timer, both battles' 329 changes and rewards identical, an enemy's
+turn start 87 frames in PCSX2 and 102-135 in the port. With the port's route count (the default since, docs/
+RECOMP_NOTES.md "Frame timing"), every turn start the same to the frame, the first battle and its rewards identical,
+the second through change 243: an action's disc seek takes a few frames more in PCSX2, so the party's next walk is
+cut short there. Replay the record of the same port build: another build's walk meets the second battle elsewhere.
+`--watch A,A...` logs those words each frame they change ("words N:"), as the port's `BOFDQ_WATCH`.
 
 **Spells and items** (Tantra's battle with Heal Kits and Nina's G-Flare, cheats off: `tools/bot/tantra_replay.bot`
 from the Tantra quick save below). In the port, add `BOFDQ_BOT_SPELLS=1`. In PCSX2, use `--sync 491.74 469.46`. Cut

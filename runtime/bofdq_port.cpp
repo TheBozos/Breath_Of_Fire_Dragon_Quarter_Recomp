@@ -6,7 +6,9 @@
 #include "bofdq_cheats.h"
 #include "bofdq_gs.h"
 #include "bozo/ee/dispatcher.h"
+#include "bozo/recomp.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -33,6 +35,48 @@ namespace bofdq
         }
 
         void returnZero(uint8_t *, R5900Context *ctx, Runtime *) { returnValue(ctx, 0); }
+
+        // The frame's clock from Timer 0's restart (main zeroes T0_COUNT before swap_dbl_buff each frame): the engine's
+        // cycles and checkpoints there.
+        uint64_t s_frameCycles = 0, s_frameCheckpoints = 0;
+
+        // BOFDQ_FRAME_PROBE=1: point 0 Timer 0's restart, 1 after Ot_draw and Pad_read, 2 a Route_check, 3 a route
+        // timer read: the cycles and checkpoints since the restart, and the lines (Timer 0's count, 18743 cycles each).
+        void probeFrame(const R5900Context *ctx, int point, uint32_t value = 0)
+        {
+            static const bool on = std::getenv("BOFDQ_FRAME_PROBE") != nullptr;
+            if (point == 0)
+            {
+                s_frameCycles = ctx->cycles;
+                s_frameCheckpoints = ctx->checkpoints;
+            }
+            if (!on)
+                return;
+            const uint64_t since = ctx->cycles - s_frameCycles;
+            std::fprintf(stderr, "[bofdq:probe] %d +%llu cycles, +%llu checkpoints, %llu lines, read %u\n", point,
+                         (unsigned long long)since, (unsigned long long)(ctx->checkpoints - s_frameCheckpoints),
+                         (unsigned long long)(since / 18743u), value);
+        }
+
+        // The route search's reads of Timer 0 (the 13 in route_ck000..route_ck040): the count it compares with 193 to
+        // stop for the frame (docs/RECOMP_NOTES.md "Frame timing"). The engine's timer runs about 3.5 times too fast
+        // there (its cost model, and each read of an unchanged count charged a scanline as a polling loop's), so the
+        // search did a third of PCSX2's work a frame and an enemy's turn start lasted 100-180 frames instead of 67-104.
+        // The count is instead K * the checkpoints since Timer 0's restart / 1000 (+ B): K = 2.5 gives PCSX2's turn
+        // starts to the frame. BOFDQ_ROUTE_K and BOFDQ_ROUTE_B change it, BOFDQ_ROUTE_TIMER=engine reads the engine's.
+        uint32_t routeTimer(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            static const char *mode = std::getenv("BOFDQ_ROUTE_TIMER");
+            static const double b = std::getenv("BOFDQ_ROUTE_B") ? std::atof(std::getenv("BOFDQ_ROUTE_B")) : 0.0;
+            static const double k = std::getenv("BOFDQ_ROUTE_K") ? std::atof(std::getenv("BOFDQ_ROUTE_K")) : 2.5;
+            uint32_t v;
+            if (mode && std::strcmp(mode, "engine") == 0)
+                v = bozo::load<uint32_t>(ram, ctx, rt, 0x10000000u) & 0xffffu;
+            else // (held at 0xffff: a count wrapped back under 193 would never stop the search)
+                v = static_cast<uint32_t>(std::min(65535.0, std::max(0.0, b + k * static_cast<double>(ctx->checkpoints - s_frameCheckpoints) / 1000.0)));
+            probeFrame(ctx, 3, v);
+            return v;
+        }
 
         bool nativeInstruction(uint8_t *ram, R5900Context *ctx, Runtime *rt, uint32_t pc)
         {
@@ -112,6 +156,37 @@ namespace bofdq
                 ctx->r[16].ud[0] = ctx->r[4].ud[0];
                 ram[0x550fbc] = 0xff; // (no spell archive: 0xffff)
                 ram[0x550fbd] = 0xff;
+                return true;
+            // BOFDQ_FRAME_PROBE=1: the EE clock (the engine's cycles) at three points of main's frame, from Timer 0's
+            // restart (main zeroes T0_COUNT before swap_dbl_buff; the route search reads it to share its work over
+            // frames, docs/RECOMP_NOTES.md "Frame timing"): after the restart, after Ot_draw and Pad_read, at each
+            // Route_check.
+            case 0x00124854u: // native site: main+0x34, lui at,0x97: just after Timer 0's restart
+                ctx->r[1].ud[0] = 0x970000u;
+                probeFrame(ctx, 0);
+                return true;
+            case 0x00124890u: // native site: main+0x70, lui v0,0x8f: after Ot_draw and Pad_read
+                ctx->r[2].ud[0] = 0x8f0000u;
+                probeFrame(ctx, 1);
+                return true;
+            case 0x001dcf80u: // native site: Route_check+0, addiu sp,sp,-16: a step of the enemies' route search
+                ctx->r[29].ud[0] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(ctx->r[29].uw[0] - 16u)));
+                probeFrame(ctx, 2);
+                return true;
+            case 0x001dd764u: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001dd92cu: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001ddb4cu: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001ddd88u: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001ddee4u: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001de0acu: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001de2d4u: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001de524u: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001de6e4u: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001de8acu: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001dead4u: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001def58u: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+            case 0x001df19cu: // native site: the route search, lw v1,0(at): Timer 0's count (routeTimer)
+                ctx->r[3].ud[0] = routeTimer(ram, ctx, rt);
                 return true;
             case 0x0020abe4u: // native site: vblankHandler+0x24 (the movie player's), ld v0,CSR: CSR.FIELD (bit 13)
                 ctx->r[2].ud[0] = (bozo::port::vblankCount(rt) & 1u) << 13;

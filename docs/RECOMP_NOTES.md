@@ -649,7 +649,54 @@ every HP after them), only its frames differ. So the camera's cuts (yaw), the pa
 frames' save work and globals come at other frames on the two sides; the party's presses being the port's, its menus
 wait a little longer in PCSX2 (the port's press comes when the port's menu came), and the two meet again at the next
 action. The attacks' animations differ by 1-5 frames, the victory's results by a few. Which of the two a real PS2 is
-nearer is not known (PCSX2 does not time the EE's caches either).
+nearer is not known (PCSX2 does not time the EE's caches either). (Since then the route search's count is the port's
+own, and the turn starts are PCSX2's to the frame: "Frame timing" below.)
+
+### Frame timing (2026-12-05)
+
+The battles' frames, after their turns: why an enemy's turn start lasted 100-180 frames in the port and 67-104 in
+PCSX2, and what is left.
+
+**The route search's count.** main (0x124820) restarts Timer 0 each frame (T0_MODE 0x8b: the hblank clock; T0_COUNT
+0, before swap_dbl_buff), and the route search's steps (route_ck000..route_ck040, 0x1dd220..) read it at 13 places:
+ten compare it with 193 (0xc1) and, at or past it, save their place (0x51e59c, 0x51e598, 0x51e5a0) and stop for the
+frame; three (0x1ddd88, 0x1de524, 0x1def58) only store it in Route_Vcnt (0x2bb128) as a search starts. Nothing else
+in the game reads Timer 0 or Route_Vcnt. With `BOFDQ_FRAME_PROBE=1` (the engine's cycles and checkpoints at the
+restart, after Ot_draw and Pad_read, at each Route_check and each of the 13 reads): the search is entered about 34
+lines into the frame and makes about 300 reads and 10-15k checkpoints before the engine's count reaches 193, a
+third of PCSX2's work a frame. Two reasons, both the engine's time model (BozoEngine docs/specs/calllog.md): its
+fixed costs (32 cycles a backward branch, 8 a call) are coarse, and a read of Timer 0 giving the count it gave last
+time is charged a whole scanline at the next checkpoint (a polling loop's, made for `while (T0_COUNT < n)`), which
+the search's 300 reads trip again and again.
+
+The port answers the 13 reads natively (runtime/bofdq_port.cpp, `routeTimer`): 2.5 lines per 1000 checkpoints
+since the restart, held at 0xffff. Calibrated on Tantra's battle (8 enemy turn starts, PCSX2's every run: 92 99 67
+98 98 74 104 67): K = 2.50 gives 92 99 67 98 98 73 104 67, all 216 changes still identical; 2.52 gives the 74 but 105
+for the 104; with B (lines added), (K, B) = (2.44, 4), (2.40, 8), (2.56, -4) and (2.60, -8) also give the 73. `BOFDQ_ROUTE_K` and
+`BOFDQ_ROUTE_B` set them, `BOFDQ_ROUTE_TIMER=engine` reads the engine's timer as before. The words the search keeps
+(Route_data_max, 0x51e59c..) do not match PCSX2's frame by frame (its count is its own EE's cycles); the frame the
+search ends in does.
+
+Route leg 08 with the model, its record replayed in PCSX2 (`s5x_k250.rec`, 19000 frames): the first battle's 164
+changes and its rewards identical; every enemy turn start PCSX2 reached is the port's to the frame (87 87 87 87 87 82
+82 87 87; engine timer: 123 135 135 134 133 102 against PCSX2's 87s). The first difference is change 244 (an enemy at
+79 HP in the port, 78 in PCSX2): p1's hit came from another place, below. (The comparison needs PCSX2 to replay the
+model's own record: the faster turn starts end the first battle 225 frames earlier, the walk after it meets the
+second battle elsewhere, and its turn order is another. Against the engine timer's record it "diverged" at change 180
+for that reason alone.) One PCSX2 run of the same record gave 80 for 78 at change 71 (p1's hit, same frames, same
+state before it); the next two runs gave 78. Not explained.
+
+**What is left: the disc's seeks.** Port and PCSX2 frames, replayed from the same record, drift only at the end of
+an action (phase 8): PCSX2 later by 1-6 frames (changes 9, 21, 65, 95, 162, 175, 228, 233, 244), back in step at the
+party's next press. e2's first action (battle work at 0x550ee0: phase 7, `battle_action`'s step +1 2, `bact_skill_020`
+at +3 = 2) waits on `Cd_busy_check` (gp - 0x6dec bit 0) for its data: 6 frames in the port, 9 in PCSX2. The loader
+(`Cd_work`, 0x75c580: +0 state, +0x10 the sector) goes from 2 (asked) to 6 (reading) in 1 frame in the port and 4 in
+PCSX2: its first read is 0xa591e, 570000 sectors from the last (0x1a49f); the 64 KB reads after it take a frame each
+on both sides. So PCSX2 charges the seek (about 3 frames for a long one), the engine's sceCdRead does not (its drive
+time is charged to the caller as it returns; `CdState::timedCompletion` would finish the read later, but with it the
+battle's start came 36 frames after PCSX2's, the action's wait still 6 frames). A seek model in BozoEngine's sceCdRead
+(the distance from the last sector read) is the next step; until then the party's move phase can start a few frames
+later in PCSX2 than in the port, so a replayed record's walk is cut short there and the two sides part.
 
 ### Spells and items (2026-12-05)
 
