@@ -734,6 +734,16 @@ BozoEngine 0.7.26 and turns the model on (`host.libraries().cd.seekTime = true` 
 release build's leg 08 is the validated run's to the byte (the same record, the same battle lines); the engine-bump
 checks pass: 180 boots with the movie skipped, X010's 141 changes as their reference, Chetyre's state to frame 669000.
 
+PCSX2 replayed that record twice more, and neither run matched all 330 changes. Each run differs in one hit, and
+everything after it differs too:
+- Run 1 (`v26_pcsx2`): an enemy at 80 HP where the port has 78, at change 71. The same 80-for-78 hit as the earlier
+  run above.
+- Run 2 (`v26_pcsx2b`): the first battle's 164 changes and its rewards are identical; then 64 HP for 63 at change 248.
+
+The frames move too: -1 at 58 in run 1, and -1 at 21 and 226 and +1 at 164 in run 2, each back in step at the next
+press. Three PCSX2 runs of one record: one matched every change, two each differed in one hit. The port plays the
+record the same way every time, so the difference is on PCSX2's side, and still not explained.
+
 ### Spells and items (2026-12-05)
 
 Tantra's battle replayed with cheats off (tools/bot/tantra_replay.bot: the quick save beside him, `sync 491.74
