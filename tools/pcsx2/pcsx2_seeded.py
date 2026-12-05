@@ -20,13 +20,13 @@ picture is the port's), the Temp Data loaded, Ryu walked to (TX, TZ) and CROSS p
 turns, until it is over.
   python tools/pcsx2/pcsx2_seeded.py CARD.ps2 OUT.log --start-after LOAD.png --to 481 460 [--settle 60] [--minutes M]
 """
-import argparse, math, os, struct, subprocess, sys, time
+import argparse, contextlib, math, os, struct, subprocess, sys, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import Image
 from pcsx2_capture import PCSX2, ISO, window_of, grab, picture, distance
 from pine import Pine
 from vpad import VirtualPad
-from pcsx2_bot import (DATA, INI, ini_set, pcsx2_pids, set_full, f32, AREA, MODE, PX, PZ, YAW, WORK, ACTING, MEMBER,
+from pcsx2_bot import (DATA, INI, ini_set, pcsx2_pids, set_full, f32, AREA, MODE, CHAPTER, PX, PZ, YAW, WORK, ACTING, MEMBER,
                        PARTY, PARTY_SIZE, ENEMIES, ENEMY_SIZE, ENEMY_COUNT, STATUS, STATUS_SIZE, STATUS_COUNT, SAVE,
                        SAVE_SIZE)
 
@@ -81,6 +81,7 @@ PIN_CODE = [
 # (0x12840c) goes through these words: after the read, with PAD_ON set, the 18 bytes at PAD_DATA (the report the
 # engine's scePad2Read makes of the port's bot's pad) over the game's buffer (0x2c4860). The one pad read, player 1's.
 PAD_CALL, PAD_CALL_WORD, PAD_CAVE, PAD_ON, PAD_DATA = 0x12840c, 0x0c08c0c8, 0x000ffe00, 0x000fef90, 0x000fefa0
+OWN_PINE_SLOT = 28499  # (an isolated run's PINE: not the default 28011 other PCSX2s use)
 PAD_CODE = [
     0x27bdfff0,  # addiu sp, sp, -16
     0xffbf0000,  # sd    ra, 0(sp)
@@ -110,19 +111,36 @@ PIN_CALL_WORD = 0x0c000000 | (PIN_CAVE >> 2)  # jal PIN_CAVE
 PAD_CALL_WORD_CAVE = 0x0c000000 | (PAD_CAVE >> 2)  # jal PAD_CAVE
 
 
+def install_game_pad(pine):
+    """The pad's cave alone (an isolated run's boot, with no virtual pad): True once in place, False while the game's
+    code is not loaded yet (or the cave's memory not free)."""
+    have = pine.read([(PAD_CAVE + 4 * k, 4) for k in range(len(PAD_CODE))] + [(PAD_ON, 4)]
+                     + [(PAD_DATA + 4 * k, 4) for k in range(5)] + [(PAD_CALL, 4)])
+    if have[-1] != PAD_CALL_WORD or any(have[:-1]):
+        return False
+    pine.write([(PAD_CAVE + 4 * k, 4, c) for k, c in enumerate(PAD_CODE)])
+    pine.write([(PAD_CALL, 4, PAD_CALL_WORD_CAVE)])
+    return True
+
+
 def install_game_pin(pine, lockstep=False, game_pad=False):
-    """The field's pin put in the game's memory (with --lockstep and --game-pad, theirs too); False (and why, printed)
-    when the caves, their words or the calls are not as expected (free memory: zeros)."""
-    words = [(PIN_CAVE + 4 * k, 4) for k in range(len(PIN_CODE))] + [(PAD_CAVE + 4 * k, 4) for k in range(len(PAD_CODE))]
-    data = [(a, 4) for a in (PIN_COUNT, PIN_LOCK, PIN_ACK, PAD_ON)] + [(PAD_DATA + 4 * k, 4) for k in range(5)]
-    have = pine.read(words + data + [(WAIT_CALL, 4), (PAD_CALL, 4)])
-    if have[-2] != WAIT_CALL_WORD or have[-1] != PAD_CALL_WORD or any(have[:-2]):
-        print(f'the in-game pin left out: the calls {have[-2]:08x} {have[-1]:08x}, the caves and their words '
-              f'{" ".join(f"{w:08x}" for w in have[:-2] if w)}', flush=True)
+    """The field's pin put in the game's memory (with --lockstep and --game-pad, theirs too; the pad's cave may be in
+    already: install_game_pad); False (and why, printed) when the caves, their words or the calls are not as expected
+    (free memory: zeros)."""
+    pad_in = pine.read([(PAD_CALL, 4)])[0] == PAD_CALL_WORD_CAVE
+    words = [(PIN_CAVE + 4 * k, 4) for k in range(len(PIN_CODE))]
+    data = [(a, 4) for a in (PIN_COUNT, PIN_LOCK, PIN_ACK)]
+    if not pad_in:
+        words += [(PAD_CAVE + 4 * k, 4) for k in range(len(PAD_CODE))]
+        data += [(PAD_ON, 4)] + [(PAD_DATA + 4 * k, 4) for k in range(5)]
+    have = pine.read(words + data + [(WAIT_CALL, 4)])
+    if have[-1] != WAIT_CALL_WORD or any(have[:-1]):
+        print(f'the in-game pin left out: the call {have[-1]:08x}, the caves and their words '
+              f'{" ".join(f"{w:08x}" for w in have[:-1] if w)}', flush=True)
         return False
     pine.write([(PIN_CAVE + 4 * k, 4, c) for k, c in enumerate(PIN_CODE)]
-               + [(PAD_CAVE + 4 * k, 4, c) for k, c in enumerate(PAD_CODE)])
-    pine.write([(WAIT_CALL, 4, PIN_CALL_WORD)] + ([(PAD_CALL, 4, PAD_CALL_WORD_CAVE)] if game_pad else [])
+               + ([] if pad_in else [(PAD_CAVE + 4 * k, 4, c) for k, c in enumerate(PAD_CODE)]))
+    pine.write([(WAIT_CALL, 4, PIN_CALL_WORD)] + ([(PAD_CALL, 4, PAD_CALL_WORD_CAVE)] if game_pad and not pad_in else [])
                + ([(PIN_LOCK, 4, 1)] if lockstep else []))
     return True
 
@@ -152,6 +170,10 @@ class GamePad:
             self.p.write([(PAD_DATA + 4 * k, 4, struct.unpack_from('<I', d, 4 * k)[0]) for k in range(5)]
                          + [(PAD_ON, 4, 1)])
             self.last = d
+
+    def set_raw(self, buttons, lx, ly):
+        """The port's pad as its record has it: the buttons' bits (libpad's, as BITS), the left stick."""
+        self.set_full({n for n, b in self.BITS.items() if buttons >> b & 1}, lx, ly)
 
     def set(self, names):
         names = set(names)
@@ -396,6 +418,102 @@ class Seeded:
         self.pad.set_full({press} if ok else set(), 128, 128)
 
 
+SAVE_WORK, SAVE_WORK_SIZE, GLOBALS, GLOBALS_SIZE, PLAYER_MOVE = 0x765340, 0x1cc0, 0x2bb000, 0x400, 0x7fc2a4
+# (main's globals the platform alone sets, left out of their hash as the port's bot does (kPlatformGlobals): the
+# render's double buffer, the kernel's ids, the IOP's addresses and queues, the sound effects' index and channels in
+# use, the disc's writes to VRAM and buffer, the loads' lengths, sv_joy_ang's last bits; sv_dir and Particle_no logged
+# apart)
+PLATFORM_GLOBALS = [(0x2bb104, 4), (0x2bb110, 4), (0x2bb120, 8), (0x2bb138, 2), (0x2bb17c, 5), (0x2bb1b0, 4),
+                    (0x2bb1dc, 2), (0x2bb1e4, 12), (0x2bb1fc, 1), (0x2bb200, 1), (0x2bb224, 8), (0x2bb2c0, 4),
+                    (0x2bb2c8, 4), (0x2bb2f0, 16), (0x2bb36c, 24)]
+SV_DIR, PARTICLE_NO = 0x2bb224, 0x2bb138
+
+
+def fnv32(data):
+    h = 0x811c9dc5
+    for b in data:
+        h = ((h ^ b) * 0x01000193) & 0xffffffff
+    return h
+
+
+class Replay(Seeded):
+    """--replay RECORD --sync X Z: a leg as the port's bot played it (runtime/bofdq_bot.cpp, the `sync` step and
+    BOFDQ_BOT_RECORD): frame 0 the first frame the load puts Ryu at (X, Z) in an area (main's frame counter set there,
+    as the port's), then at each frame N the state logged as the port logs it ("watch N:", "state N:" every 30th) and
+    the port's pad of frame N written in the game (the game reads it in frame N + 1). An area's load takes the disc's
+    time, which is not the port's: while PCSX2 is still in the area the port has left, N waits (the pad as it was); in
+    a new area before the port, N jumps to the port's frame of it; each load's difference is logged ("load:").
+    --dump DIR N ...: the hashed regions at frame N (DIR/pcsx2_N.bin, as the port's BOFDQ_BOT_RECORD_DUMP). Needs
+    --lockstep --game-pad."""
+
+    def __init__(self, pine, pad, out, record, sync):
+        super().__init__(pine, pad, None, 0, out)
+        with open(record) as f:
+            rows = [line.split() for line in f if line.strip()]
+        self.pads = [tuple(int(w) for w in r[1:4]) for r in rows]
+        # (the port's area after each frame N: record line N - 1's; frame 0's the sync's)
+        self.areas = [None] + [int(r[4], 16) for r in rows]
+        self.sync, self.n, self.waited, self.loads = sync, None, 0, []
+
+    def try_touch(self):
+        if self.n is not None:
+            return
+        area, mode, px, pz = self.p.read([(AREA, 2), (MODE, 1), (PX, 4), (PZ, 4)])
+        if (area not in (0, 0xffff) and mode != 3 and abs(f32(px) - self.sync[0]) < 0.01
+                and abs(f32(pz) - self.sync[1]) < 0.01):
+            self.p.write([(MAIN_FRAME_COUNTER, 2, TOUCH_FRAME_COUNTER)])
+            self.n, self.loading, self.area = 0, False, area
+            self.areas[0] = area
+            self.log(f'synced: frame 0 of the replay ({len(self.pads)} frames of pad)')
+            self.pad.set_raw(*self.pads[0])
+
+    def step(self):
+        self.frame += 1
+        if self.n is None:
+            self.try_touch()
+            return
+        area, mode, move, px, pz, yaw, chapter = self.p.read([(AREA, 2), (MODE, 1), (PLAYER_MOVE, 1), (PX, 4), (PZ, 4),
+                                                             (YAW, 4), (CHAPTER, 1)])
+        n = self.n + 1
+        if n < len(self.areas) and area != self.areas[n]:
+            if area == self.area:  # (still loading: the port's next frame is in the new area)
+                self.waited += 1
+                return
+            later = [k for k in range(n, len(self.areas)) if self.areas[k] == area]
+            if later:  # (a load shorter than the port's: on to the port's first frame in this area)
+                self.loads.append((area, n, n - later[0]))
+                self.log(f'load: area {area:04x} at the port frame {later[0]}, {later[0] - n} frames sooner')
+                n = later[0]
+        if area != self.area:
+            if self.waited:
+                self.loads.append((area, n, self.waited))
+                self.log(f'load: area {area:04x} at the port frame {n}, {self.waited} frames later')
+            self.area, self.waited = area, 0
+        self.n = n
+        self.log(f'watch {n}: area {area:04x} mode {mode} move {move} at {px:08x} {pz:08x} yaw {yaw:08x} '
+                 f'chapter {chapter}')
+        if n % 30 == 0:
+            reads = [(HITO + HITO_SIZE * k + o, w) for k in range(48) for o, w in ((0, 1), (0x10, 4), (0x18, 4))]
+            v = self.p.read(reads)
+            people = ''.join(f' {k}:{v[3 * k]}:{v[3 * k + 1]:08x}:{v[3 * k + 2]:08x}' for k in range(48) if v[3 * k])
+            g = bytearray(self.p.read_bytes(GLOBALS, GLOBALS_SIZE))
+            sv_dir, particles = struct.unpack_from('<I', g, SV_DIR - GLOBALS)[0], struct.unpack_from('<H', g, PARTICLE_NO - GLOBALS)[0]
+            for a, size in PLATFORM_GLOBALS:
+                g[a - GLOBALS: a - GLOBALS + size] = bytes(size)
+            self.log(f'state {n}: save {fnv32(self.p.read_bytes(SAVE_WORK, SAVE_WORK_SIZE)):08x} '
+                     f'globals {fnv32(g):08x} sv_dir {sv_dir:08x} particles {particles} people{people}')
+        if self.dump_dir and n in self.dump_at:
+            with open(os.path.join(self.dump_dir, f'pcsx2_{n}.bin'), 'wb') as f:
+                f.write(self.p.read_bytes(SAVE_WORK, SAVE_WORK_SIZE) + self.p.read_bytes(GLOBALS, GLOBALS_SIZE))
+        if mode == 3:  # (a battle: its generators pinned as the port's are, by the state's digest)
+            v = self.p.read([(WORK, 4), (ACTING, 4)] + DIGEST_READS)
+            self.pin(digest(v[0] & 0xff, v[1] & 0x1ffffff, v[2:]))
+        if n < len(self.pads):
+            self.pad.set_raw(*self.pads[n])
+        else:
+            self.done = True
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('card'); ap.add_argument('out')
@@ -412,21 +530,33 @@ def main():
     ap.add_argument('--no-game-pin', action='store_true', help="the field's pin by the script alone (PIN_CODE)")
     ap.add_argument('--lockstep', action='store_true', help="the game waits for each frame's step (PIN_LOCK)")
     ap.add_argument('--game-pad', action='store_true', help='the pad written in the game, frame by frame (PAD_CODE)')
+    ap.add_argument('--replay', metavar='RECORD', help="the port's pad, frame by frame (BOFDQ_BOT_RECORD), from --sync")
+    ap.add_argument('--sync', type=float, nargs=2, metavar=('X', 'Z'), help="with --replay: the bot's sync X Z")
     ap.add_argument('--dump', nargs='+', metavar=('DIR', 'N'), help='DIR N...: the battle memory at changes N (DUMP_REGIONS)')
     a = ap.parse_args()
-    if pcsx2_pids():  # (every PCSX2 gets the virtual pad's presses: one run at a time, whatever its data folder)
+    if a.replay and not (a.sync and a.lockstep and a.game_pad and not a.no_game_pin):
+        sys.exit('--replay needs --sync X Z, --lockstep and --game-pad')
+    # With --game-pad the pad is the game's from the boot (its cave put in as soon as the game's code is loaded, START
+    # tapped through it): no virtual pad, no controller read, PINE on a slot of its own, so the run is isolated and
+    # other isolated PCSX2s may run beside it.
+    alone = a.game_pad and not a.no_game_pin
+    pine_slot = OWN_PINE_SLOT if alone else 28011
+    if pcsx2_pids(pads=not alone):  # (one that gets the virtual pad's presses or shares PINE's slot: isolated())
         sys.exit('another PCSX2 is running: not starting')
     if not os.path.exists(INI):
         sys.exit(f'no PCSX2 data folder at {DATA} (tools/pcsx2/README.md: make one)')
     card = os.path.abspath(a.card)
     old = ini_set({('EmuCore', 'EnablePINE'): 'true', ('Folders', 'MemoryCards'): os.path.dirname(card),
                    ('MemoryCards', 'Slot1_Filename'): os.path.basename(card), ('MemoryCards', 'Slot2_Enable'): 'false',
-                   ('EmuCore', 'McdFolderAutoManage'): 'false'})
+                   ('EmuCore', 'McdFolderAutoManage'): 'false', ('EmuCore', 'PINESlot'): str(pine_slot)}
+                  | ({('InputSources', k): 'false' for k in ('SDL', 'DInput', 'XInput')} if alone else {}))
     target = Image.open(a.start_after).convert('RGB')
     proc = None
     try:
-        with VirtualPad() as pad, open(a.out, 'w') as out:
-            pad.set_full = lambda names, lx, ly: set_full(pad, names, lx, ly)
+        with (contextlib.nullcontext() if alone else VirtualPad()) as pad, open(a.out, 'w') as out:
+            if pad is not None:
+                pad.set_full = lambda names, lx, ly: set_full(pad, names, lx, ly)
+            boot_pad, next_pad_try = None, 0.0
             time.sleep(1)
             proc = subprocess.Popen([PCSX2, '-datapath', DATA, '-batch', '-nofullscreen', '-fastboot', '--',
                                      os.path.abspath(ISO)])
@@ -437,16 +567,25 @@ def main():
             calibration, bot_at, last_count = None, 0.0, None
             while time.perf_counter() - t0 < a.minutes * 60:
                 now = time.perf_counter()
-                if now >= next_check:  # another PCSX2 started (it would get this pad's presses): this run stops
+                if now >= next_check:  # another PCSX2 started (one isolated() does not pass): this run stops
                     next_check = now + 5
                     if bot is not None and bot.game_pin and not game_pin_intact(pine):
                         print('the in-game pin was overwritten: stopping this run', flush=True)
                         break
-                    others = pcsx2_pids() - {proc.pid}
+                    others = pcsx2_pids(pads=not alone) - {proc.pid}
                     if others:
                         print(f'another PCSX2 started ({sorted(others)}): stopping this run', flush=True)
                         break
                 if loaded is None:
+                    if alone and boot_pad is None and now >= next_pad_try:
+                        next_pad_try = now + 0.25
+                        try:
+                            pine = pine or Pine(pine_slot)
+                            if install_game_pad(pine):
+                                boot_pad = GamePad(pine)
+                                print(f'the pad in the game from {(now - t0):.1f} s', flush=True)
+                        except OSError:
+                            pine = None
                     if now >= next_capture:
                         next_capture += 0.5
                         h = window_of(proc.pid) if h is None else h
@@ -457,17 +596,19 @@ def main():
                         if im is not None and distance(picture(im), target) < 6:
                             loaded = now
                             print(f'the LOAD screen at {(now - t0):.1f} s', flush=True)
-                    if loaded is None and now >= next_tap:
-                        pad.set({'START'}); time.sleep(0.1); pad.set(()); next_tap = now + 1.5
+                    tapper = boot_pad if alone else pad
+                    if loaded is None and now >= next_tap and tapper is not None:
+                        tapper.set({'START'}); time.sleep(0.1); tapper.set(()); next_tap = now + 1.5
                     time.sleep(0.01)
                     continue
                 since = int((now - loaded) * 60)
                 if pine is None:
-                    pine = Pine()
+                    pine = Pine(pine_slot)
                 if bot is None:
                     # From the LOAD screen on, every frame's generators pinned as the port's are from its boot (the
                     # field's rolls, the enemies' spawns and walks, the same on both sides once the area loads).
-                    bot = Seeded(pine, pad, a.to, a.settle, out, a.stand)
+                    bot = (Replay(pine, pad, out, a.replay, a.sync) if a.replay
+                           else Seeded(pine, pad, a.to, a.settle, out, a.stand))
                     if a.dump:
                         bot.dump_dir, bot.dump_at = a.dump[0], {int(n) for n in a.dump[1:]}
                     bot.touch = (int(a.touch[0]), a.touch[1], a.touch[2]) if a.touch else None
@@ -479,6 +620,9 @@ def main():
                               + (', the pad in the game' if bot.game_pin and a.game_pad else ''), flush=True)
                         if bot.game_pin and a.game_pad:
                             bot.pad = GamePad(pine)
+                        elif alone:
+                            print('no pad without the in-game pin: stopping this run', flush=True)
+                            break
                     bot.loading = True
                 if bot.loading:
                     # The Temp Data's panel (DOWN), its question (CROSS), then LEFT (Yes) and CROSS every 1.5 s until the
@@ -515,7 +659,7 @@ def main():
                         if bot.game_pin and a.lockstep:
                             pine.write([(PIN_ACK, 4, count)])  # (the game goes on)
                         if bot.done:
-                            print('the battle is over', flush=True)
+                            print('the replay is over' if a.replay else 'the battle is over', flush=True)
                             break
                     time.sleep(0.0003)
                     continue

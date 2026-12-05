@@ -1,0 +1,41 @@
+# Leg 05 of the route (tools/bot/route/s4.bot: Ranger HQ to T009, walks, a scene, three areas' loads) replayed in
+# PCSX2 (tools/pcsx2/pcsx2_seeded.py --replay). From the boot, with --card-dir holding a quick save made at the route's
+# checkpoint s3_ranger7 (the camp menu's Quit, dumpcard: Ryu at (141.06, 316.15) in 0x1008). The Temp Data loaded (as
+# tantra_seeded.bot), then `sync` (frame 0: each frame's state logged from it, the pad written to BOFDQ_BOT_RECORD)
+# and the leg's steps. Played with BOFDQ_BOT_SEED=1 (the field's generators pinned, as in PCSX2) and
+# BOFDQ_BOT_RECORD=<file>.
+cheat hp off
+cheat kills off
+cheat ap off
+cheat dcounter off
+wait 400
+press START 6
+wait 87
+press START 6
+wait 87
+press START 6
+wait 87
+press START 6
+wait 163
+press DOWN 6
+wait 43
+press CROSS 6
+wait 123
+press LEFT 6
+wait 33
+press CROSS 6
+sync 141.06 316.15 3000
+control
+go 120 280 4
+play 600
+exit 1009
+play 3000
+npcs
+exit 100a
+play 3000
+npcs
+exit 0010
+play 6000
+npcs
+wait 300
+end

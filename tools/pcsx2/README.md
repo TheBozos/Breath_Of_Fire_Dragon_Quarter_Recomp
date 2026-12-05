@@ -37,7 +37,10 @@ fresh copies. PCSX2 walks only on the left stick, which its Pad 1 binds to the k
   D-Breath against Chetyre) with the port's cheats (party HP full, enemies at 1 HP, the 30 s rule, the D-Counter held
   until Chetyre). PCSX2 runs from its own data folder (`-datapath`, `BOFDQ_PCSX2_DATA`: a copy of the BIOS, PCSX2.ini
   with PINE on, this game's pad settings), so the shared Documents/PCSX2 settings are never changed; it refuses to
-  start while another PCSX2 runs, and stops if one starts (every PCSX2 gets the virtual pad's presses).
+  start while another PCSX2 runs, and stops if one starts (one reading controllers gets the virtual pad's presses).
+  An isolated PCSX2 is let be (`isolated()`): one started with a data folder of its own whose PCSX2.ini reads no
+  controller (`[InputSources]` SDL, DInput and XInput false) and has PINE off or on another slot, as other sessions'
+  instances with their pad from a cheat in the game.
 - `pine.py`: PINE's requests (reads and writes, batched).
 - `pcsx2_seeded.py CARD OUT.log --start-after LOAD.png (--to X Z | --touch K X Z [--fix K:X:Z ...]) [--stand]
   [--lockstep] [--game-pad]`: a
@@ -53,9 +56,33 @@ fresh copies. PCSX2 walks only on the left stick, which its Pad 1 binds to the k
   script alone, which misses some). `--lockstep`: the game waits there for each step (no frame missed, PCSX2 as fast
   as the script). `--game-pad`: the pad's report (the port's bot pad's: buttons, left stick, pressures) written over
   the game's buffer after its `scePad2Read` (0x12840c, a second cave at 0xffe00) instead of the virtual pad, so the
-  stick comes on the port's frame: with both, walking battles match. The run stops 10 s into the battle's end, or if those words are overwritten. Like
-  pcsx2_bot.py, it refuses to start while another PCSX2 runs and stops if one starts; at the end it prints the frames
-  it missed and the steps that ran past a wait.
+  stick comes on the port's frame: with both, walking battles match. The run stops 10 s into the battle's end, or if
+  those words are overwritten. With `--game-pad` the run is isolated: the pad's cave goes in as soon as the game's
+  code is loaded and the boot's START taps go through it, so there is no virtual pad, PCSX2 reads no controller
+  (`[InputSources]` off for the run) and PINE is on a slot of its own (28499); it refuses to start, or stops, only for
+  a PCSX2 without a data folder of its own or with PINE on that slot. Without it, like pcsx2_bot.py, for any PCSX2 but
+  an isolated one. At the end it prints the frames it missed and the steps that ran past a wait.
+- `pcsx2_seeded.py CARD OUT.log --start-after LOAD.png --replay RECORD --sync X Z --lockstep --game-pad [--dump DIR
+  N...]`: a leg of the port's bot replayed frame by frame (docs/RECOMP_NOTES.md, "A route leg replayed"). Frame 0 is
+  the first frame Ryu stands at (X, Z) in a loaded area; from it, RECORD's line K (the port's `BOFDQ_BOT_RECORD`) is
+  the pad of frame K, held while PCSX2's area load runs longer than the port's. Each frame logs a "watch" line, every
+  30th a "state" line, as the port's bot does from its `sync` step.
+- `compare_replay.py PORT.log PCSX2.log [--tolerance 0.01]`: the two logs' watch and state lines, field by field, with
+  the first differing frame of each field.
+
+**A leg, both sides** (route leg 05: the quick save made from the checkpoint s3_ranger7 with START, the camp menu's
+Quit and `dumpcard`, Ryu at (141.06, 316.15) in 0x1008):
+
+```
+BOFDQ_BOT_SEED=1 BOFDQ_BOT_RNG=1 BOFDQ_BOT_EXIT=1 BOFDQ_BOT_RECORD=port.rec BOFDQ_BOT=tools/bot/s4_replay.bot \
+    scripts/run.sh --card-dir <a copy of the save under mc0/> --frames 40000 > port.log
+ps2mc.py add base.ps2 s4.ps2 <dumpcard dir>/BASLUS-20499BOF5_00_
+python tools/pcsx2/pcsx2_seeded.py s4.ps2 pcsx2.log --start-after <the port's LOAD capture> --replay port.rec \
+    --sync 141.06 316.15 --lockstep --game-pad
+python tools/pcsx2/compare_replay.py port.log pcsx2.log
+```
+
+`BOFDQ_BOT_RECORD_DUMP=DIR:N,...` (the port) and `--dump DIR N...` write the save work and main's globals at frames N.
 
 **Tantra, both sides** (the quick save: the route's checkpoint r6_x038, then in the port `talk 593 512`, `play`,
 `go 495 470`, the camp menu's Quit (START, DOWN x6, CROSS, CROSS) and `dumpcard`):

@@ -576,6 +576,56 @@ party's end, **identical** (140 before, through the virtual pad), and the 43 dec
 the logged squared distances differ, by 1: the field's walk to Tantra is the port's `talk` on one side and the
 script's `--to` on the other, which leave the party a fraction of a unit apart, never enough to change a turn.
 
+## A route leg replayed in PCSX2, frame by frame (2026-12-05)
+
+The port's bot plays a leg of the route; PCSX2 gets the same pad, frame for frame, and each side logs the game's state
+on every frame. The leg: route leg 05 (tools/bot/route/s4.bot: Ranger HQ to T009, walks, a scene, three areas' loads),
+from a quick save made at the checkpoint s3_ranger7 (the camp menu's Quit, `dumpcard`: Ryu at (141.06, 316.15) in area
+0x1008). tools/bot/s4_replay.bot loads it from the boot (the Temp Data, as `tantra_seeded.bot`) and plays the leg.
+
+- **Frame 0.** The bot's `sync X Z [N]` waits (at most N frames) for the first frame Ryu stands at (X, Z) in a loaded
+  area (not 0 or 0xffff) out of mode 3; it sets main's frame counter (System_timer, 0x2bb1dc) to 0x1000, as `touch`
+  does, and that frame is frame 0. PCSX2's `--sync X Z` does the same on its side.
+- **The pad.** With `BOFDQ_BOT_RECORD=<file>`, the port writes from frame 0 a line per frame, `K buttons lx ly area`:
+  the pad set at frame K (read by the game in frame K+1) and the area after frame K+1. PCSX2's `--replay <file>`
+  (with `--lockstep --game-pad`) writes line K's pad into the game at its frame K.
+- **The loads.** An area's load takes PCSX2 7-24 frames longer than the port, and not the same from run to run (the
+  disc's timing). The script holds the record's frame while PCSX2 is still in the old area and the port is in the new
+  one, and skips ahead if a load is shorter; it logs each one ("load: area 1009 at the port frame 758, 11 frames
+  later"). The pad during a load is ignored by the game, so nothing is lost. The script's frame N is the port's N.
+- **The state.** Both sides log, before the generators' pin: every frame, "watch N: area, mode, Ryu's move state, his
+  place, the camera's yaw, the chapter"; every 30th, "state N:" with the save work's hash (0x765340, 0x1cc0 bytes),
+  main's globals' hash (0x2bb000, 0x400 bytes) without the platform's own words, sv_dir, Particle_no and the people
+  (kHito: each one's kind and place). tools/pcsx2/compare_replay.py compares the two logs (floats within 0.01, the
+  rest exactly).
+
+The platform's words in main's globals, named from the ELF's symbol table (24186 symbols): the pointers into the
+drawing's double buffers and their indices (fade_buff_ptr 0x2bb104, Moji_pkt_ptr 0x2bb1b0, Trans/Prim/Dmatag_buff_ptr
+0x2bb1e4-0x2bb1ec, Disp_idx 0x2bb1fc, Dbl_buff_idx 0x2bb200, navi_buff_ptr 0x2bb2c0, packet_ptr), counters the
+platform drives (RotateSignal 0x2bb110, the sound effects' se_use_jlc_num and se_index_cnt 0x2bb120-0x2bb124, the
+disc's Cd_vram_w_cnt 0x2bb17c and Cd_buff_index 0x2bb180, System_timer, vblankCount 0x2bb2c8, pbar_cnt), the
+kernel's and IOP's handles (Intc_flag, Dmac_flag, video_dec_th, ret_th_id 0x2bb2f0-0x2bb2fc; gEEComRecieveTHSemaID and
+THID, gAdrIOPStat, gTransDmaDataEEToIOPCueNo 0x2bb36c-0x2bb380), Particle_no (0x2bb138, logged apart), sv_dir
+(0x2bb224, a float: logged apart) and sv_joy_ang (0x2bb228, a float: its last bit, the PS2's rounding). The
+globals' hash leaves them out; `BOFDQ_BOT_RECORD_DUMP=DIR:N,...` and `--dump DIR N...` write the save work and the
+globals at frames N for a diff.
+
+Leg 05, 3891 frames (the port deterministic: three runs, the same record): before the loads were held, the frames
+differed from the first load on (the port in 0x1009, PCSX2 still in 0x1008). With them held, every watch line and every
+state line's save work, people and places matched; main's globals differed only in the words above.
+
+The particles (Particle_no: Generator_move emits into Particle_w, Particle_move ages them) are the one thing that
+differs, and on PCSX2's side alone: the port's counts are the same on every run, PCSX2's change from run to run. Over
+five PCSX2 runs, area 0x1009's count matched the port's in three (15 or 18 particles; 10 in the others, over frames
+990-1110), area 0x100a's in two (18 and 9; 13 and 6 in the others, over 1350-1590 and 2940-3120). main's globals
+differ only on those frames (sort_no, the draws' sort count, follows them), and nothing else follows from them (the
+save work, the people, Ryu the same). They likely start during an area's load, whose length in PCSX2 is the disc's
+(not the same frame count for the same lengths, so the load's timing within a frame too).
+
+The last run (2026-12-05), isolated (`--game-pad`: no virtual pad, beside two other sessions' PCSX2s): the 3891 frames'
+watch lines identical, the 129 state lines' save work, people and places identical, main's globals identical but on 6
+of the particles' 16 frames.
+
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
 SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,

@@ -1143,12 +1143,93 @@ namespace bofdq::bot
                         std::min(calls, 4096), ram[kBattleWork], ram[kBattleWork + 1], ram[kBattleWork + 2]);
     }
 
+    // ---- A leg replayed in PCSX2 (tools/pcsx2/pcsx2_seeded.py --replay): from the `sync` step's frame (0: the first
+    // frame the load puts Ryu at his place), each frame's pad (BOFDQ_BOT_RECORD=FILE: "K BUTTONS LX LY", the pad the
+    // bot set at frame K, which the game reads in frame K + 1, and the area after frame K + 1: PCSX2's side waits for
+    // an area's load, whose length is the disc's) and the state after it ("watch N: ...", every frame;
+    // "state N: ...", every 30th: the regions' hashes and the people's places), logged as PCSX2's side logs them. ----
+    bool g_synced = false;
+    uint64_t g_syncFrame = 0;
+    std::FILE *g_record = nullptr;
+    constexpr uint32_t kChapter = 0x7669d8;
+    // (the regions hashed: the save's work (the party, the items, the story's flags and chapter), main's globals)
+    constexpr uint32_t kSaveWork = 0x765340, kSaveWorkSize = 0x1cc0, kGlobals = 0x2bb000, kGlobalsSize = 0x400;
+    // (main's globals the platform's alone sets, left out of their hash: the render's double buffer (its index and
+    // buffers' pointers), the kernel's ids and flags, the IOP's addresses and queues, the sound effects' index and
+    // channels in use, the disc's writes to VRAM and buffer (Cd_vram_w_cnt, Cd_buff_index), the loads' lengths
+    // (main's frame counter System_timer, the load bar's pbar_cnt; PCSX2's disc is slower), the stick's angle
+    // sv_joy_ang (a float, the PS2's rounding); and two logged apart: sv_dir (a float too), Particle_no. tools/pcsx2/pcsx2_seeded.py PLATFORM_GLOBALS.)
+    constexpr std::pair<uint32_t, uint32_t> kPlatformGlobals[] = {
+        {0x2bb104, 4}, {0x2bb110, 4}, {0x2bb120, 8}, {0x2bb138, 2}, {0x2bb17c, 5}, {0x2bb1b0, 4}, {0x2bb1dc, 2}, {0x2bb1e4, 12},
+        {0x2bb1fc, 1}, {0x2bb200, 1}, {0x2bb224, 8}, {0x2bb2c0, 4}, {0x2bb2c8, 4}, {0x2bb2f0, 16}, {0x2bb36c, 24}};
+    uint32_t fnv32(const uint8_t *p, uint32_t n)
+    {
+        uint32_t h = 0x811c9dc5u;
+        for (uint32_t k = 0; k < n; ++k)
+            h = (h ^ p[k]) * 0x01000193u;
+        return h;
+    }
+    void recordFrame(const uint8_t *ram)
+    {
+        if (!g_synced)
+            return;
+        const uint64_t n = g_frame - g_syncFrame;
+        if (g_record && n > 0)
+        {
+            std::fprintf(g_record, "%llu %u %u %u %04x\n", (unsigned long long)(n - 1), g_buttons.load(std::memory_order_relaxed),
+                         g_lx.load(std::memory_order_relaxed), g_ly.load(std::memory_order_relaxed), read16(ram, kArea));
+            std::fflush(g_record);
+        }
+        std::printf("[bofdq:bot] frame %llu, watch %llu: area %04x mode %u move %u at %08x %08x yaw %08x chapter %u\n",
+                    (unsigned long long)g_frame, (unsigned long long)n, read16(ram, kArea), ram[kGameMode], ram[kPlayer + 4],
+                    read32(ram, kPlayerX), read32(ram, kPlayerZ), read32(ram, kCameraYaw), ram[kChapter]);
+        // BOFDQ_BOT_RECORD_DUMP=DIR:N,...: the hashed regions written at frame N (DIR/port_N.bin), for a diff with
+        // PCSX2's (--dump DIR N ...)
+        static const std::string dumpSpec = [] { const char *e = std::getenv("BOFDQ_BOT_RECORD_DUMP"); return std::string(e ? e : ""); }();
+        if (const size_t colon = dumpSpec.rfind(':'); colon != std::string::npos)
+        {
+            std::stringstream list(dumpSpec.substr(colon + 1));
+            for (std::string item; std::getline(list, item, ',');)
+                if (!item.empty() && std::strtoull(item.c_str(), nullptr, 10) == n)
+                {
+                    std::ofstream f(dumpSpec.substr(0, colon) + "/port_" + item + ".bin", std::ios::binary);
+                    f.write(reinterpret_cast<const char *>(ram + kSaveWork), kSaveWorkSize);
+                    f.write(reinterpret_cast<const char *>(ram + kGlobals), kGlobalsSize);
+                }
+        }
+        if (n % 30 == 0)
+        {
+            std::string text;
+            char item[96];
+            uint8_t globals[kGlobalsSize];
+            std::memcpy(globals, ram + kGlobals, kGlobalsSize);
+            for (const auto &[a, size] : kPlatformGlobals)
+                std::memset(globals + (a - kGlobals), 0, size);
+            std::snprintf(item, sizeof item, "save %08x globals %08x sv_dir %08x particles %u people",
+                          fnv32(ram + kSaveWork, kSaveWorkSize), fnv32(globals, kGlobalsSize), read32(ram, 0x2bb224),
+                          read16(ram, 0x2bb138));
+            text += item;
+            for (uint32_t k = 0; k < kHitoCount; ++k)
+            {
+                const uint32_t b = kHito + kHitoSize * k;
+                if (ram[b])
+                {
+                    std::snprintf(item, sizeof item, " %u:%u:%08x:%08x", k, ram[b], read32(ram, b + 0x10), read32(ram, b + 0x18));
+                    text += item;
+                }
+            }
+            std::printf("[bofdq:bot] frame %llu, state %llu: %s\n", (unsigned long long)g_frame, (unsigned long long)n,
+                        text.c_str());
+        }
+    }
+
     void noteControl() { g_lastControl = g_frame; }
     bool finished() { return g_finished; }
 
     void frame(uint8_t *ram, uint64_t frameNumber, uint32_t pc)
     {
         g_frame = frameNumber;
+        recordFrame(ram); // (before the generators' pin: PCSX2's side reads the frame's state before its own)
         traceRandom(ram, pc);
         const float x = readF(ram, kPlayerX), z = readF(ram, kPlayerZ);
         g_yaw = readF(ram, kCameraYaw);
@@ -1332,6 +1413,30 @@ namespace bofdq::bot
                 g_counter = 1;
             if (age > 36000)
                 next("time up");
+        }
+        else if (s.op == "sync")
+        {
+            // sync X Z [N]: frame 0 of a replay (recordFrame), the first frame Ryu stands at (X, Z) in an area, where a quick
+            // save's load puts him; main's frame counter set as the touch sets it (the boots and loads before do not count the
+            // same frames on the two sides). N frames at most (6000).
+            release();
+            const float x = readF(ram, kPlayerX), z = readF(ram, kPlayerZ);
+            if (mode != 3 && area != 0 && area != 0xffff && std::fabs(x - argFloat(s, 0, 0)) < 0.01f && std::fabs(z - argFloat(s, 1, 0)) < 0.01f)
+            {
+                const uint16_t counter = kTouchFrameCounter;
+                std::memcpy(ram + kMainFrameCounter, &counter, 2);
+                g_synced = true;
+                g_syncFrame = g_frame;
+                if (const char *path = std::getenv("BOFDQ_BOT_RECORD"); path && *path)
+                    g_record = std::fopen(path, "w");
+                next("synced: frame 0 of the replay");
+            }
+            else if (timedOut(argInt(s, 2, 6000)))
+            {
+                char text[96];
+                std::snprintf(text, sizeof text, "Ryu never stood there (at (%.2f, %.2f), area %04x)", x, z, area);
+                fail(text);
+            }
         }
         else if (s.op == "touch" && mode != 3 && !g_touched)
         {

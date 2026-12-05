@@ -16,6 +16,9 @@
 //   touch K X Z [N] [J:X:Z ...]  Ryu put on enemy K (Hito_w) on the first frame he stands at (X, Z) (where a quick
 //                      save's load puts him), enemies J put at (X, Z) first: its battle by contact, no input in the field;
 //                      then as await
+//   sync X Z [N]       frame 0 of a leg replayed in PCSX2: the first frame Ryu stands at (X, Z) (a quick save's load);
+//                      from it each frame's state is logged ("watch N:", "state N:") and, with BOFDQ_BOT_RECORD=FILE,
+//                      each frame's pad written to FILE for tools/pcsx2/pcsx2_seeded.py --replay (N, 6000)
 //   clear R [N]        beat the area's enemies (Hito_w kind 3) within R of where the step began: to the nearest one, the
 //                      field attack (CROSS) on it, its battle fought, until none is left (N, 12000): a Danger Room's
 //                      "! EMERGENCY" doors open once its enemies are beaten

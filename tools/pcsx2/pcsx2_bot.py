@@ -233,7 +233,7 @@ def main():
     ap.add_argument('--every', type=float, default=1.0)
     a = ap.parse_args()
     os.makedirs(a.outdir, exist_ok=True)
-    if pcsx2_pids():  # (every PCSX2 gets the virtual pad's presses: one run at a time, whatever its data folder)
+    if pcsx2_pids():  # (one that gets the virtual pad's presses or shares PINE's slot: isolated())
         sys.exit('another PCSX2 is running: not starting')
     if not os.path.exists(INI):
         sys.exit(f'no PCSX2 data folder at {DATA} (tools/pcsx2/README.md: make one)')
@@ -256,7 +256,7 @@ def main():
             next_check = t0 + 5
             while time.perf_counter() - t0 < a.minutes * 60:
                 now = time.perf_counter()
-                if now >= next_check:  # another PCSX2 started (it would get this pad's presses): this run stops
+                if now >= next_check:  # another PCSX2 started (one isolated() does not pass): this run stops
                     next_check = now + 5
                     others = pcsx2_pids() - {proc.pid}
                     if others:
@@ -308,10 +308,52 @@ def main():
     print('done', a.outdir)
 
 
-def pcsx2_pids():
-    out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq pcsx2-qt.exe', '/FO', 'CSV', '/NH'], capture_output=True,
-                         text=True).stdout
-    return {int(line.split('","')[1]) for line in out.splitlines() if line.startswith('"pcsx2-qt')}
+def ini_values(path):
+    """A PCSX2.ini's (section, key): value."""
+    values, section = {}, ''
+    for l in open(path, encoding='utf-8', errors='replace'):
+        l = l.strip()
+        if l.startswith('['):
+            section = l[1:-1]
+        elif '=' in l:
+            key, v = l.split('=', 1)
+            values.setdefault((section, key.strip()), v.strip())
+    return values
+
+
+def isolated(command_line, pads=True):
+    """Whether a PCSX2 started with this command line can run beside ours: its own data folder (-datapath, not ours)
+    with no PINE on our slot, and (pads: ours drives the virtual pad) whose PCSX2.ini reads no controller (SDL, DInput,
+    XInput off: the virtual pad's presses never reach it). memory/pcsx2-shared.md: other sessions' instances, their pad
+    from a cheat in the game; pcsx2_seeded.py's --game-pad runs are such a one (pads=False)."""
+    m = re.search(r'-datapath\s+(?:"([^"]+)"|(\S+))', command_line or '')
+    if not m:
+        return False
+    data = os.path.normcase(os.path.abspath(m.group(1) or m.group(2)))
+    if data == os.path.normcase(os.path.abspath(DATA)):
+        return False
+    try:
+        theirs, ours = ini_values(os.path.join(data, 'PCSX2', 'inis', 'PCSX2.ini')), ini_values(INI)
+    except OSError:
+        return False
+    if pads and any(theirs.get(('InputSources', k), 'false').lower() != 'false' for k in ('SDL', 'DInput', 'XInput')):
+        return False
+    return (theirs.get(('EmuCore', 'EnablePINE'), 'false').lower() == 'false'
+            or theirs.get(('EmuCore', 'PINESlot'), '28011') != ours.get(('EmuCore', 'PINESlot'), '28011'))
+
+
+def pcsx2_pids(pads=True):
+    """The PCSX2s running that ours would disturb or be disturbed by: every one but the isolated ones."""
+    out = subprocess.run(['powershell', '-NoProfile', '-Command',
+                          "Get-CimInstance Win32_Process -Filter \"Name='pcsx2-qt.exe'\" | "
+                          "ForEach-Object { \"$($_.ProcessId)`t$($_.CommandLine)\" }"],
+                         capture_output=True, text=True).stdout
+    pids = set()
+    for line in out.splitlines():
+        pid, _, command_line = line.partition('\t')
+        if pid.strip().isdigit() and not isolated(command_line, pads):
+            pids.add(int(pid))
+    return pids
 
 
 def set_full(pad, names, lx, ly):
