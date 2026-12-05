@@ -37,6 +37,9 @@ MASK = (1 << 64) - 1
 # main's frame counter (gp - 0x6d94, +1 after each vsync_wait): battle_init seeds rand with it (srand), which draws the
 # enemies' speeds and so the turn order. The touch sets it on both sides (the port's kTouchFrameCounter).
 MAIN_FRAME_COUNTER, TOUCH_FRAME_COUNTER = 0x2bb1dc, 0x1000
+# --sound: the sound clip's work (Ads_*: +0 its status, 0 idle, 2 asked, 3 playing; +1 ads_ctrl's step) and the IOP
+# sound driver's status as the EE sees it (CpGetEEIOPStatus)
+ADS_WORK, IOP_STATUS = 0x52babc, 0xd65380
 DUMP_REGIONS = [(0x2bb000, 0x400), (0x54f000, 0x2400), (0x7cf9c0, 0x15e0), (0x7f6ba0, 0x5700)]
 # The field's pin inside the game (--no-game-pin to leave it out): vsync_wait's call of the vblank's wait (0x124940,
 # jal 0x1011b0), where the port's frame boundary is (its bot's pins), goes through a few words of free memory first.
@@ -226,6 +229,8 @@ class Seeded:
         self.random_at = (pine.read([(IMPURE, 4)])[0] & 0x1ffffff) + 0xa8
         self.done = False
         self.dump_dir, self.dump_at = None, set()
+        self.sound, self.sound_was = False, None
+        self.stall_ms, self.stall_at = 0, set()
         self.game_pin = False
         self.missed, self.late = 0, 0  # (with the in-game pin: frames the script did not see, steps that ran past a wait)
 
@@ -274,6 +279,15 @@ class Seeded:
             data = b''.join(self.p.read_bytes(a, k) for a, k in DUMP_REGIONS)
             with open(os.path.join(self.dump_dir, f'pcsx2_{n}.bin'), 'wb') as f:
                 f.write(data)
+
+    def log_sound(self, n):
+        """--sound: the sound clip's work (ADS_WORK: its status, the step of ads_ctrl, ...) and the IOP sound driver's
+        status words (IOP_STATUS + 0x20, + 0x30, + 0x40: its commands 3, 2 and 4 to the EE), logged when they change."""
+        v = tuple(self.p.read([(ADS_WORK, 4), (ADS_WORK + 4, 4), (ADS_WORK + 8, 4), (IOP_STATUS + 0x20, 4),
+                               (IOP_STATUS + 0x30, 4), (IOP_STATUS + 0x40, 4)]))
+        if v != self.sound_was:
+            self.sound_was = v
+            self.log(f'sound {n}: ads {v[0]:08x} {v[1]:08x} {v[2]:08x} iop+20 {v[3]:08x} +30 {v[4]:08x} +40 {v[5]:08x}')
 
     def log_change(self, phase, acting):
         if PARTY <= acting < PARTY + 3 * PARTY_SIZE:
@@ -508,6 +522,11 @@ class Replay(Seeded):
                 f.write(self.p.read_bytes(SAVE_WORK, SAVE_WORK_SIZE) + self.p.read_bytes(GLOBALS, GLOBALS_SIZE))
                 for a, size in DUMP_REGIONS:  # (then the battle's, as BOFDQ_BOT_RECORD_DUMP writes them)
                     f.write(self.p.read_bytes(a, size))
+        if self.sound:
+            self.log_sound(n)
+        if n in self.stall_at:  # (--stall: the step held, the game spinning in the lockstep's wait meanwhile)
+            self.log(f'stall {n}: {self.stall_ms} ms')
+            time.sleep(self.stall_ms / 1000)
         if mode == 3:  # (a battle: its generators pinned as the port's are, by the state's digest)
             v = self.p.read([(WORK, 4), (ACTING, 4)] + DIGEST_READS)
             phase, acting = v[0] & 0xff, v[1] & 0x1ffffff
@@ -543,6 +562,9 @@ def main():
     ap.add_argument('--game-pad', action='store_true', help='the pad written in the game, frame by frame (PAD_CODE)')
     ap.add_argument('--replay', metavar='RECORD', help="the port's pad, frame by frame (BOFDQ_BOT_RECORD), from --sync")
     ap.add_argument('--sync', type=float, nargs=2, metavar=('X', 'Z'), help="with --replay: the bot's sync X Z")
+    ap.add_argument('--sound', action='store_true', help="log the sound clip's work and the IOP's status on change")
+    ap.add_argument('--stall', nargs='+', metavar=('MS', 'N'),
+                    help="MS N...: the step of frames N held MS ms (with --lockstep: the game spins in the pin's wait)")
     ap.add_argument('--dump', nargs='+', metavar=('DIR', 'N'), help='DIR N...: the battle memory at changes N (DUMP_REGIONS)')
     a = ap.parse_args()
     if a.replay and not (a.sync and a.lockstep and a.game_pad and not a.no_game_pin):
@@ -620,6 +642,9 @@ def main():
                     # field's rolls, the enemies' spawns and walks, the same on both sides once the area loads).
                     bot = (Replay(pine, pad, out, a.replay, a.sync) if a.replay
                            else Seeded(pine, pad, a.to, a.settle, out, a.stand))
+                    bot.sound = a.sound
+                    if a.stall:
+                        bot.stall_ms, bot.stall_at = int(a.stall[0]), {int(n) for n in a.stall[1:]}
                     if a.dump:
                         bot.dump_dir, bot.dump_at = a.dump[0], {int(n) for n in a.dump[1:]}
                     bot.touch = (int(a.touch[0]), a.touch[1], a.touch[2]) if a.touch else None

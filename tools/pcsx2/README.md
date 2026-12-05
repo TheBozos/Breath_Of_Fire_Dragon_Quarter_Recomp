@@ -92,8 +92,10 @@ state come at other frames.
 
 **Spells and items** (Tantra's battle with Heal Kits and Nina's G-Flare, cheats off: `tools/bot/tantra_replay.bot`
 from the Tantra quick save below). In the port, add `BOFDQ_BOT_SPELLS=1`. In PCSX2, use `--sync 491.74 469.46`. Cut
-the record after the party's loss (`head -13500`). All 163 changes PCSX2 logs are identical. Then PCSX2 hangs at the
-end of one of Lin's gunshots (its sound clip's status stays busy: docs/RECOMP_NOTES.md), so it logs no more.
+the record after the party's loss (`head -13500`). All 216 changes are identical, through to the party's loss. Two
+early runs hung at the end of one of Lin's actions (the sound clip's status: docs/RECOMP_NOTES.md), and 14 later runs
+did not. `--sound` logs the clip's work and the sound driver's status words on each change ("sound N:"). `--stall MS
+N...` holds the step of replay frames N for MS ms, with the game spinning in the lockstep's wait meanwhile.
 
 **Tantra, both sides** (the quick save: the route's checkpoint r6_x038, then in the port `talk 593 512`, `play`,
 `go 495 470`, the camp menu's Quit (START, DOWN x6, CROSS, CROSS) and `dumpcard`):

@@ -720,8 +720,34 @@ PCSX2 then stops at change 163, the end of one of Lin's gunshots. It stays in th
 A dump of PCSX2's stuck frames has the units idle, the flag clear and the CD idle. Lin's record still holds +0xaa 85
 where the port's step copied +0xa8 (50) over it. So it never got past the clip's status, which PCSX2 keeps busy (by
 elimination: 0x52babc is not in the dumps). Which shot it hangs on varies between runs: another PCSX2 run of the same
-pad stopped after change 85, also at the end of one of Lin's shots. The port's sound driver is native, and its clip
-always ends. So this is on PCSX2's side (its IOP, or its sound under lockstep), not in the battle.
+pad stopped after change 85, also at the end of one of Lin's shots. The port's clips always end.
+
+The hang, followed (the same day). The clip's work at 0x52babc: +0 its status (0 idle, 2 asked, 3 playing; 0x80 a
+flag), +1 the step of `ads_ctrl` (0x129fd0, once a frame), +4 where it plays from (2 EE memory), +5 and +6 the two
+voices it reserves (0x12, 0x13), +8 its address. The steps:
+- 0: with the status 2, bit 1 of the driver's status word +0x40 cleared, the play command (0x2b) sent; step 1.
+- 1: once bit 1 of +0x40 is set (the stream started), command 0x2c, the status 3; step 2.
+- 2: once +0x20 is 0 (the stream over), the status 0 and the voices freed.
+
+The driver's status words are the EE's copy, `gEEStat` (`CpGetEEIOPStatus`: 0xd65380). SNDDRV writes them through
+the EE service 0x77777779 (commands 2, 3 and 4: +0x30, +0x20, +0x40), served by `_CpEEComRecieveThread` (priority 10;
+main runs at 1, set by crt0's `InitThread`). `CpCall_IOPSndDriver` waits for the last command's RPC before it sends,
+so none is dropped. In the battle the clips are an enemy's, every 300 frames (`Ads_play_on_memory(0x1dad000)` from
+0x104787c, action 0x4b), and a party action's (from 0x104901c, action 0x2e). Lin's shots play none. Each is
+2 → 3 → 0 within 22 to 70 frames, the driver's words going +0x40 1 → 3 and +0x20 1 → 0.
+
+Both hangs came at a phase-8 wait after one of the enemy's clips had started during Lin's action (n = 5478 and 9378).
+In the runs that went through, that clip ended about 25 frames later. The likeliest reading: that clip never ended in
+PCSX2 (status 2 or 3 held). It is not starvation of the service's thread by main's spin in the lockstep's wait: steps
+held 3 s, three times in the middle of a clip (`--stall 3000 760 770 780`), let it end (sooner in frames: PCSX2's
+time runs on during the spin). The hang has not come back. The same day:
+- two full replays (`--sound`) went through all 216 changes, every one identical to the port's (the party's loss
+  included);
+- 12 replays to frame 9800 also went through: 5 with `--sound`, 3 without, and 4 with the port's replay running beside
+  them for load, as on the night of the hangs.
+
+That is 14 runs with no hang, against 2 hangs in 2 runs the night before. Its cause is still open. `--sound` logs the
+clip's work and the three status words on each change ("sound N:"), so the next hang shows which step it stops at.
 
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
