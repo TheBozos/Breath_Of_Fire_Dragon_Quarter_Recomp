@@ -474,6 +474,7 @@ class Replay(Seeded):
     def try_touch(self):
         if self.n is not None:
             return
+        self.log_words(f'-{self.frame}')  # (--watch before the sync: "words -F:", F PCSX2's frame since the LOAD screen)
         area, mode, px, pz = self.p.read([(AREA, 2), (MODE, 1), (PX, 4), (PZ, 4)])
         if (area not in (0, 0xffff) and mode != 3 and abs(f32(px) - self.sync[0]) < 0.01
                 and abs(f32(pz) - self.sync[1]) < 0.01):
@@ -482,6 +483,14 @@ class Replay(Seeded):
             self.areas[0] = area
             self.log(f'synced: frame 0 of the replay ({len(self.pads)} frames of pad)')
             self.pad.set_raw(*self.pads[0])
+
+    def log_words(self, n):
+        """--watch: the words logged when they change, as the port's BOFDQ_WATCH ("words N:")."""
+        if self.watch:
+            v = self.p.read([(a, 4) for a in self.watch])
+            if v != self.watch_was:
+                self.watch_was = v
+                self.log(f'words {n}: ' + ' '.join(f'{a:x}={w:08x}' for a, w in zip(self.watch, v)))
 
     def step(self):
         self.frame += 1
@@ -525,11 +534,7 @@ class Replay(Seeded):
                     f.write(self.p.read_bytes(a, size))
         if self.sound:
             self.log_sound(n)
-        if self.watch:  # (--watch: words logged when they change, as the port's BOFDQ_WATCH)
-            v = self.p.read([(a, 4) for a in self.watch])
-            if v != self.watch_was:
-                self.watch_was = v
-                self.log(f'words {n}: ' + ' '.join(f'{a:x}={w:08x}' for a, w in zip(self.watch, v)))
+        self.log_words(n)
         if n in self.stall_at:  # (--stall: the step held, the game spinning in the lockstep's wait meanwhile)
             self.log(f'stall {n}: {self.stall_ms} ms')
             time.sleep(self.stall_ms / 1000)

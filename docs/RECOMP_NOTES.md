@@ -704,13 +704,22 @@ from the end of the drive's last read (PCSX2 with `--watch`, the port 1 frame ea
 | Distance (sectors) | PCSX2 | Port |
 |---|---|---|
 | 570,496 | 4 | 1 |
-| 15,864 (3 loads), 15,728 | 4 | 1 |
+| 15,864 (3 loads), 15,728, 15,116 | 4 | 1 |
 | 14,925, 12,618, 11,954, 3,159, 3,069 | 1 | 1 |
 
 A long seek costs 3 frames (about 55 ms with the loader's once-a-frame `sceCdSync(1)`). A short seek costs nothing
 visible, whatever its length. [TheBozos/BozoEngine#239](https://github.com/TheBozos/BozoEngine/pull/239) adds
-`CdState::seekTime`, off by default. With it on, a read 15,300 sectors or more from the drive's head ends 55 ms
+`CdState::seekTime`, off by default. With it on, a read 15,000 sectors or more from the drive's head ends 55 ms
 later: `sceCdSync(1)` is busy and the callback waits for the end, but the caller is not charged.
+
+The 15,116 is the area's load after the save's (sector 0xb01ce from 0xac6c2, before the replay's sync; `--watch` logs
+from the LOAD screen, "words -F:"): PCSX2 asked at its frame 538 and read at 542. The same run's other loads before
+the sync do not all fit the rule. 778 and 7,873 away took 2 frames (+1), 702,827 away 6 (+5) and 681,380 away 5
+(+4). PCSX2's own rule (pcsx2/CDVD: a 100 ms full seek from 14,764 sectors, a 30 ms fast seek from 16 sectors, plus
+rotational latency and a spindle speed change that grows with the distance) does not show as such in these frames
+either. 14,925 away cost nothing, and a full seek costs 3 frames, not 6. Its read-ahead may move its head; the
+threshold is fitted to the frames. Every read of leg 08's validated run seeks or not as it did there (that run's
+build cut at 14,764; no read fell between).
 
 Leg 08 run on a build with the model on (the engine worktree through `BOZO_ENGINE_DIR`, `host.libraries().cd.seekTime =
 true`), and its record replayed in PCSX2:

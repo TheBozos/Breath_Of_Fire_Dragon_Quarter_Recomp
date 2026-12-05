@@ -91,7 +91,8 @@ turn start 87 frames in PCSX2 and 102-135 in the port. With the port's route cou
 RECOMP_NOTES.md "Frame timing"), every turn start the same to the frame, the first battle and its rewards identical,
 the second through change 243: an action's disc seek takes a few frames more in PCSX2, so the party's next walk is
 cut short there. Replay the record of the same port build: another build's walk meets the second battle elsewhere.
-`--watch A,A...` logs those words each frame they change ("words N:"), as the port's `BOFDQ_WATCH`.
+`--watch A,A...` logs those words each frame they change ("words N:"), as the port's `BOFDQ_WATCH`; before the
+replay's sync, from the LOAD screen, as "words -F:" (F: PCSX2's frames since then).
 
 **Spells and items** (Tantra's battle with Heal Kits and Nina's G-Flare, cheats off: `tools/bot/tantra_replay.bot`
 from the Tantra quick save below). In the port, add `BOFDQ_BOT_SPELLS=1`. In PCSX2, use `--sync 491.74 469.46`. Cut
