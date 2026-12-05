@@ -448,14 +448,10 @@ namespace bofdq::gs
             const int c = context();
             const bozo::render::Screen s = screen();
             Vertex v;
-            // Each context's own XYOFFSET, put in the frame's (XYOFFSET_1's) primitive coordinates. Half a pixel more: the
-            // GS takes a pixel at its corner (pixel x covered for x0 <= x < x1, its texel read at UV(x)), the renderer at
-            // its centre (x + 0.5). The game's sprites start their UVs half a texel in (the portraits at u 40.5 for texels
-            // 40..47): read at the centre they took the next texel, and magnified the last row and column read past the
-            // picture into its neighbour in the texture (thin lines along the HUD's portraits, boxes and map frame).
-            const float corner = pixelCorner() ? 0.5f : 0.0f;
-            v.x = g.x - static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f + corner;
-            v.y = g.y - static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f + corner;
+            // Each context's own XYOFFSET, put in the frame's (XYOFFSET_1's) primitive coordinates. (The GS's pixel
+            // corner is in the texture's coordinates: cornerTexels.)
+            v.x = g.x - static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f;
+            v.y = g.y - static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f;
             if (gs.toTarget) // the buffer's pixels over the screen's space (the renderer maps it onto the image)
             {
                 v.x *= s.width / gs.targetW;
@@ -484,10 +480,47 @@ namespace bofdq::gs
             return v;
         }
 
-        void triangle(const GsVertex &a, const GsVertex &b, const GsVertex &c)
+        // The GS takes a pixel at its corner: pixel x is covered for x0 <= x < x1 and its texel read at UV(x); the
+        // renderer reads at the pixel's centre (x + 0.5). The game's sprites start their UVs half a texel in (the
+        // portraits at u 40.5 for texels 40..47): read at the centre they took the next texel, and magnified the last row
+        // and column read past the picture into its neighbour in the texture (thin lines along the HUD's portraits, boxes
+        // and map frame). So the texture's coordinates (UV, or S, T and Q, which the GS interpolates on the screen) go
+        // back half a pixel each way along their screen gradients, and the renderer's centre reads what the GS read at
+        // the corner. (The primitives used to move half a pixel instead: magnified, the picture's top rows and left
+        // columns were then left to whatever reached past the screen's edge, the 3D scene above a cutscene's black band.)
+        void cornerTexels(GsVertex &a, GsVertex &b, GsVertex &c)
+        {
+            const float x1 = b.x - a.x, y1 = b.y - a.y, x2 = c.x - a.x, y2 = c.y - a.y;
+            const float det = x1 * y2 - x2 * y1;
+            if (std::fabs(det) < 1e-6f)
+                return;
+            auto shift = [&](float GsVertex::*f)
+            {
+                const float f1 = b.*f - a.*f, f2 = c.*f - a.*f;
+                const float half = 0.5f * ((f1 * y2 - f2 * y1) + (x1 * f2 - x2 * f1)) / det;
+                a.*f -= half;
+                b.*f -= half;
+                c.*f -= half;
+            };
+            if ((attributes() >> 8) & 1) // FST: UV in texels
+            {
+                shift(&GsVertex::u);
+                shift(&GsVertex::v);
+            }
+            else
+            {
+                shift(&GsVertex::s);
+                shift(&GsVertex::t);
+                shift(&GsVertex::q);
+            }
+        }
+
+        void triangle(GsVertex a, GsVertex b, GsVertex c)
         {
             openBatch();
             Gs &gs = g_gs;
+            if (pixelCorner() && gs.material.textured)
+                cornerTexels(a, b, c);
             if (gs.spriteHeld && !gs.inSprite) // a triangle after a held sprite, in the same registers: not held
             {
                 if (!gs.batch.empty())

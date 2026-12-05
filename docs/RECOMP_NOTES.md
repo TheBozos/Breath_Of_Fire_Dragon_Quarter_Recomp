@@ -165,8 +165,12 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   renderer's UV bounds. REGION_REPEAT (u read as (u & MINU) | MAXU): the name entry's frames repeat a panel's middle
   columns across; the renderer does not sample that way, so the port makes the remapped texture.
 - **Pixel corner, sprite edges** (the HUD's thin lines): the GS covers a pixel x of a primitive for x0 <= x < x1 and
-  reads its texel at UV(x), the pixel's corner; the renderer at its centre (x + 0.5): every vertex is moved half a
-  frame pixel (`toVertex`). The game's sprites give their UVs half a texel in (a portrait u 40.5..48.5 for texels
+  reads its texel at UV(x), the pixel's corner; the renderer at its centre (x + 0.5): each triangle's texture
+  coordinates (UV, or S, T and Q) go back half a pixel each way along their screen gradients (`cornerTexels`), so the
+  centre reads what the GS read at the corner. (The vertices used to move half a frame pixel instead. Magnified, that
+  left the picture's top rows and left columns to whatever reached past the screen's edge: at 1920 x 1080 a lit
+  strip above a cutscene's black band and down its left side, the 3D scene under it; and a thin line under the main
+  menu's items, the sprites' last half pixel.) The game's sprites give their UVs half a texel in (a portrait u 40.5..48.5 for texels
   40..47; mirrored ones from the right, the map frame's right half 207.5..167.5 for 207..168). Magnified (the 512 x
   224 frame shown at 960 x 720: x 1.9, y 3.2), the window reads between the frame's pixels, and a sprite's last rows
   and columns took the texel past it, its neighbour in the texture: dashed lines under the portraits and the HP boxes,
