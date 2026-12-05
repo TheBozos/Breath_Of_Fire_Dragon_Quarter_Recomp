@@ -42,6 +42,7 @@
 #include "bozo/render/renderer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -68,6 +69,8 @@ namespace bofdq::scshot
             uint32_t block = 0, width = 0;
         };
         State g;
+        // Armed and not finished yet: the drawing thread reads g while it is (the frame's end waits for it first).
+        std::atomic<bool> g_open{false};
 
         int16_t read16(const uint8_t *ram, uint32_t a)
         {
@@ -144,6 +147,7 @@ namespace bofdq::scshot
         // (FlushCache and sceGsSyncPath have nothing more to do natively).
         void sendToMemory(uint8_t *ram, R5900Context *ctx, Runtime *)
         {
+            bofdq::gs::sync();
             if (g.copied || g.armed)
                 g.sendPending = true;
             else
@@ -159,6 +163,8 @@ namespace bofdq::scshot
 
     void arm(uint8_t *ram)
     {
+        bofdq::gs::sync();
+        g_open = true;
         g.armed = true;
         g.block = static_cast<uint32_t>(read16(ram, kObjVram + 4)) & 0x3fffu;
         g.width = static_cast<uint32_t>(read16(ram, kObjVram + 6)) & 0x3fu;
@@ -176,6 +182,11 @@ namespace bofdq::scshot
 
     void frameEnd(uint8_t *ram)
     {
+        if (!g_open)
+            return;
+        bofdq::gs::sync(); // (the frame published: the sprite's draw seen or not)
+        if (!g.armed && !g.copied && !g.sendPending)
+            g_open = false;
         // The sprite's draw never seen while the store-image waits for it: no picture.
         const bool lost = !g.copied && g.armed && g.sendPending;
         if (!g.copied && !lost)

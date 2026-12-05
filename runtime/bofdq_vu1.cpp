@@ -5,12 +5,15 @@
 // program in micro memory is recognised by its words' hash and its translation (tools/bofdq_vu1_gen.py) run, and each
 // GIF packet it kicks (XGKICK) goes to the GS reader as PATH1.
 #include "bofdq_vu1.h"
+#include "bofdq_gs.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <set>
+#include <vector>
 
 namespace bofdq::vu1
 {
@@ -53,15 +56,46 @@ namespace bofdq::vu1
             return h;
         }
 
+        // The micro memories seen lately (its words up to the highest written, whole) and the program each was: the game
+        // sends its programs again for each model, the memory going back and forth between a few of them, each change
+        // hashed again otherwise (5,000 bytes, a byte at a time, for scr00).
+        struct Seen
+        {
+            std::vector<uint32_t> words;
+            const Program *program = nullptr;
+        };
+        std::vector<Seen> g_seen; // the newest last
+
+        const Program *search()
+        {
+            for (size_t i = 0; i < kProgramCount; ++i)
+                if (kPrograms[i].pairs <= g_vu.microPairs && hashPairs(kPrograms[i].pairs) == kPrograms[i].hash)
+                    return &kPrograms[i];
+            return nullptr;
+        }
+
         const Program *program()
         {
             if (g_programGeneration == g_vu.microGeneration)
                 return g_program;
             g_programGeneration = g_vu.microGeneration;
+            const size_t words = static_cast<size_t>(std::min<uint32_t>(g_vu.microPairs, 2048u)) * 2u;
             g_program = nullptr;
-            for (size_t i = 0; i < kProgramCount && !g_program; ++i)
-                if (kPrograms[i].pairs <= g_vu.microPairs && hashPairs(kPrograms[i].pairs) == kPrograms[i].hash)
-                    g_program = &kPrograms[i];
+            bool found = false;
+            for (size_t k = g_seen.size(); k-- > 0;)
+                if (g_seen[k].words.size() == words && std::memcmp(g_seen[k].words.data(), g_vu.micro.data(), words * 4) == 0)
+                {
+                    g_program = g_seen[k].program;
+                    found = true;
+                    break;
+                }
+            if (!found)
+            {
+                g_program = search();
+                if (g_seen.size() >= 8)
+                    g_seen.erase(g_seen.begin());
+                g_seen.push_back({std::vector<uint32_t>(g_vu.micro.begin(), g_vu.micro.begin() + words), g_program});
+            }
             if (!g_program)
             {
                 const uint64_t h = hashPairs(g_vu.microPairs);
@@ -165,12 +199,30 @@ namespace bofdq::vu1
             const size_t used = (static_cast<size_t>(bitsPerVector) * dataVectors + 31) / 32;
             // The common form (most of the frame's unpacks): 32-bit fields, no mask, no mode, a skipping write. The
             // fields copied straight, the rest repeated as the general path does.
+            // V4-32 in a straight run (CL = WL): the qwords copied as they come.
+            if (vn == 3 && vl == 0 && !masked && g_vu.mode == 0 && wl == cl && used <= words)
+            {
+                for (uint32_t k = 0; k < n;)
+                {
+                    const uint32_t at = (addr + k) & 0x3ffu;
+                    const uint32_t run = std::min(n - k, 0x400u - at);
+                    std::memcpy(g_vu.mem.data() + at * 16u, data + static_cast<size_t>(k) * 4u, run * 16u);
+                    k += run;
+                }
+                return used;
+            }
             if (vl != 3 && !masked && g_vu.mode == 0 && wl <= cl && used <= words)
             {
                 const uint8_t *bytes = reinterpret_cast<const uint8_t *>(data);
+                uint32_t block = 0, cycle = 0; // (k / wl, k % wl)
                 for (uint32_t k = 0; k < n; ++k)
                 {
-                    const uint32_t qword = addr + (k / wl) * cl + k % wl;
+                    const uint32_t qword = addr + block * cl + cycle;
+                    if (++cycle == wl)
+                    {
+                        cycle = 0;
+                        ++block;
+                    }
                     const size_t first = static_cast<size_t>(k) * fields;
                     uint32_t out[4];
                     for (uint32_t f = 0; f < 4; ++f)
@@ -282,12 +334,17 @@ namespace bofdq::vu1
         {
             const uint32_t pairs = num ? num : 256u;
             bool changed = false; // (the game sends the same program again for each model: the same words keep it)
-            for (uint32_t k = 0; k < pairs && i + 2 * k + 1 < size; ++k)
+            const uint32_t have = static_cast<uint32_t>(std::min<size_t>(pairs, size > i ? (size - i) / 2 : 0));
+            for (uint32_t k = 0; k < have;) // (in runs up to micro memory's end, where the address wraps)
             {
-                const uint32_t at = ((imm + k) & 0x7ffu) * 2u;
-                changed |= g_vu.micro[at] != w[i + 2 * k] || g_vu.micro[at + 1] != w[i + 2 * k + 1];
-                g_vu.micro[at] = w[i + 2 * k];
-                g_vu.micro[at + 1] = w[i + 2 * k + 1];
+                const uint32_t at = (imm + k) & 0x7ffu, run = std::min(have - k, 0x800u - at);
+                const size_t bytes = static_cast<size_t>(run) * 8u;
+                if (std::memcmp(&g_vu.micro[at * 2u], &w[i + 2u * k], bytes) != 0)
+                {
+                    std::memcpy(&g_vu.micro[at * 2u], &w[i + 2u * k], bytes);
+                    changed = true;
+                }
+                k += run;
             }
             const uint32_t end = std::min<uint32_t>(2048u, imm + pairs);
             if (end > g_vu.microPairs)
@@ -315,6 +372,7 @@ namespace bofdq::vu1
 
     void state(bozo::state::Archive &a)
     {
+        bofdq::gs::sync(); // (the drawing thread's programs run)
         bozo::state::pod(a, g_vu);
         bozo::state::pod(a, g_ctx);
         if (a.loading())

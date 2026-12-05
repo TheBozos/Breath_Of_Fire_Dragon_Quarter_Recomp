@@ -11,19 +11,28 @@
 #include "bofdq_gs.h"
 #include "bofdq_vu1.h"
 
+#include "bozo/app/profiler.h"
 #include "bozo/ee/dispatcher.h"
 #include "bozo/render/renderer.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
+#include <functional>
+#include <mutex>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
 namespace bofdq::gs
 {
+    void publishFrame(); // (the frame's draws to the renderer, on whichever thread reads the drawing)
+
     namespace
     {
         using bozo::render::Material;
@@ -46,6 +55,113 @@ namespace bofdq::gs
         {
             static const bool on = [] { const char *e = std::getenv("BOFDQ_GS_PIXEL_CORNER"); return !e || std::atoi(e) != 0; }();
             return on;
+        }
+
+        // ---- The drawing thread ----
+        // Reading the frame's packets (VU1's programs, the GS registers, the uploads, the publish) is most of a 3D frame's
+        // time on the game thread: about 2,000 VU1 programs and 21,500 triangles a frame in the opening's town, 14 ms of
+        // the 16.7 (docs/RECOMP_NOTES.md, "The drawing thread"). The game sends its whole list in one sceDmaSend near
+        // the frame's start, and nothing the packets do comes back to the game: the chains are copied out of EE memory
+        // where the game sends them and read on a thread of their own, the frame's publish queued behind them, while the
+        // game goes on with its next frame. What reads the drawing's state from the game thread (the memory card's
+        // picture, the movies, the save states, libgraph's load images) waits for the thread first (sync()). The game
+        // runs at most one frame ahead of it. BOFDQ_GS_THREAD=0 / 1: off / on (default: on with a window, off without:
+        // the headless runs' frame records and captures stay where they were).
+        struct Worker
+        {
+            std::mutex m;
+            std::condition_variable wake, done;
+            std::deque<std::function<void()>> jobs;
+            bool busy = false;
+            uint64_t published = 0, posted = 0; // the frames published by the thread, the publishes queued
+            std::vector<std::vector<uint32_t>> spare; // the chains' buffers, kept for the next ones
+        };
+        Worker *g_worker = nullptr;
+        thread_local bool t_onWorker = false;
+
+        bool threadDefault()
+        {
+#ifdef BOFDQ_WITH_WINDOW
+            bool on = true;
+#else
+            bool on = false;
+#endif
+            if (const char *e = std::getenv("BOFDQ_GS_THREAD"))
+                on = std::atoi(e) != 0;
+            return on;
+        }
+
+        void workerLoop(Worker *w)
+        {
+            t_onWorker = true;
+            bozo::app::profiler::registerThread("drawing"); // (PS2X_PROFILE, the settings' Profiler tab)
+            std::unique_lock<std::mutex> lock(w->m);
+            for (;;)
+            {
+                w->wake.wait(lock, [&] { return !w->jobs.empty(); });
+                std::function<void()> job = std::move(w->jobs.front());
+                w->jobs.pop_front();
+                w->busy = true;
+                lock.unlock();
+                try
+                {
+                    job();
+                }
+                catch (const std::exception &e)
+                {
+                    std::fprintf(stderr, "[bofdq:gs] drawing thread: %s\n", e.what());
+                }
+                job = nullptr; // (its buffers released or kept before the waiters go on)
+                lock.lock();
+                w->busy = false;
+                w->done.notify_all();
+            }
+        }
+
+        void startWorker()
+        {
+            if (g_worker || !threadDefault())
+                return;
+            g_worker = new Worker; // (never freed: the thread lives as long as the process)
+            std::thread(workerLoop, g_worker).detach();
+            std::atexit([] { sync(); });
+        }
+
+        // The job on the drawing thread (queued after the others), or done now without one.
+        void postJob(std::function<void()> job)
+        {
+            if (!g_worker || t_onWorker)
+            {
+                job();
+                return;
+            }
+            std::lock_guard<std::mutex> lock(g_worker->m);
+            g_worker->jobs.push_back(std::move(job));
+            g_worker->wake.notify_one();
+        }
+
+        std::vector<uint32_t> takeBuffer()
+        {
+            if (g_worker)
+            {
+                std::lock_guard<std::mutex> lock(g_worker->m);
+                if (!g_worker->spare.empty())
+                {
+                    std::vector<uint32_t> v = std::move(g_worker->spare.back());
+                    g_worker->spare.pop_back();
+                    v.clear();
+                    return v;
+                }
+            }
+            return {};
+        }
+        void giveBuffer(std::vector<uint32_t> &&v)
+        {
+            if (!g_worker)
+                return;
+            std::lock_guard<std::mutex> lock(g_worker->m);
+            if (g_worker->spare.size() < 4)
+                g_worker->spare.push_back(std::move(v));
         }
 
         // The shadows' buffer: FBP 0xc8 (block 0x1900), the renderer's auxiliary image 1.
@@ -117,8 +233,19 @@ namespace bofdq::gs
 
     } // namespace
 
+    void sync()
+    {
+        if (!g_worker || t_onWorker)
+            return;
+        std::unique_lock<std::mutex> lock(g_worker->m);
+        g_worker->done.wait(lock, [] { return g_worker->jobs.empty() && !g_worker->busy; });
+    }
+
+    void post(std::function<void()> job) { postJob(std::move(job)); }
+
     bozo::render::Screen screen()
     {
+        sync();
         // The game draws a 512 x 224 frame (set_dbuff_sub: field-height buffers, Shift_triple_buff; the scissor ends at
         // x 511), which the display stretches to the whole screen with its lines doubled: the screen is that frame, the
         // window draws it at its size.
@@ -882,39 +1009,50 @@ namespace bofdq::gs
         }
 
         // A chain to the GIF (PATH3): its data, one GIF stream.
-        void gifChain(uint8_t *ram, uint8_t *spr, uint32_t tag)
+        // Its qwords copied out of EE memory (the game thread's part)...
+        void readGifChain(uint8_t *ram, uint8_t *spr, uint32_t tag, std::vector<uint32_t> &w)
         {
-            std::vector<const uint8_t *> qwords;
-            walkChain(ram, spr, tag, [](const uint32_t *) {}, [&](const uint8_t *q) { qwords.push_back(q); });
-            for (const uint8_t *qw : qwords)
+            walkChain(ram, spr, tag, [](const uint32_t *) {},
+                      [&](const uint8_t *q)
+                      {
+                          const size_t at = w.size();
+                          w.resize(at + 4);
+                          std::memcpy(w.data() + at, q, 16);
+                      });
+        }
+        // ...and read (the drawing's).
+        void runGifChain(const std::vector<uint32_t> &w)
+        {
+            for (size_t i = 0; i + 4 <= w.size(); i += 4)
             {
                 uint64_t q[2];
-                std::memcpy(q, qw, 16);
+                std::memcpy(q, w.data() + i, 16);
                 gifQword(g_path3, q);
             }
         }
 
         // A chain to VIF1 (TTE: each tag's upper two words are VIF codes): the codes followed, DIRECT packets drawn.
-        void vifChain(uint8_t *ram, uint8_t *spr, uint32_t tag)
+        // The stream as words, each tag's two VIF words in their place (words 2 and 3 of a qword) so DIRECT's data stays
+        // qword-aligned: copied out of EE memory (the game thread's part)...
+        void readVifChain(uint8_t *ram, uint8_t *spr, uint32_t tag, std::vector<uint32_t> &w)
         {
-            // The stream as words, each tag's two VIF words in their place (words 2 and 3 of a qword) so DIRECT's data
-            // stays qword-aligned.
-            std::vector<uint32_t> w;
             walkChain(
                 ram, spr, tag,
                 [&](const uint32_t *t)
                 {
-                    w.push_back(0);
-                    w.push_back(0);
-                    w.push_back(t[2]);
-                    w.push_back(t[3]);
+                    const uint32_t q[4] = {0, 0, t[2], t[3]};
+                    w.insert(w.end(), q, q + 4);
                 },
                 [&](const uint8_t *q)
                 {
-                    uint32_t v[4];
-                    std::memcpy(v, q, 16);
-                    w.insert(w.end(), v, v + 4);
+                    const size_t at = w.size();
+                    w.resize(at + 4);
+                    std::memcpy(w.data() + at, q, 16);
                 });
+        }
+        // ...then followed (the drawing's).
+        void runVifChain(const std::vector<uint32_t> &w)
+        {
             size_t i = 2; // (the first tag's VIF words)
             while (i < w.size())
             {
@@ -947,11 +1085,24 @@ namespace bofdq::gs
         void dmaSend(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
             const uint32_t channel = ctx->r[4].uw[0], tag = ctx->r[5].uw[0];
-            ++g_gs.sends;
-            if (channel == kVif1Channel)
-                vifChain(ram, bozo::port::scratchpad(rt), tag);
-            else if (channel == kGifChannel)
-                gifChain(ram, bozo::port::scratchpad(rt), tag);
+            if (channel == kVif1Channel || channel == kGifChannel)
+            {
+                auto words = std::make_shared<std::vector<uint32_t>>(takeBuffer());
+                const bool vif = channel == kVif1Channel;
+                if (vif)
+                    readVifChain(ram, bozo::port::scratchpad(rt), tag, *words);
+                else
+                    readGifChain(ram, bozo::port::scratchpad(rt), tag, *words);
+                postJob([words, vif]
+                     {
+                         ++g_gs.sends;
+                         if (vif)
+                             runVifChain(*words);
+                         else
+                             runGifChain(*words);
+                         giveBuffer(std::move(*words));
+                     });
+            }
             else if (trace())
                 std::printf("[bofdq:gs] sceDmaSend channel %08x tag %08x from %x: not read\n", channel, tag, ctx->r[31].uw[0]);
             bozo::port::callLibrary(rt, ctx, kSceDmaSend);
@@ -964,7 +1115,25 @@ namespace bofdq::gs
         // field's parity).
         void syncV(uint8_t *, R5900Context *ctx, Runtime *rt)
         {
-            publish();
+            if (g_worker)
+            {
+                // The frame published on the drawing thread; the game goes on once the one before it is out.
+                uint64_t frame;
+                {
+                    std::lock_guard<std::mutex> lock(g_worker->m);
+                    frame = ++g_worker->posted;
+                }
+                postJob([]
+                     {
+                         publishFrame();
+                         std::lock_guard<std::mutex> lock(g_worker->m);
+                         ++g_worker->published;
+                     });
+                std::unique_lock<std::mutex> lock(g_worker->m);
+                g_worker->done.wait(lock, [&] { return g_worker->published + 1 >= frame; });
+            }
+            else
+                publishFrame();
             bozo::port::frameEnd(rt, ctx);
             bozo::port::callLibrary(rt, ctx, kSceGsSyncV);
         }
@@ -973,6 +1142,7 @@ namespace bofdq::gs
     void queueDraw(const Material &material, const Vertex *vertices, uint32_t count,
                    std::shared_ptr<const bozo::render::Texture> texture)
     {
+        sync();
         flush();
         const bozo::render::Screen s = screen();
         g_pending.push_back({{s.originX, s.originY, s.originX + s.width, s.originY + s.height}, material,
@@ -980,6 +1150,12 @@ namespace bofdq::gs
     }
 
     void publish()
+    {
+        sync();
+        publishFrame();
+    }
+
+    void publishFrame()
     {
         imageCut(); // (a transfer that ended short: its rows kept by the frame's end)
         flush();
@@ -1104,5 +1280,8 @@ namespace bofdq::gs
         registry.registerFunction(kSceGsSyncV, syncV);
         bofdq::tex::install(registry);
         bofdq::movie::install(registry);
+        startWorker();
+        if (g_worker)
+            std::printf("[bofdq:gs] the drawing on a thread of its own (BOFDQ_GS_THREAD=0: on the game thread)\n");
     }
 } // namespace bofdq::gs

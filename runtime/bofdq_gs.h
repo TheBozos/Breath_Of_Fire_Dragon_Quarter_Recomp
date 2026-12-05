@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 namespace bofdq::tex
@@ -47,6 +48,11 @@ namespace bofdq::gs
     // The frame's draws to the renderer, the frame presented (sceGsSyncV, or a movie's vblank while the game sleeps).
     void publish();
     bozo::render::Screen screen();
+    // The drawing thread's work so far finished (nothing when the drawing is on the game thread): before the game
+    // thread reads or changes the drawing's state (the texture store, VU1's, the renderer's frame).
+    void sync();
+    // A job for the drawing thread, after what is queued (done now when the drawing is on the game thread).
+    void post(std::function<void()> job);
 } // namespace bofdq::gs
 
 namespace bofdq::scshot

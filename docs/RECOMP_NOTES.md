@@ -198,6 +198,23 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   80 into the texture store at the sprite's place, then stored to 0x1e30000. Headless (nothing presents): an empty
   picture (0: no colour, alpha bit clear), not the characters' texels the store holds there. `BOFDQ_SCSHOT_DUMP=<ppm>`
   writes the image read back.
+- **The drawing thread** (2026-12-06; the frame drops a play test heard as stuttering sound): in the opening's town
+  (about 2,000 VU1 programs and 21,500 triangles a frame) reading the frame's packets took 14 ms of the game thread's
+  16.7 (`PS2X_PROFILE`: the VU1 programs half of it, the GS reader, the uploads), and the window build at 1080p dipped to
+  56-59 frames a second with frames of 20-25 ms. The game sends its whole list in one `sceDmaSend` near the frame's
+  start and nothing in the packets comes back to it: with a window the chains are now copied out of EE memory at the
+  send and read on a thread of their own ("drawing" in the profiler), the frame's publish queued behind them, while the
+  game goes on into its next frame (at most one ahead). The game thread reads or changes the drawing's state only once
+  that thread is done (`bofdq::gs::sync()`): the memory card's picture, the movies' draws, the save states (the texture
+  store, VU1), the store's read-backs; `sceGsExecLoadImage`'s texels are copied at the call and written in turn.
+  Headless keeps everything on the game thread (`BOFDQ_GS_THREAD=1` / `0` either way). Also: the uploads written row by
+  row (two 64-bit divisions a texel before), the CLUT slots compared field by field (a memcmp also compared the padding),
+  the VU1 program found from a cache of the last micro memories (each change hashed 5,000 bytes a byte at a time), the
+  straight V4-32 UNPACKs and the MPG uploads copied in blocks. Measured on the opening (ng3.pad, frames 3000-5520):
+  headless unpaced 66-71 frames a second before, 79-88 after; the window at 60 with at most two frames over 20 ms in
+  2 s (58-60 and dips before); the game thread now about 12% busy, the drawing thread about 79%. The same draws (every
+  vertex, `BOFDQ_DRAW_VERTS`) at frames 3300, 4400 and 5500 and the same RAM as the build before, threaded or not; a
+  save from the camp menu (r54's state, its picture read back from the renderer) writes the same card threaded or not.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.

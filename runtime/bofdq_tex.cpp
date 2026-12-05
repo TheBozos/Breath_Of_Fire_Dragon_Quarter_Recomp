@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
@@ -246,18 +247,21 @@ namespace bofdq::tex
         {
             const uint32_t bpp = bitsPerPixel(p.psm), bw = std::max<uint32_t>(1u, p.dbw);
             const uint64_t pixels = std::min<uint64_t>(static_cast<uint64_t>(p.w) * p.h, bytes * 8 / bpp);
-            for (uint64_t i = 0; i < pixels; ++i)
+            // Row by row (no division a pixel: the uploads are a tenth of a 3D frame's drawing otherwise).
+            auto rows = [&](auto read)
             {
-                uint32_t v;
-                switch (bpp)
-                {
-                case 4: v = (src[i / 2] >> ((i & 1) * 4)) & 15u; break;
-                case 8: v = src[i]; break;
-                case 16: { uint16_t h; std::memcpy(&h, src + i * 2, 2); v = h; break; }
-                case 24: v = src[i * 3] | src[i * 3 + 1] << 8 | src[i * 3 + 2] << 16; break;
-                default: std::memcpy(&v, src + i * 4, 4); break;
-                }
-                writePixel(p.psm, p.dbp, bw, p.x + static_cast<uint32_t>(i % p.w), p.y + static_cast<uint32_t>(i / p.w), v);
+                uint64_t i = 0;
+                for (uint32_t y = 0; i < pixels; ++y)
+                    for (uint32_t x = 0; x < p.w && i < pixels; ++x, ++i)
+                        writePixel(p.psm, p.dbp, bw, p.x + x, p.y + y, read(i));
+            };
+            switch (bpp)
+            {
+            case 4: rows([&](uint64_t i) { return static_cast<uint32_t>(src[i / 2] >> ((i & 1) * 4)) & 15u; }); break;
+            case 8: rows([&](uint64_t i) { return static_cast<uint32_t>(src[i]); }); break;
+            case 16: rows([&](uint64_t i) { uint16_t h; std::memcpy(&h, src + i * 2, 2); return static_cast<uint32_t>(h); }); break;
+            case 24: rows([&](uint64_t i) { return static_cast<uint32_t>(src[i * 3] | src[i * 3 + 1] << 8 | src[i * 3 + 2] << 16); }); break;
+            default: rows([&](uint64_t i) { uint32_t v; std::memcpy(&v, src + i * 4, 4); return v; }); break;
             }
             ++g_generation;
             if (trace())
@@ -293,7 +297,15 @@ namespace bofdq::tex
                 const uint32_t bpp = bitsPerPixel(p.psm);
                 const uint64_t bytes = (static_cast<uint64_t>(p.w) * p.h * bpp + 7) / 8;
                 if (bpp && bytes && src + bytes <= 0x2000000u)
-                    writeImage(p, ram + src, bytes);
+                {
+                    // (the texels copied now: the drawing thread writes them in order with the frame's packets)
+                    auto texels = std::make_shared<std::vector<uint8_t>>(ram + src, ram + src + bytes);
+                    bofdq::gs::post([p, texels]
+                                    {
+                                        std::lock_guard<std::recursive_mutex> inner(g_lock);
+                                        writeImage(p, texels->data(), texels->size());
+                                    });
+                }
                 else if (trace())
                     std::printf("[bofdq:tex] upload psm %#x %ux%u from %#x skipped\n", p.psm, p.w, p.h, src);
             }
@@ -606,7 +618,10 @@ namespace bofdq::tex
                 slot.y = static_cast<uint32_t>(g_texclut >> 12 & 0x3ffu);
             }
             ClutSlot &to = g_clut[eight && !csm2 ? k : gridIndex(base + k, csm2)]; // (8-bit CSM1: the rectangle as the grid)
-            if (std::memcmp(&to, &slot, sizeof slot) != 0)
+            // (field by field: the padding after `valid` is not the slot's and differed, a new CLUT version, every texture
+            // that reads it decoded again, at every load)
+            if (to.cbp != slot.cbp || to.cpsm != slot.cpsm || to.bw != slot.bw || to.x != slot.x || to.y != slot.y ||
+                to.valid != slot.valid)
             {
                 to = slot;
                 ++g_clutVersion;
@@ -627,6 +642,7 @@ namespace bofdq::tex
 
     void upload(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, const uint8_t *texels, size_t bytes)
     {
+        bofdq::gs::sync();
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         Params p;
         p.dbp = static_cast<uint32_t>(bitbltbuf >> 32) & 0x3fffu;
@@ -649,6 +665,7 @@ namespace bofdq::tex
     bool download(uint32_t sbp, uint32_t sbw, uint32_t psm, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *out,
                   size_t bytes)
     {
+        bofdq::gs::sync();
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         const uint32_t bpp = isIndexed(psm) ? 0u : bitsPerPixel(psm), bw = std::max<uint32_t>(1u, sbw);
         if (bpp < 16 || static_cast<uint64_t>(w) * h * (bpp / 8u) > bytes)
@@ -740,6 +757,7 @@ namespace bofdq::tex
 
     void state(bozo::state::Archive &a)
     {
+        bofdq::gs::sync();
         std::lock_guard<std::recursive_mutex> lock(g_lock);
         bozo::state::fields(a, g_packets, g_mem, g_pageGeneration, g_generation);
         if (a.loading())
