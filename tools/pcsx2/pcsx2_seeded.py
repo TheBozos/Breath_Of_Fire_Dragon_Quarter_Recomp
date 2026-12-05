@@ -32,6 +32,7 @@ from pcsx2_bot import (DATA, INI, ini_set, pcsx2_pids, set_full, f32, AREA, MODE
 
 GAME_RANDOM, IMPURE = 0x2bb1d4, 0x2ac220
 MASK = (1 << 64) - 1
+T0 = time.perf_counter()
 # --dump: the battle's memory at a change, as the port's BOFDQ_BOT_DUMP writes it (the same regions, one after the
 # other): gp's globals, the enemies, the party and the battle work, the status records, the area's people.
 # main's frame counter (gp - 0x6d94, +1 after each vsync_wait): battle_init seeds rand with it (srand), which draws the
@@ -233,6 +234,7 @@ class Seeded:
         self.stall_ms, self.stall_at = 0, set()
         self.watch, self.watch_was = [], None
         self.rng, self.pinned = False, None  # (--rng: each battle frame's draws since the last pin)
+        self.times = False  # (--times: the host's time on the words lines)
         self.game_pin = False
         self.missed, self.late = 0, 0  # (with the in-game pin: frames the script did not see, steps that ran past a wait)
 
@@ -335,8 +337,18 @@ class Seeded:
         text += ''.join(f' {w:08x}' for w in v[28:])
         self.log(text)
 
+    def log_words(self, n):
+        """--watch: the words logged when they change, as the port's BOFDQ_WATCH ("words N:")."""
+        if self.watch:
+            v = self.p.read([(a, 4) for a in self.watch])
+            if v != self.watch_was:
+                self.watch_was = v
+                self.log(f'words {n}: ' + ' '.join(f'{a:x}={w:08x}' for a, w in zip(self.watch, v))
+                         + (f' at {(time.perf_counter() - T0) * 1000:.1f} ms' if self.times else ''))
+
     def try_touch(self):
         """The port's touch: on the first frame Ryu stands at (X, Z) (the load's), Ryu put on enemy K."""
+        self.log_words(f'-{self.frame}')  # (--watch while loading: "words -F:")
         if self.touch is None or getattr(self, 'touched', False):
             return
         k, tx, tz = self.touch
@@ -513,14 +525,6 @@ class Replay(Seeded):
             self.log(f'synced: frame 0 of the replay ({len(self.pads)} frames of pad)')
             self.pad.set_raw(*self.pads[0])
 
-    def log_words(self, n):
-        """--watch: the words logged when they change, as the port's BOFDQ_WATCH ("words N:")."""
-        if self.watch:
-            v = self.p.read([(a, 4) for a in self.watch])
-            if v != self.watch_was:
-                self.watch_was = v
-                self.log(f'words {n}: ' + ' '.join(f'{a:x}={w:08x}' for a, w in zip(self.watch, v)))
-
     def step(self):
         self.frame += 1
         if self.n is None:
@@ -636,6 +640,8 @@ def main():
     ap.add_argument('--sync', type=float, nargs=2, metavar=('X', 'Z'), help="with --replay: the bot's sync X Z")
     ap.add_argument('--sound', action='store_true', help="log the sound clip's work and the IOP's status on change")
     ap.add_argument('--rng', action='store_true', help="each battle frame's draws of rand and Rnd since its pin")
+    ap.add_argument('--times', action='store_true', help="the host's time (ms) on each --watch line: PCSX2 keeps the "
+                    "emulated time to it, so a load's frames can be read in ms")
     ap.add_argument('--watch', metavar='A,A...', help="words (hex addresses) logged when they change, as BOFDQ_WATCH")
     ap.add_argument('--stall', nargs='+', metavar=('MS', 'N'),
                     help="MS N...: the step of frames N held MS ms (with --lockstep: the game spins in the pin's wait)")
@@ -672,6 +678,7 @@ def main():
             next_capture, next_tap, next_check = t0 + 1, t0 + 10, t0 + 5
             last_values, last_change, last_step, burst, quiet = None, 0.0, 0.0, False, a.quiet / 1000
             calibration, bot_at, last_count = None, 0.0, None
+            timing = [[], [], 0.0]  # (the steps' host time, the frames' host period, the last count's time)
             while time.perf_counter() - t0 < a.minutes * 60:
                 now = time.perf_counter()
                 if now >= next_check:  # another PCSX2 started (one isolated() does not pass): this run stops
@@ -718,7 +725,7 @@ def main():
                            else Seeded(pine, pad, a.to, a.settle, out, a.stand))
                     bot.sound = a.sound
                     bot.watch = [int(w, 16) for w in a.watch.split(',')] if a.watch else []
-                    bot.rng = a.rng
+                    bot.rng, bot.times = a.rng, a.times
                     if a.stall:
                         bot.stall_ms, bot.stall_at = int(a.stall[0]), {int(n) for n in a.stall[1:]}
                     if a.dump:
@@ -758,8 +765,12 @@ def main():
                     # may have come after the wait (counted, `late`); one that moved by more than 1: frames missed.
                     count = pine.read([(PIN_COUNT, 4)])[0]
                     if count != last_count:
+                        seen = time.perf_counter()
                         if last_count is not None and count - last_count > 1:
                             bot.missed += count - last_count - 1
+                        if last_count is not None and not bot.loading:
+                            timing[1].append((seen - timing[2]) / (count - last_count))
+                        timing[2] = seen
                         last_count = count
                         if bot.loading:
                             bot.frame += 1
@@ -770,6 +781,8 @@ def main():
                             bot.late += 1
                         if bot.game_pin and a.lockstep:
                             pine.write([(PIN_ACK, 4, count)])  # (the game goes on)
+                        if not bot.loading:
+                            timing[0].append(time.perf_counter() - seen)
                         if bot.done:
                             print('the replay is over' if a.replay else 'the battle is over', flush=True)
                             break
@@ -818,6 +831,11 @@ def main():
         ini_set(old)
     if bot is not None and bot.game_pin:
         print(f'frames missed: {bot.missed}, steps past a wait: {bot.late}', flush=True)
+        def ms(v):
+            v = sorted(v)
+            return ' '.join(f'{k}% {v[min(len(v) - 1, len(v) * k // 100)] * 1000:.1f}' for k in (10, 50, 90, 99)) if v else '-'
+        # (a frame of the game in host time; under --lockstep, as long in emulated time: the game waits in its step)
+        print(f'host ms: the step {ms(timing[0])}; a frame {ms(timing[1])}', flush=True)
     print('done', a.out)
 
 

@@ -92,8 +92,12 @@ RECOMP_NOTES.md "Frame timing"), every turn start the same to the frame, the fir
 the second through change 243: an action's disc seek takes a few frames more in PCSX2, so the party's next walk is
 cut short there. Replay the record of the same port build: another build's walk meets the second battle elsewhere.
 `--watch A,A...` logs those words each frame they change ("words N:"), as the port's `BOFDQ_WATCH`; before the
-replay's sync, from the LOAD screen, as "words -F:" (F: PCSX2's frames since then). `--rng` logs each battle frame's
-draws since its pin ("rng N: +K, Rnd +J"), as the port's `BOFDQ_BOT_RNG=1`.
+replay's sync, from the LOAD screen, as "words -F:" (F: PCSX2's frames since then; without `--replay` too).
+`--times` ends each of those lines with the host's ms, which PCSX2's emulated time keeps to: a load's length in ms,
+whatever the frames' length. `--rng` logs each battle frame's draws since its pin ("rng N: +K, Rnd +J"), as the
+port's `BOFDQ_BOT_RNG=1`. With the in-game pin, a run ends with "host ms:": the step's time and the frame's period
+(10/50/90/99%). Under `--lockstep` most frames take two vblanks (33 ms); free, one (17 ms): docs/RECOMP_NOTES.md,
+"The seeks in ms".
 
 A record with a sixth column (the port's battle changes and ends after each frame, written since 2026-12-05) keeps
 PCSX2's battle changes to the port's frames. PCSX2 ends some actions a frame early or late, differently each run

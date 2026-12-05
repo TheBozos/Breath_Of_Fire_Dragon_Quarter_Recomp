@@ -718,7 +718,8 @@ the sync do not all fit the rule. 778 and 7,873 away took 2 frames (+1), 702,827
 (+4). PCSX2's own rule (pcsx2/CDVD: a 100 ms full seek from 14,764 sectors, a 30 ms fast seek from 16 sectors, plus
 rotational latency and a spindle speed change that grows with the distance) does not show as such in these frames
 either. 14,925 away cost nothing, and a full seek costs 3 frames, not 6. Its read-ahead may move its head; the
-threshold is fitted to the frames. Every read of leg 08's validated run seeks or not as it did there (that run's
+threshold is fitted to the frames. (Timed in ms, they all fit PCSX2's rule: the next section. The frames above are
+the lockstep's, mostly two vblanks long.) Every read of leg 08's validated run seeks or not as it did there (that run's
 build cut at 14,764; no read fell between).
 
 Leg 08 run on a build with the model on (the engine worktree through `BOZO_ENGINE_DIR`, `host.libraries().cd.seekTime =
@@ -733,6 +734,44 @@ Compare each side from its own "synced" frame: the seeks move the port's sync fr
 BozoEngine 0.7.26 and turns the model on (`host.libraries().cd.seekTime = true` in runtime/bofdq_main.cpp). The
 release build's leg 08 is the validated run's to the byte (the same record, the same battle lines); the engine-bump
 checks pass: 180 boots with the movie skipped, X010's 141 changes as their reference, Chetyre's state to frame 669000.
+
+**The seeks in ms: PCSX2's own rule after all (2026-12-05).** `pcsx2_seeded.py --times` puts the host's time on
+each `--watch` line. PCSX2 keeps its emulated time to the host's (its frame limiter), also while the game waits in
+the lockstep's step, so a load's lines give its length in ms. The loader's state 2 to 6, from the X010 save's LOAD
+screen (`ldtime.sh` in the replay scratch, the record sr_55_19k):
+
+| Distance (sectors) | Lockstep: frames, ms | No lockstep: frames, ms |
+|---|---|---|
+| 702,827 | 5, 132 | 7, 117 |
+| 15,116 | 4, 116 | 7, 117 |
+| 601,922 | 5, 115 | 7, 115 |
+| 570,495 (after the sync) | 4, 117 | |
+| 14,432 / 13,760 | 2, 49 | 3, 43 |
+| 778 | 2, 51 | |
+| 838, 709, 56 | 1, 33-34 | |
+
+(The script polls once a frame: each figure is up to a frame long. Without lockstep it misses frames, so some short
+loads have no line.) Every long seek is 115-117 ms whatever its distance, 14,432 away about 43 ms. That is PCSX2's
+rule: a 100 ms seek from 14,764 sectors, 30 ms from 16, then the first read. The reads after it come at about
+1 ms a sector in both modes (224 sectors in 217 ms from sector 0x4d4; 163 in 167 ms from 0xac05b), PCSX2's DVD
+rate of 0.93 ms a sector plus the loader's poll. The engine charges 0.39 ms (`kSectorCycles`, 4x).
+
+So nothing in PCSX2's loads is off its rule. What does not fit is the frame:
+- Free (`pcsx2_free.sh`: the X010 save, the pin and pad, no lockstep), the game's frames are 17 ms (10%/50%/90%:
+  16.0/17.0/17.0 ms), one vblank.
+- Under the lockstep, its frames are 18/33/33 ms standing (step 0.2 ms) and 31/33/35 ms in a replay (step 0.7 ms).
+  The game reaches the pin's wait with emulated time to spare, but PCSX2 emulates its spin up to the vblank faster
+  than the script answers (the poll, the PINE reads, the step). The answer comes after the vblank, so
+  `sceGsSyncV` waits for the next one. (Inferred from the periods; the spin's host time is not measured.)
+- So under the lockstep the drive (and the sound) run twice as fast in the game's frames: a 100 ms seek is 3
+  frames, a 32-sector read one. The 55 ms the model charges (3 of the port's frames) and the 4x rate match those
+  frames, not PCSX2's ms: at the game's own pace PCSX2 takes about twice as many frames as the port over a load.
+- A short seek's 30 ms mostly fits in a 33 ms frame (no frame more after the sync), sometimes not (778 and
+  7,873 away, +1, before it).
+
+The replays do not depend on it: they hold PCSX2 at each load and battle change until it reaches the port's.
+Modelling PCSX2's ms in the port (100/30 ms seeks, ~0.93 ms a sector) would make the port's loads as long in frames
+as PCSX2's at its own pace, and twice what the lockstep shows.
 
 PCSX2 replayed that record twice more, and neither run matched all 330 changes. Each run differs in one hit, and
 everything after it differs too:
