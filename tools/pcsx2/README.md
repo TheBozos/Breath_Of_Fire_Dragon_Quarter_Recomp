@@ -100,7 +100,12 @@ PCSX2's battle changes to the port's frames. PCSX2 ends some actions a frame ear
 (the lockstep's wait changes how long a frame is in vblanks). Without the anchor, a walk replayed after such an
 action started a frame off, left other AP, and every roll after it differed. Holds and jumps are logged as
 "change:". With it, leg 08 gave 330/330 changes and both rewards identical in three runs out of three (docs/
-RECOMP_NOTES.md, "PCSX2's hit variance").
+RECOMP_NOTES.md, "PCSX2's hit variance"). The three legs were recorded again on BozoEngine 0.7.26 with the column
+(2026-12-05):
+- Leg 05: all 3,897 frames identical but the particle counts; it has no battle, so its column stays 0.
+- Leg 08: as above.
+- Tantra (cut at 13,500 frames): 216/216 changes identical in two runs, anchored at 10 and 11 changes by up to 4
+  frames.
 
 **Spells and items** (Tantra's battle with Heal Kits and Nina's G-Flare, cheats off: `tools/bot/tantra_replay.bot`
 from the Tantra quick save below). In the port, add `BOFDQ_BOT_SPELLS=1`. In PCSX2, use `--sync 491.74 469.46`. Cut

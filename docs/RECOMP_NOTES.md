@@ -781,6 +781,12 @@ Leg 08 replayed three times with this:
 - Their anchors were at changes 58, 95, 155, 162, 164, 320 and 329, one or two frames each.
 - Another run, without the counter's shift, matched too: its anchors came after the second battle's start.
 
+The other replayed legs were recorded again with the column, on the 0.7.26 build:
+- Tantra's battle (`tantra_replay.bot`, 13,500 frames): all 216 changes identical in two PCSX2 runs out of two. They
+  were anchored at 10 and 11 changes, by 1 to 4 frames, at partly different changes in each run.
+- Route leg 05 (`s4_replay.bot`, no battle): every watch and state line identical over 3,897 frames, but the
+  particle counts. PCSX2's three loads take 9 to 11 frames more, held as before.
+
 ### Spells and items (2026-12-05)
 
 Tantra's battle replayed with cheats off (tools/bot/tantra_replay.bot: the quick save beside him, `sync 491.74
