@@ -651,6 +651,78 @@ wait a little longer in PCSX2 (the port's press comes when the port's menu came)
 action. The attacks' animations differ by 1-5 frames, the victory's results by a few. Which of the two a real PS2 is
 nearer is not known (PCSX2 does not time the EE's caches either).
 
+### Spells and items (2026-12-05)
+
+Tantra's battle replayed with cheats off (tools/bot/tantra_replay.bot: the quick save beside him, `sync 491.74
+469.46`, `talk`, `play`), BOFDQ_BOT_SPELLS=1 beside BOFDQ_BOT_SEED=1: the seeded policy also heals and casts, once a
+turn each. A Heal Kit when a member is under half its HP; Nina's G-Flare with 30 AP or more.
+
+The menus, from the move phase (Ryu, Nina, Lin before the dragon):
+- CIRCLE, CROSS and SQUARE open the LV1, LV2 and LV3 lists (Nina's: her magic, 10, 20 and 30 AP's worth).
+- TRIANGLE opens Turn End.
+- L2's page holds Pick up, Use (the items on the ground: "No target item") and Retreat.
+- R2's page holds Item (CIRCLE), Equip and Erase Magic.
+
+The battle work at 0x550ee0 (+0 the phase, +1 the command or its sub-state, +2 its step) through them:
+
+| The menu | Work |
+|---|---|
+| The move phase, waiting for the pad | 04 00 02 |
+| The item list, waiting | 05 03 01 |
+| LV1 magic, waiting | 05 00 02 |
+| A target or a placement, waiting | 06 01 00 |
+| The placement taken | 06 02 00 |
+| The action, then its loop (btl_loop_0N0, 0x10227c0 on) | 07 .., 08 .. |
+| The same unit's move phase again (AP left) | 03 .., then 04 00 02 |
+
+G-Flare's placement:
+- G-Flare is a Fire Magic Circle set on the floor. Its cursor starts on Nina ("Can't set Magic Circle. Space already
+  occupied."). It moves with the left stick only (the d-pad does nothing), and only from about 40 frames in.
+- It cannot be set on anyone either, and Tantra's men stand next to her. Toward the nearest enemy it lands on them, so
+  the policy moves it a quarter turn off that enemy's line for 20 frames. If that spot is taken, it moves it the other
+  way.
+- A cast takes a star off "Magic ★★★".
+
+A Heal Kit (kind 0, id 11, the inventory's first slot at 0x76582a) gives 50 HP; its target is the user by default.
+The bot's `stick LX LY [F]` and joined presses (`press R2+CIRCLE`) came with this.
+
+The port's run:
+- The party loses, as Tantra's battle without cheats goes: at the record's frame 13021 every member is at 0 HP.
+- On the way: three Heal Kits (Nina twice, Lin once, each +50) and three G-Flares.
+- The port gives the same pad (13500 frames, cut after the loss) and the same 216 changes on every run.
+
+Two things had to change for PCSX2 to follow the port's pad. Both came from menus that start reading the pad a few
+frames later in PCSX2 than in the port:
+- **The magic list.** The policy pressed CIRCLE 2 frames after the list opened. The port took it as G-Flare; PCSX2
+  lost it and went back to the move phase.
+- **Lin's walk.** Her walk toward Tantra's men started on the move phase's first frame waiting for the pad. In PCSX2
+  she ended 4.0 units short (one stride's worth, about 5 frames of stick lost at the start), and her shot did 0 damage
+  where the port's did 1.
+
+The fix: with spells on, every press, and the walk, comes 20 frames after the menu starts waiting for the pad
+(seededTurn's `kMargin`). The move phase (4, step 2), a list (5, step 2; the items' step 1) and a target (6,
+command 1) are timed that way, not from the phase's change. TRIANGLE (Turn End) then also always comes before
+CIRCLE (End move).
+
+With that, the comparison:
+- **Identical:** all 163 battle changes PCSX2 logged. They cover two G-Flares, two Heal Kits, every attack and every
+  enemy turn, with each unit's HP after each.
+- **Not identical, as in leg 08's battles:** the camera's yaw and the sampled save work and globals, from the battle's
+  start on (frame 431), when they come. Not traced further here.
+
+PCSX2 then stops at change 163, the end of one of Lin's gunshots. It stays in the action's loop (08 02,
+`btl_loop_020`, 0x1022a90) for the rest of the replay. That step waits for four things:
+- every unit back in its idle stance (+4 1, +8 3: `Bpe_ptr_get`'s 13 records);
+- the flag at gp - 0x6e18 (0x2bb158) clear;
+- `Cd_busy_check` (0x2bb184) idle;
+- `Ads_status_check` (0x12d260: the status byte at 0x52babc, & 0xf, of the sound clip played from EE memory) at 0.
+
+A dump of PCSX2's stuck frames has the units idle, the flag clear and the CD idle. Lin's record still holds +0xaa 85
+where the port's step copied +0xa8 (50) over it. So it never got past the clip's status, which PCSX2 keeps busy (by
+elimination: 0x52babc is not in the dumps). Which shot it hangs on varies between runs: another PCSX2 run of the same
+pad stopped after change 85, also at the end of one of Lin's shots. The port's sound driver is native, and its clip
+always ends. So this is on PCSX2's side (its IOP, or its sound under lockstep), not in the battle.
+
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
 SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,

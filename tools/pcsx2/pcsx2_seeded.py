@@ -444,8 +444,8 @@ class Replay(Seeded):
     time, which is not the port's: while PCSX2 is still in the area the port has left, N waits (the pad as it was); in
     a new area before the port, N jumps to the port's frame of it; each load's difference is logged ("load:").
     A battle on the way: its changes logged ("battle N:") and its generators pinned as the port's are, and its rewards
-    on the first frame back in the field. --dump DIR N ...: the hashed regions at frame N (DIR/pcsx2_N.bin, as the
-    port's BOFDQ_BOT_RECORD_DUMP). Needs --lockstep --game-pad."""
+    on the first frame back in the field. --dump DIR N ...: the hashed regions, then the battle's, at frame N
+    (DIR/pcsx2_N.bin, as the port's BOFDQ_BOT_RECORD_DUMP). Needs --lockstep --game-pad."""
 
     def __init__(self, pine, pad, out, record, sync):
         super().__init__(pine, pad, None, 0, out)
@@ -506,6 +506,8 @@ class Replay(Seeded):
         if self.dump_dir and n in self.dump_at:
             with open(os.path.join(self.dump_dir, f'pcsx2_{n}.bin'), 'wb') as f:
                 f.write(self.p.read_bytes(SAVE_WORK, SAVE_WORK_SIZE) + self.p.read_bytes(GLOBALS, GLOBALS_SIZE))
+                for a, size in DUMP_REGIONS:  # (then the battle's, as BOFDQ_BOT_RECORD_DUMP writes them)
+                    f.write(self.p.read_bytes(a, size))
         if mode == 3:  # (a battle: its generators pinned as the port's are, by the state's digest)
             v = self.p.read([(WORK, 4), (ACTING, 4)] + DIGEST_READS)
             phase, acting = v[0] & 0xff, v[1] & 0x1ffffff

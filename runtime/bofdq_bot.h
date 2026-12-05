@@ -22,7 +22,9 @@
 //   clear R [N]        beat the area's enemies (Hito_w kind 3) within R of where the step began: to the nearest one, the
 //                      field attack (CROSS) on it, its battle fought, until none is left (N, 12000): a Danger Room's
 //                      "! EMERGENCY" doors open once its enemies are beaten
-//   press BTN [F]      hold a button (CROSS, CIRCLE, ..., UP) F frames (6), then release it as long
+//   press BTN [F]      hold a button (CROSS, CIRCLE, ..., UP; several joined by +, L2+CIRCLE) F frames (6), then
+//                      release it as long
+//   stick LX LY [F]    the left stick held at (LX, LY) (0..255, 128 the centre) F frames (20), then centred as long
 //   npcs               log the people of the area (Hito_w) and where they stand
 //   items              log the inventory (kind:id xcount)
 //   give KIND ID [N]   the item cheat: N (1) of the item (kind, id) put into the inventory
@@ -49,6 +51,8 @@
 // after each change (0; the comparisons use 60); BOFDQ_BOT_STAND=1: no walk. Each turn's decision is logged ("decide:
 // ...": where the unit stands, the nearest enemy's squared distance, its AP), and a battle's outcome on the first frame
 // back in the field ("rewards: ...": each member's level, EXP, HP and stats, the words the battle changed besides).
+// BOFDQ_BOT_SPELLS=1 with it: once a turn, a Heal Kit (the Item page, R2) for a member under half its HP, and Nina's
+// G-Flare (LV1 magic) with 30 AP or more, its Magic Circle set beside her with the stick ("decide: HP h/m, AP a, ...").
 // BOFDQ_BOT_RNG=1 logs the draws per frame.
 // Each step logs "[bofdq:bot]"; a step that times out logs why and the bot stops (the run goes on idle), unless it is
 // written with a "?" (go?, exit?, ...): then the script goes on.

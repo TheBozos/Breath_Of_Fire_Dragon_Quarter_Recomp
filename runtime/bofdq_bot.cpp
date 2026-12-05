@@ -107,6 +107,9 @@ namespace bofdq::bot
                 {"CROSS", kPadCross}, {"CIRCLE", kPadCircle}, {"SQUARE", kPadSquare}, {"TRIANGLE", kPadTriangle},
                 {"START", kPadStart}, {"SELECT", kPadSelect}, {"UP", kPadUp}, {"DOWN", kPadDown}, {"LEFT", kPadLeft},
                 {"RIGHT", kPadRight}, {"L1", kPadL1}, {"R1", kPadR1}, {"L2", kPadL2}, {"R2", kPadR2}};
+            // (several at once joined by '+': L2+CIRCLE, a page held and its pick)
+            if (const size_t plus = name.find('+'); plus != std::string::npos)
+                return static_cast<uint16_t>(buttonOf(name.substr(0, plus)) | buttonOf(name.substr(plus + 1)));
             for (const auto &[n, b] : names)
                 if (name == n)
                     return b;
@@ -561,7 +564,9 @@ namespace bofdq::bot
         // The AP the member has: its Save_work record's (gp - 0x6e2c, 0x2bb144), which the battle's move phase keeps at
         // the turn's AP less what the walk cost.
         constexpr uint32_t kBattleMember = 0x2bb144, kBattleWork = 0x550ee0; // (+0 the phase: 4 move, 5 a command; +1 the
-        // command: 0..2 the attacks, 6 Turn End, 9 run away; +2 its step: 2 the move phase waiting for the pad)
+        // command: 0..2 the attacks, 3 an item, 6 Turn End, 9 run away; +2 its step: 2 the move phase waiting for the pad)
+        // The inventory's first slot (Save_work's, 4 bytes: kind, id, count; a Heal Kit is kind 0, id 11).
+        constexpr uint32_t kItemsFirst = 0x76582a;
         // BOFDQ_BOT_DUMP=<dir>:<n>[,<n>...]: the battle's memory at those changes, to <dir>/port_<n>.bin (gp's globals,
         // the enemies, the party and the battle work, the status records, the area's people; the regions
         // tools/pcsx2/pcsx2_seeded.py --dump writes). Change 0 is the touch, after its writes.
@@ -597,12 +602,145 @@ namespace bofdq::bot
         //     (16 units; Lin 40), Nina never; out of reach a walk toward it first (below); else TRIANGLE (Turn End's list), CIRCLE 20 frames later (End move);
         //   an attack's list (5, command 0..2, step 2): CIRCLE, its first skill; Turn End's (5, command 6): CIRCLE, End move;
         //   the target (6): CIRCLE.
-        void seededTurn(const uint8_t *ram, uint64_t t, uint32_t acting, uint64_t settled)
+        // With BOFDQ_BOT_SPELLS=1 also, once each a turn (the unit acting changed):
+        //   an item: under half its HP, with a Heal Kit first in the inventory (its list's first), R2+CIRCLE (the page's
+        //     Item: the list, 5 command 3 step 1), CIRCLE (the kit), CIRCLE at the target (the user, by default);
+        //   Nina's G-Flare with 30 AP or more: CIRCLE (LV1 magic, 5 command 0), CIRCLE (G-Flare), then its placement
+        //     (6, step 1): 40 frames in (the cursor takes no input before), the stick beside her (the cursor starts on
+        //     her, where it cannot be set), CIRCLE (below); not taken 300 frames in, TRIANGLE back to the move phase,
+        //     the turn ended (the move phase's TRIANGLE then CIRCLE timed from its readiness, not the phase's change).
+        void seededTurn(const uint8_t *ram, uint64_t t, uint32_t acting, uint64_t settled, bool fresh)
         {
             release();
             const uint8_t phase = ram[kBattleWork], command = ram[kBattleWork + 1], step = ram[kBattleWork + 2];
             const uint64_t since = settled; // (frames since the last change; the jitter's wait is over)
             uint16_t press = 0;
+            static const bool spells = [] { const char *e = std::getenv("BOFDQ_BOT_SPELLS"); return e && *e == '1'; }();
+            static bool s_magic = false, s_item = false, s_cancel = false; // (this turn's: a spell, an item, given up)
+            static int s_intent = 0;                                       // (the action chosen: 1 a spell, 2 an item)
+            if (fresh)
+                s_magic = s_item = s_cancel = false, s_intent = 0;
+            // With spells, a menu's presses are timed from its first frame waiting for the pad, 20 frames on, not from
+            // the phase's change: the move phase (4, step 2), a list (5, step 2; the items' step 1), a target (6,
+            // command 1). So TRIANGLE (Turn End's list) always comes before CIRCLE (End move), however long the phase
+            // took to get ready (a CIRCLE first opens the attack's list, Nina's magic), and a press never comes before
+            // the menu reads the pad on either side (PCSX2's magic list gets ready a few frames after the port's: a
+            // CIRCLE 2 frames after it opened chose G-Flare in the port, was lost in PCSX2).
+            const bool ready = (phase == 4 && step == 2) || (phase == 5 && step == (command == 3 ? 1 : 2)) ||
+                               (phase == 6 && command == 1);
+            // (the walk waits as long: started at once, Lin's walk came out 4 units shorter in PCSX2, about 5 frames of
+            // the stick lost at its start)
+            constexpr uint64_t kMargin = 20;
+            static uint64_t s_readyAt = 0, s_readyLast = ~0ull;
+            if (ready)
+            {
+                if (s_readyLast == ~0ull || since != s_readyLast + 1)
+                    s_readyAt = since;
+                s_readyLast = since;
+            }
+            else
+                s_readyLast = ~0ull;
+            // (7: no press; the results, phase 9 on, as before)
+            const uint64_t window = !spells || phase < 4 || phase > 6 ? since
+                                    : !ready || since - s_readyAt < kMargin ? 7 : since - s_readyAt - kMargin;
+            // The nearest live enemy's place, from the unit acting.
+            const auto nearest = [&](float &nx, float &nz) {
+                const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
+                float best = 1e30f;
+                nx = x, nz = z;
+                for (uint32_t k = 0; k < kBattleEnemyCount; ++k)
+                {
+                    const uint32_t b = kBattleEnemies + kBattleEnemySize * k;
+                    if ((ram[b] & 1) == 0)
+                        continue;
+                    const float px = readF(ram, b + 0x10), pz = readF(ram, b + 0x18);
+                    const float d = (px - x) * (px - x) + (pz - z) * (pz - z);
+                    if (d < best)
+                        best = d, nx = px, nz = pz;
+                }
+                return best;
+            };
+            if (spells && phase == 4 && step == 2)
+            {
+                const uint32_t member = read32(ram, kBattleMember) & 0x1ffffffu;
+                const uint32_t hp = member ? read32(ram, member + 0x18) : 0, hpMax = member ? read32(ram, member + 0x64) : 0;
+                const uint32_t ap = member ? read16(ram, member + 0x1c) : 0;
+                const bool kit = ram[kItemsFirst] == 0 && ram[kItemsFirst + 1] == 11 && ram[kItemsFirst + 2] > 0;
+                const bool caster = member == 0x765340u + 0x118u;
+                const int intent = !s_item && kit && hp * 2 < hpMax ? 2 : !s_magic && !s_cancel && caster && ap >= 30 ? 1 : 0;
+                if (intent)
+                {
+                    if (intent != s_intent)
+                    {
+                        char text[120];
+                        std::snprintf(text, sizeof text, "decide: HP %u/%u, AP %u, %s", hp, hpMax, ap,
+                                      intent == 2 ? "a Heal Kit" : "G-Flare");
+                        std::printf("[bofdq:bot] frame %llu, %s\n", (unsigned long long)g_frame, text);
+                    }
+                    s_intent = intent;
+                    press = intent == 2 ? static_cast<uint16_t>(kPadR2 | kPadCircle) : kPadCircle;
+                    g_buttons.store(window % 60 < 6 || (window % 60 >= 20 && window % 60 < 26) ? press : 0,
+                                    std::memory_order_relaxed);
+                    return;
+                }
+            }
+            if (spells && s_intent == 2 && phase == 5 && command == 3)
+            {
+                press = kPadCircle; // (the item list: its first, the kit)
+                s_item = true;
+            }
+            else if (spells && s_intent == 1 && phase == 5 && command == 0)
+            {
+                press = s_cancel ? kPadTriangle : kPadCircle; // (LV1 magic: G-Flare; given up: back to the move phase)
+                s_magic = true;
+            }
+            else if (spells && s_intent == 1 && phase == 6)
+            {
+                // G-Flare's placement, beside her across the nearest enemy's line (a circle cannot be set on anyone,
+                // and the enemies stand close): the stick a quarter turn left of that enemy 20 frames, then set; not
+                // taken (someone there), the stick the other way 40 frames (back past her), then set; still not taken
+                // 300 frames in, cancelled.
+                float nx, nz;
+                nearest(nx, nz);
+                const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
+                const bool first = since >= 40 && since < 60, second = since >= 130 && since < 170;
+                if (since >= 300 || s_cancel)
+                {
+                    s_cancel = true;
+                    press = kPadTriangle;
+                }
+                else if (first || second)
+                {
+                    const float quarter = 0.785398163f, side = first ? 2 * quarter : -2 * quarter;
+                    const float a = g_yaw - (std::atan2(nx - x, nz - z) + side);
+                    const float q = std::floor(a / quarter + 0.5f) * quarter;
+                    g_lx.store(static_cast<uint8_t>(std::lround(128 + 127 * std::sin(q))), std::memory_order_relaxed);
+                    g_ly.store(static_cast<uint8_t>(std::lround(128 - 127 * std::cos(q))), std::memory_order_relaxed);
+                    g_buttons.store(0, std::memory_order_relaxed);
+                    return;
+                }
+                else if (since < 70 || (since >= 170 && since < 180))
+                {
+                    g_buttons.store(0, std::memory_order_relaxed); // (the cursor takes no input before 40 frames)
+                    return;
+                }
+                else
+                    press = kPadCircle;
+                g_buttons.store((since % 60 >= 24 && since % 60 < 30) || (since % 60 >= 44 && since % 60 < 50) ? press : 0,
+                                std::memory_order_relaxed);
+                return;
+            }
+            if (press)
+            {
+                g_buttons.store(window % 60 < 6 || (window % 60 >= 20 && window % 60 < 26) ? press : 0,
+                                std::memory_order_relaxed);
+                return;
+            }
+            if (phase == 4 && step == 2 && spells && since - s_readyAt < kMargin)
+            {
+                g_buttons.store(0, std::memory_order_relaxed);
+                return;
+            }
             if (phase == 4 && step == 2)
             {
                 const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
@@ -661,7 +799,7 @@ namespace bofdq::bot
                 }
                 // (Turn End's list opens over the move phase, the battle work unchanged: its End move, CIRCLE, 20
                 // frames after the TRIANGLE)
-                press = attack ? kPadCircle : since % 60 >= 20 ? kPadCircle : kPadTriangle;
+                press = attack ? kPadCircle : window % 60 >= 20 ? kPadCircle : kPadTriangle;
             }
             else if (phase == 5 && step == 2 && (command <= 2 || command == 6))
                 press = kPadCircle;
@@ -669,7 +807,7 @@ namespace bofdq::bot
                 press = kPadCircle;
             else if (phase >= 9) // (the results, a victory's: read on, as after an enemy's turn)
                 press = kPadCross;
-            g_buttons.store(press && (since % 60 < 6 || (since % 60 >= 20 && since % 60 < 26)) ? press : 0,
+            g_buttons.store(press && (window % 60 < 6 || (window % 60 >= 20 && window % 60 < 26)) ? press : 0,
                             std::memory_order_relaxed);
             if (std::getenv("BOFDQ_BOT_TRACE") && t % 15 == 0)
             {
@@ -739,7 +877,9 @@ namespace bofdq::bot
             s_enemySince = 0;
             if (seeded)
             {
-                seededTurn(ram, t, acting, t - s_jitterAt);
+                const bool fresh = acting != s_acting; // (another unit's turn, or an enemy's between)
+                s_acting = acting;
+                seededTurn(ram, t, acting, t - s_jitterAt, fresh);
                 return;
             }
             const float x = readF(ram, acting + 0x10), z = readF(ram, acting + 0x18);
@@ -1183,8 +1323,9 @@ namespace bofdq::bot
         std::printf("[bofdq:bot] frame %llu, watch %llu: area %04x mode %u move %u at %08x %08x yaw %08x chapter %u\n",
                     (unsigned long long)g_frame, (unsigned long long)n, read16(ram, kArea), ram[kGameMode], ram[kPlayer + 4],
                     read32(ram, kPlayerX), read32(ram, kPlayerZ), read32(ram, kCameraYaw), ram[kChapter]);
-        // BOFDQ_BOT_RECORD_DUMP=DIR:N,...: the hashed regions written at frame N (DIR/port_N.bin), for a diff with
-        // PCSX2's (--dump DIR N ...)
+        // BOFDQ_BOT_RECORD_DUMP=DIR:N,...: the hashed regions written at frame N (DIR/port_N.bin), then the battle's
+        // (BOFDQ_BOT_DUMP's: gp's globals, the enemies, the party and the battle work, the status records, the area's
+        // people), for a diff with PCSX2's (--dump DIR N ...)
         static const std::string dumpSpec = [] { const char *e = std::getenv("BOFDQ_BOT_RECORD_DUMP"); return std::string(e ? e : ""); }();
         if (const size_t colon = dumpSpec.rfind(':'); colon != std::string::npos)
         {
@@ -1195,6 +1336,9 @@ namespace bofdq::bot
                     std::ofstream f(dumpSpec.substr(0, colon) + "/port_" + item + ".bin", std::ios::binary);
                     f.write(reinterpret_cast<const char *>(ram + kSaveWork), kSaveWorkSize);
                     f.write(reinterpret_cast<const char *>(ram + kGlobals), kGlobalsSize);
+                    for (const auto &[at, size] : {std::pair<uint32_t, uint32_t>{0x2bb000, 0x400}, {0x54f000, 0x2400},
+                                                   {0x7cf9c0, 0x15e0}, {0x7f6ba0, 0x5700}})
+                        f.write(reinterpret_cast<const char *>(ram + at), size);
                 }
         }
         if (n % 30 == 0)
@@ -1323,6 +1467,17 @@ namespace bofdq::bot
             const long hold = argInt(s, 1, 6);
             const uint16_t b = buttonOf(s.args.empty() ? "" : s.args[0]);
             g_buttons.store(static_cast<long>(age) < hold ? b : 0, std::memory_order_relaxed);
+            if (static_cast<long>(age) >= 2 * hold)
+                next();
+        }
+        else if (s.op == "stick")
+        {
+            // The left stick held at (LX, LY) (0..255, 128 the centre) F frames, then centred as long (a battle's
+            // placement cursor, which the d-pad does not move).
+            const long hold = argInt(s, 2, 20);
+            const bool on = static_cast<long>(age) < hold;
+            g_lx.store(static_cast<uint8_t>(on ? argInt(s, 0, 128) : 128), std::memory_order_relaxed);
+            g_ly.store(static_cast<uint8_t>(on ? argInt(s, 1, 128) : 128), std::memory_order_relaxed);
             if (static_cast<long>(age) >= 2 * hold)
                 next();
         }
