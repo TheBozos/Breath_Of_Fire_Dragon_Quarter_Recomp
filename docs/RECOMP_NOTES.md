@@ -698,6 +698,32 @@ battle's start came 36 frames after PCSX2's, the action's wait still 6 frames). 
 (the distance from the last sector read) is the next step; until then the party's move phase can start a few frames
 later in PCSX2 than in the port, so a replayed record's walk is cut short there and the two sides part.
 
+**The seek model (BozoEngine PR #239, not released yet).** The loader's state 2 to 6, in frames, against the distance
+from the end of the drive's last read (PCSX2 with `--watch`, the port 1 frame each time):
+
+| Distance (sectors) | PCSX2 | Port |
+|---|---|---|
+| 570,496 | 4 | 1 |
+| 15,864 (3 loads), 15,728 | 4 | 1 |
+| 14,925, 12,618, 11,954, 3,159, 3,069 | 1 | 1 |
+
+A long seek costs 3 frames (about 55 ms with the loader's once-a-frame `sceCdSync(1)`). A short seek costs nothing
+visible, whatever its length. [TheBozos/BozoEngine#239](https://github.com/TheBozos/BozoEngine/pull/239) adds
+`CdState::seekTime`, off by default. With it on, a read 15,300 sectors or more from the drive's head ends 55 ms
+later: `sceCdSync(1)` is busy and the callback waits for the end, but the caller is not charged.
+
+Leg 08 run on a build with the model on (the engine worktree through `BOZO_ENGINE_DIR`, `host.libraries().cd.seekTime =
+true`), and its record replayed in PCSX2:
+- all 330 battle changes are identical in state;
+- every change is on PCSX2's frame except three: +1 at 164 (the first battle's end), +1 at 175 (e1's action end) and
+  -1 at 187, each back in step at the next press;
+- the six action ends that were 3 frames early (changes 9, 65, 162, 175, 244, 329, from the record of the build without
+  the model) are on PCSX2's frame.
+
+Compare each side from its own "synced" frame: the seeks move the port's sync from 1644 to 1650. The port turns the
+model on once an engine release has it (one line where the port sets up the host's libraries, with the cmake/bozo_engine.json pin moved
+to that release).
+
 ### Spells and items (2026-12-05)
 
 Tantra's battle replayed with cheats off (tools/bot/tantra_replay.bot: the quick save beside him, `sync 491.74
