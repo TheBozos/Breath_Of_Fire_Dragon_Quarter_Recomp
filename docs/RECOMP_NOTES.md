@@ -684,7 +684,7 @@ changes and its rewards identical; every enemy turn start PCSX2 reached is the p
 model's own record: the faster turn starts end the first battle 225 frames earlier, the walk after it meets the
 second battle elsewhere, and its turn order is another. Against the engine timer's record it "diverged" at change 180
 for that reason alone.) One PCSX2 run of the same record gave 80 for 78 at change 71 (p1's hit, same frames, same
-state before it); the next two runs gave 78. Not explained.
+state before it); the next two runs gave 78. (Explained later: a walk a frame short, "PCSX2's hit variance" below.)
 
 **What is left: the disc's seeks.** Port and PCSX2 frames, replayed from the same record, drift only at the end of
 an action (phase 8): PCSX2 later by 1-6 frames (changes 9, 21, 65, 95, 162, 175, 228, 233, 244), back in step at the
