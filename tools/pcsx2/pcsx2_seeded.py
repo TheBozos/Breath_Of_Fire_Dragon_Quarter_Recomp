@@ -443,8 +443,9 @@ class Replay(Seeded):
     the port's pad of frame N written in the game (the game reads it in frame N + 1). An area's load takes the disc's
     time, which is not the port's: while PCSX2 is still in the area the port has left, N waits (the pad as it was); in
     a new area before the port, N jumps to the port's frame of it; each load's difference is logged ("load:").
-    --dump DIR N ...: the hashed regions at frame N (DIR/pcsx2_N.bin, as the port's BOFDQ_BOT_RECORD_DUMP). Needs
-    --lockstep --game-pad."""
+    A battle on the way: its changes logged ("battle N:") and its generators pinned as the port's are, and its rewards
+    on the first frame back in the field. --dump DIR N ...: the hashed regions at frame N (DIR/pcsx2_N.bin, as the
+    port's BOFDQ_BOT_RECORD_DUMP). Needs --lockstep --game-pad."""
 
     def __init__(self, pine, pad, out, record, sync):
         super().__init__(pine, pad, None, 0, out)
@@ -507,7 +508,15 @@ class Replay(Seeded):
                 f.write(self.p.read_bytes(SAVE_WORK, SAVE_WORK_SIZE) + self.p.read_bytes(GLOBALS, GLOBALS_SIZE))
         if mode == 3:  # (a battle: its generators pinned as the port's are, by the state's digest)
             v = self.p.read([(WORK, 4), (ACTING, 4)] + DIGEST_READS)
-            self.pin(digest(v[0] & 0xff, v[1] & 0x1ffffff, v[2:]))
+            phase, acting = v[0] & 0xff, v[1] & 0x1ffffff
+            if (phase << 24) | acting != self.key:  # (each change logged as the port's "battle N:" lines)
+                self.key = (phase << 24) | acting
+                self.count += 1
+                self.log_change(phase, acting)
+            self.pin(digest(phase, acting, v[2:]))
+        elif self.key is not None:  # (the first frame back in the field: the port's "rewards:" line)
+            self.key = None
+            self.log_rewards()
         if n < len(self.pads):
             self.pad.set_raw(*self.pads[n])
         else:

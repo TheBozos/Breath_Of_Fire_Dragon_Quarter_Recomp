@@ -626,6 +626,31 @@ The last run (2026-12-05), isolated (`--game-pad`: no virtual pad, beside two ot
 watch lines identical, the 129 state lines' save work, people and places identical, main's globals identical but on 6
 of the particles' 16 frames.
 
+### A leg with its battles (2026-12-05)
+
+Route leg 08 (tools/bot/route/s5x.bot: X010 to the X036 lift) with cheats off, from the quick save of x010_seeded.bot
+(tools/bot/s5x_replay.bot): the bot's `exit` walk meets the wanderers, and each battle is fought as the seeded
+comparisons fight theirs (BOFDQ_BOT_SEED=1: seededTurn's decisions from the battle's state alone, the generators
+pinned by the state's digest on every battle frame, on both sides). Three battles on the way: two won (8 EXP, then 17),
+the third lost (Ryu at 0 HP, the game over, nothing to compare). The leg compared: its first 19000 frames (the walk,
+both won battles, the walk between). The port gives the same 19000 frames of pad on every run; PCSX2 logs each battle
+change ("battle N:", every unit's HP) and the rewards as the port does, and compare_replay.py compares them in order.
+
+All 329 battle changes and both rewards lines identical (each unit's HP after every action, the party's levels, EXP,
+stats and items). What differs is when: an enemy's turn start (its phase 3, until phase 4) lasts 87 frames in PCSX2
+and 102-135 in the port. The enemy's route search (Route_check, 0x1dcf80, and its route_ck* steps) is spread over
+frames by the hardware's timer: each step reads Timer 0's count (0x10000000: scanlines since the frame's start) and,
+once it is 193 (0xc1) or more, saves its state and goes on next frame. Dumped 40-85 frames into e2's first turn start,
+the two sides differ in nothing but Route_Vcnt (0x2bb128, the count read: 193 in the port, 151 in PCSX2) and
+Route_data_max (0x2bb12c, the search's progress); the save work, the disc's words, the rest of main's globals the same. The engine's Timer 0 counts from its cost model
+(fixed costs at calls and branches), PCSX2's from its own EE cycles; in the route search the port's estimate runs
+about 1.2-1.5 times PCSX2's, so it does less each frame. The search's result is the same (the enemies' actions and
+every HP after them), only its frames differ. So the camera's cuts (yaw), the party's next turn and some sampled
+frames' save work and globals come at other frames on the two sides; the party's presses being the port's, its menus
+wait a little longer in PCSX2 (the port's press comes when the port's menu came), and the two meet again at the next
+action. The attacks' animations differ by 1-5 frames, the victory's results by a few. Which of the two a real PS2 is
+nearer is not known (PCSX2 does not time the EE's caches either).
+
 ## A clip's header gone: the dragon dive's clip (runtime/bofdq_port.cpp, runtime/bofdq_audio.cpp)
 
 SNDDRV streams the items' and spells' sound clips from EE memory (an "SShd" header of 32 bytes, an "SSbd" one of 16,

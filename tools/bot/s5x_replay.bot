@@ -1,0 +1,31 @@
+# Leg 08 of the route (tools/bot/route/s5x.bot: X010 to the X036 lift, the battles on the way fought) replayed in
+# PCSX2 (tools/pcsx2/pcsx2_seeded.py --replay), cheats off. From the boot, with --card-dir holding the quick save made
+# at the route's checkpoint s5t_tutorial (START, the camp menu's Quit, dumpcard: Ryu at (1174.8, 451.25) in X010, as
+# x010_seeded.bot's). The Temp Data loaded, then `sync` (frame 0: each frame's state logged from it, the pad written to
+# BOFDQ_BOT_RECORD) and the leg's steps; a battle met on the way is fought from the battle's state alone
+# (BOFDQ_BOT_SEED=1: the generators pinned as in PCSX2, seededTurn's decisions), so the pad replays it exactly.
+cheat hp off
+cheat kills off
+cheat ap off
+cheat dcounter off
+wait 400
+press START 6
+wait 87
+press START 6
+wait 87
+press START 6
+wait 87
+press START 6
+wait 163
+press DOWN 6
+wait 43
+press CROSS 6
+wait 123
+press LEFT 6
+wait 33
+press CROSS 6
+sync 1174.8 451.25 3000
+control
+exit 0036 12000
+wait 30
+end

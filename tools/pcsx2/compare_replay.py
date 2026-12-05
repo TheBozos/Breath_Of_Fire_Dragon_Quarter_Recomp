@@ -3,13 +3,14 @@
 the camera's yaw, the story's chapter) and "state N:" line (every 30th: the save work's and main's globals' hashes,
 the latter without the platform's own words, sv_dir, Particle_no, the people's kinds and places) of one side against
 the other's. The floats agree within --tolerance (the PS2's FPU rounds its last bits otherwise than the PC's); the
-rest exactly. Prints, per field, the frames that differ and the
-first one, with both lines.
+rest exactly. Prints, per field, the frames that differ and the first one, with both lines. A battle's lines ("battle
+N:", each change of its phase or unit with every unit's HP, and "rewards:") are compared in order, exactly.
   python tools/pcsx2/compare_replay.py PORT.log PCSX2.log [--tolerance 0.01]
 """
 import argparse, re, struct, sys
 
 LINE = re.compile(r'\b(watch|state) (\d+): (.*)$')
+BATTLE = re.compile(r'\b(battle \d+: .*|rewards: .*)$')
 
 
 def f32(hexword):
@@ -17,13 +18,16 @@ def f32(hexword):
 
 
 def parse(path):
-    lines = {}
+    lines, battle = {}, []
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
             m = LINE.search(line.rstrip())
             if m:
                 lines[(m.group(1), int(m.group(2)))] = m.group(3)
-    return lines
+            m = BATTLE.search(line.rstrip())
+            if m:
+                battle.append(re.sub(r', \d+ calls;', ';', m.group(1)))  # (the port's count of rolls: its own)
+    return lines, battle
 
 
 def fields(kind, text):
@@ -46,7 +50,7 @@ def main():
     ap.add_argument('port'); ap.add_argument('pcsx2')
     ap.add_argument('--tolerance', type=float, default=0.01)
     a = ap.parse_args()
-    port, pcsx2 = parse(a.port), parse(a.pcsx2)
+    (port, port_battle), (pcsx2, pcsx2_battle) = parse(a.port), parse(a.pcsx2)
     both = sorted(set(port) & set(pcsx2), key=lambda k: (k[1], k[0]))
     print(f'frames: port {sum(k[0] == "watch" for k in port)}, PCSX2 {sum(k[0] == "watch" for k in pcsx2)}, '
           f'compared {sum(k[0] == "watch" for k in both)}')
@@ -66,6 +70,14 @@ def main():
             if not same:
                 differ[name] = differ.get(name, 0) + 1
                 first.setdefault(name, key)
+    n = min(len(port_battle), len(pcsx2_battle))
+    print(f'battle lines: port {len(port_battle)}, PCSX2 {len(pcsx2_battle)}, compared {n}')
+    bad = [k for k in range(n) if port_battle[k] != pcsx2_battle[k]]
+    if bad:
+        differ['battle lines'] = len(bad)
+        print(f'battle lines: {len(bad)} differ, the first ({bad[0] + 1}):')
+        print(f'  port : {port_battle[bad[0]]}')
+        print(f'  PCSX2: {pcsx2_battle[bad[0]]}')
     if not differ:
         print('IDENTICAL (within the tolerance)')
         return 0
