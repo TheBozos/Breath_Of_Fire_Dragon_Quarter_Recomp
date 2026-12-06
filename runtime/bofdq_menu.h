@@ -1,6 +1,6 @@
 // The port's pages inside the game's own Options screen (runtime/bofdq_menu.cpp), on the title's Options and the camp
-// menu's: L1 / R1 turn from Options to Video, Cheats and Quit Game, drawn by the game's own window code (its panels,
-// its font, its row highlight and value frames, its Information line) and driven by the pad.
+// menu's: L1 / R1 turn from Options to Video, Cheats, Warp, Items and Quit Game, drawn by the game's own window code
+// (its panels, its font, its row highlight and value frames, its Information line) and driven by the pad.
 #pragma once
 #include "bozo/app/video_settings.h"
 #include "bozo/port.h"

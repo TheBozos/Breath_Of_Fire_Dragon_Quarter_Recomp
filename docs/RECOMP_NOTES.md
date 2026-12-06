@@ -410,6 +410,19 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   anti-aliasing, texture filter, frame rate, widescreen), applied and kept in video.ini by its Apply row; Cheats
   toggles infinite HP / AP, one-hit kills and the D-Counter lock (On / Off as Vibration's); Quit Game stops the
   host at the frame's end. TRIANGLE goes back to Options; the screen reopens on Options.
+- **Warp and Items** (2026-12-06, the play test again: everything of the window's Cheats tab in the game, none left to
+  F2). Two more pages, so the tabs are laid out by their words' widths (`Mess_str_width_get2`), the space left shared
+  between them. Cheats gains a D-Counter row (its value, Reset to 0%). Warp: Area (LEFT / RIGHT through every area
+  the warp table reaches, in id order, starting on the one the game is in), From (the area each of its entrances is
+  entered from; "Inside" for a point of the area itself), Warp (`cheats::requestWarp`: made the next moment Ryu is
+  under control, so once the menu is closed). The names are the game's own: `Area_name_msg_id_get` (0x147e50: the
+  u16 at 0x28c598 + 2 x the area's kind, plus its index, | 0xa000) then the game's `Mess_adrs_get` ("Old Waste Shaft
+  6F", from INIT.EMI's message block), the id ("X001") when the text is not a name. Items: Kind (items, weapons,
+  armor, shields, key items), Item (the kind's names, "-" placeholders skipped), Count (1 to 99), Give
+  (`cheats::giveItem`). Both need a game: on the title's Options (`win02_config_trans0` drawing the screen, not
+  `win04`) their values are "-" and the Information line says to open them from the camp menu; the outcome of Warp /
+  Give stays on the Information line until the next move. Tried from Ranger HQ's checkpoint: a warp to LowSector
+  Junction (T009) entered from Ranger HQ 2F, Rotten Meat x2 given.
 - The screen: Sub_config runs the config task (0x75d3f0: +8 the row, +0x14 the Information line's message id) from the
   title's `Config` and the camp's `cmmd_config`. Its input is `config_prm_select` (0x26b8f0): up / down on the
   repeating pad word 0x7fda20, decide / cancel (the masks at 0x7fd880 / 0x7fd882) on the pressed word 0x7fd9d0,

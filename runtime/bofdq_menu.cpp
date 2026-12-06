@@ -53,9 +53,9 @@ namespace bofdq::menu
         constexpr int32_t kTitleAttr = 3, kIconAttr = 0x23; // white (the Information line's); the button icons' (Controls')
         constexpr int32_t kRowsTop = 0x1c, kRowPitch = 0xf; // the rows' panels below the first (title) panel
 
-        enum Page { Options, Video, Cheats, Quit, PageCount };
-        const char *const kTabs[PageCount] = {"Options", "Video", "Cheats", "Quit"};
-        const char *const kTitles[PageCount] = {"Options", "Video", "Cheats", "Quit"};
+        enum Page { Options, Video, Cheats, Warp, Items, Quit, PageCount };
+        const char *const kTabs[PageCount] = {"Options", "Video", "Cheats", "Warp", "Items", "Quit"};
+        const char *const kTitles[PageCount] = {"Options", "Video", "Cheats", "Warp", "Items", "Quit"};
 
         enum VideoRow { Display, Resolution, RenderScale, AntiAliasing, TextureFilter, FrameRate, Widescreen, Apply,
                         VideoRows };
@@ -68,8 +68,18 @@ namespace bofdq::menu
         constexpr cheats::Cheat kCheats[] = {cheats::Cheat::InfiniteHp, cheats::Cheat::InfiniteAp,
                                              cheats::Cheat::OneHitKills, cheats::Cheat::FreezeDCounter};
         const char *const kCheatLabels[] = {"Infinite HP", "Infinite AP", "One-Hit Kills", "D-Counter Lock"};
-        constexpr int kCheatRows = 4;
+        constexpr int kCheatToggles = 4, kCheatReset = 4, kCheatRows = 5; // the toggles, then the D-Counter's reset
         constexpr int32_t kOnX = 0xc0, kOffX = 0x108, kChoiceFrame = 0x22; // as Vibration's On / Off
+
+        // Warp and Items: a label, then a value chosen by LEFT / RIGHT between arrows (wider than Video's: the
+        // game's area and item names).
+        enum WarpRow { WarpArea, WarpFrom, WarpGo, WarpRows };
+        const char *const kWarpLabels[WarpRows] = {"Area", "From", "Warp"};
+        enum ItemRow { ItemKind, ItemName, ItemCount, ItemGive, ItemRows };
+        const char *const kItemLabels[ItemRows] = {"Kind", "Item", "Count", "Give"};
+        const char *const kKinds[] = {"Items", "Weapons", "Armor", "Shields", "Key Items"};
+        constexpr int kKindCount = 5, kMaxGive = 99;
+        constexpr int32_t kListLeft = 0x46, kListCentre = 0xc3, kListRight = 0x13c;
 
         enum QuitRow { QuitCancel, QuitConfirm, QuitRows };
 
@@ -82,6 +92,11 @@ namespace bofdq::menu
             HelpCheats, // + the cheat's row
             HelpCancel = HelpCheats + kCheatRows,
             HelpQuit,
+            HelpWarp, // + WarpRow
+            HelpItems = HelpWarp + WarpRows, // + ItemRow
+            HelpNoGame = HelpItems + ItemRows,
+            HelpNoNames,
+            HelpNote, // the last act's outcome (g_menu.note)
             HelpCount
         };
         const char *const kHelpText[HelpCount] = {
@@ -99,8 +114,19 @@ namespace bofdq::menu
             "The party's AP kept at its maximum.",
             "Any hit kills an enemy.",
             "The D-Counter does not rise.",
+            "The D-Counter back to 0%.",
             "Back to the Options.",
             "Close the game: unsaved play is lost.",
+            "Where to: the game's areas.",
+            "Which way in: the area it is entered from.",
+            "Made when the menu is closed. Save first.",
+            "Items, weapons, armor, shields or key items.",
+            "The item to give.",
+            "How many: 10 to a stack.",
+            "Into the inventory. Key items can skip events.",
+            "Open this page from the camp menu (START).",
+            "The names are not loaded yet.",
+            "",
         };
 
         struct Menu
@@ -109,7 +135,41 @@ namespace bofdq::menu
             int cursor[PageCount] = {};
             video::Settings video; // the Video page's choices until Apply
             bool applied = false;  // Apply pressed since the last change
+            size_t area = 0, entrance = 0; // Warp: the destination area (an index of g_areas), its entrance
+            bool areaPicked = false;       // the area chosen since the page opened (else the one the game is in)
+            int kind = 0, item = 1, count = 1;
+            std::string note; // the Information line after Warp / Give, until the next move
         } g_menu;
+
+        // The warp's destinations by area: each area's entrances (indexes of cheats::kWarps), in the areas' id order.
+        struct Destination
+        {
+            uint16_t area;
+            std::vector<size_t> warps;
+        };
+        const std::vector<Destination> &destinations()
+        {
+            static const std::vector<Destination> list = [] {
+                std::vector<Destination> out;
+                for (size_t i = 0; i < cheats::kWarpCount; ++i)
+                {
+                    const uint16_t to = cheats::kWarps[i].to;
+                    auto at = std::find_if(out.begin(), out.end(), [&](const Destination &d) { return d.area == to; });
+                    if (at == out.end())
+                        out.push_back({to, {i}});
+                    else
+                        at->warps.push_back(i);
+                }
+                std::stable_sort(out.begin(), out.end(), [](const Destination &a, const Destination &b) {
+                    return a.area < b.area; // X (0), then T (1), then E (2)
+                });
+                return out;
+            }();
+            return list;
+        }
+
+        // A game in progress: the screen is the camp menu's (its drawing seen last), not the title's.
+        std::atomic<bool> g_camp{false};
 
         Access g_access;
         std::atomic<bool> g_quit{false};
@@ -279,10 +339,62 @@ namespace bofdq::menu
             return changed;
         }
 
-        int rowCount(int page) { return page == Video ? VideoRows : page == Cheats ? kCheatRows : page == Quit ? QuitRows : 0; }
+        int rowCount(int page)
+        {
+            switch (page)
+            {
+            case Video:
+                return VideoRows;
+            case Cheats:
+                return kCheatRows;
+            case Warp:
+                return WarpRows;
+            case Items:
+                return ItemRows;
+            case Quit:
+                return QuitRows;
+            }
+            return 0;
+        }
+
+        // An item the Items page offers: a name of the game's, not a "-" placeholder.
+        bool offered(int kind, int id)
+        {
+            const std::string n = cheats::itemName(static_cast<uint8_t>(kind), static_cast<uint8_t>(id));
+            return !n.empty() && n[0] != '-';
+        }
+        // The next offered item of the kind from `id` on, `way` +1 / -1, wrapping; `id` when there is none.
+        int stepItem(int kind, int id, int way)
+        {
+            const int ids = static_cast<int>(cheats::itemCount(static_cast<uint8_t>(kind)));
+            for (int i = 1, at = id; ids > 1 && i < ids; ++i)
+            {
+                at = (at - 1 + way + (ids - 1)) % (ids - 1) + 1; // 1 .. ids - 1
+                if (offered(kind, at))
+                    return at;
+            }
+            return id;
+        }
+        bool namesLoaded() { return cheats::itemCount(static_cast<uint8_t>(g_menu.kind)) > 1; }
+
+        // The Warp page's area: the one chosen, or the one the game is in.
+        size_t warpArea()
+        {
+            const auto &list = destinations();
+            if (!g_menu.areaPicked)
+            {
+                const uint16_t now = cheats::area();
+                for (size_t i = 0; i < list.size(); ++i)
+                    if (list[i].area == now)
+                        return i;
+            }
+            return std::min(g_menu.area, list.empty() ? 0 : list.size() - 1);
+        }
 
         int help(int page, int row)
         {
+            if (!g_menu.note.empty() && (page == Warp || page == Items))
+                return HelpNote;
             switch (page)
             {
             case Video:
@@ -291,6 +403,10 @@ namespace bofdq::menu
                 return row == Apply && g_menu.applied ? HelpApplied : HelpVideo + row;
             case Cheats:
                 return HelpCheats + row;
+            case Warp:
+                return !g_camp.load(std::memory_order_relaxed) ? HelpNoGame : HelpWarp + row;
+            case Items:
+                return !g_camp.load(std::memory_order_relaxed) ? HelpNoGame : !namesLoaded() ? HelpNoNames : HelpItems + row;
             case Quit:
                 return row == QuitCancel ? HelpCancel : HelpQuit;
             }
@@ -300,11 +416,20 @@ namespace bofdq::menu
         void openPage(int page)
         {
             g_menu.page = page;
+            g_menu.note.clear();
             if (page == Video && videoOpen())
             {
                 g_menu.video = g_access.videoShared().applied;
                 g_menu.applied = false;
             }
+            if (page == Warp)
+            {
+                g_menu.areaPicked = false;
+                g_menu.area = warpArea();
+                g_menu.entrance = 0;
+            }
+            if (page == Items && !offered(g_menu.kind, g_menu.item))
+                g_menu.item = stepItem(g_menu.kind, g_menu.item, 1);
             if (page == Quit)
                 g_menu.cursor[Quit] = QuitCancel;
         }
@@ -323,10 +448,13 @@ namespace bofdq::menu
             if (repeat & (kUp | kDown))
             {
                 cursor = (cursor + ((repeat & kUp) ? rows - 1 : 1)) % rows;
+                g_menu.note.clear();
                 return kSeCursor;
             }
             const int way = (repeat & kRight) ? 1 : (repeat & kLeft) ? -1 : 0;
             const bool chosen = (pressed & decide) != 0;
+            if ((page == Warp || page == Items) && (way || chosen))
+                g_menu.note.clear();
             switch (page)
             {
             case Video:
@@ -350,6 +478,13 @@ namespace bofdq::menu
                 return way && stepVideo(cursor, way) ? kSeCursor : 0;
             case Cheats:
             {
+                if (cursor == kCheatReset)
+                {
+                    if (!chosen)
+                        return 0;
+                    cheats::setDCounter(0);
+                    return kSeDecide;
+                }
                 const cheats::Cheat c = kCheats[cursor];
                 const bool on = cheats::enabled(c);
                 const bool want = chosen ? !on : way < 0 ? true : way > 0 ? false : on; // On left, Off right
@@ -357,6 +492,71 @@ namespace bofdq::menu
                     return 0;
                 cheats::setEnabled(c, want);
                 return kSeCursor;
+            }
+            case Warp:
+            {
+                const auto &list = destinations();
+                if (!g_camp.load(std::memory_order_relaxed) || list.empty())
+                    return 0;
+                const size_t n = list.size(), at = warpArea();
+                const size_t ways = list[at].warps.size();
+                if (cursor == WarpArea && way)
+                {
+                    g_menu.area = (at + n + static_cast<size_t>(way > 0 ? 1 : n - 1)) % n;
+                    g_menu.areaPicked = true;
+                    g_menu.entrance = 0;
+                    return kSeCursor;
+                }
+                if (cursor == WarpFrom && way && ways > 1)
+                {
+                    g_menu.entrance = (std::min(g_menu.entrance, ways - 1) + ways + (way > 0 ? 1 : ways - 1)) % ways;
+                    return kSeCursor;
+                }
+                if (cursor == WarpGo && chosen)
+                {
+                    cheats::requestWarp(list[at].warps[std::min(g_menu.entrance, ways - 1)]);
+                    g_menu.note = "Warp set: made when the menu is closed.";
+                    return kSeDecide;
+                }
+                return 0;
+            }
+            case Items:
+            {
+                if (!g_camp.load(std::memory_order_relaxed))
+                    return 0;
+                if (cursor == ItemKind && way)
+                {
+                    g_menu.kind = (g_menu.kind + kKindCount + way) % kKindCount;
+                    g_menu.item = offered(g_menu.kind, 1) ? 1 : stepItem(g_menu.kind, 1, 1);
+                    return kSeCursor;
+                }
+                if (!namesLoaded())
+                    return 0;
+                if (cursor == ItemName && way)
+                {
+                    const int next = stepItem(g_menu.kind, g_menu.item, way);
+                    if (next == g_menu.item)
+                        return 0;
+                    g_menu.item = next;
+                    return kSeCursor;
+                }
+                if (cursor == ItemCount && way)
+                {
+                    const int next = std::clamp(g_menu.count + way, 1, kMaxGive);
+                    if (next == g_menu.count)
+                        return 0;
+                    g_menu.count = next;
+                    return kSeCursor;
+                }
+                if (cursor == ItemGive && chosen && offered(g_menu.kind, g_menu.item))
+                {
+                    cheats::giveItem(static_cast<uint8_t>(g_menu.kind), static_cast<uint8_t>(g_menu.item), g_menu.count);
+                    g_menu.note = "Given: " +
+                                  cheats::itemName(static_cast<uint8_t>(g_menu.kind), static_cast<uint8_t>(g_menu.item)) +
+                                  " x" + std::to_string(g_menu.count) + ".";
+                    return kSeDecide;
+                }
+                return 0;
             }
             case Quit:
                 if (!chosen)
@@ -413,7 +613,7 @@ namespace bofdq::menu
             if (id >= kHelpId && id < kHelpId + HelpCount)
             {
                 const uint32_t at = kHelp + (id - kHelpId) * kHelpSlot;
-                const char *s = kHelpText[id - kHelpId];
+                const char *s = id - kHelpId == HelpNote ? g_menu.note.c_str() : kHelpText[id - kHelpId];
                 const size_t n = std::min<size_t>(std::strlen(s), kHelpSlot - 1);
                 std::memcpy(ram + at, s, n);
                 ram[at + n] = 0;
@@ -465,7 +665,57 @@ namespace bofdq::menu
                 return call(Waku_csr_disp_0x144b30, ram, ctx, rt, back, {px, py, fw, 8, kLayer, 0});
             }
             int32_t rowY(int row) const { return y + kRowsTop + row * kRowPitch + 4; } // a row's text
-            int32_t tabX(int page) const { return x + w * (2 * page + 1) / 8; }        // a tab's centre
+            // The tabs' centres and widths: their words at their widths in the game's font, the space left shared
+            // between them evenly (six words: even slots would run them together). False when guest code left.
+            int32_t tabCentre[PageCount] = {}, tabWidth[PageCount] = {};
+            bool tabs()
+            {
+                int32_t sum = 0;
+                for (int i = 0; i < PageCount; ++i)
+                {
+                    if ((tabWidth[i] = width(kTabs[i])) < 0)
+                        return false;
+                    sum += tabWidth[i];
+                }
+                const int32_t left = x + 8, gap = std::max(4, (w - 16 - sum) / (PageCount - 1));
+                for (int i = 0, at = left; i < PageCount; at += tabWidth[i] + gap, ++i)
+                    tabCentre[i] = at + tabWidth[i] / 2;
+                return true;
+            }
+
+            // An area's name as the game shows it ("Old Waste Shaft 6F": Area_name_msg_id_get, then the game's own
+            // Mess_adrs_get), else its id ("X001"). False when guest code left.
+            bool areaLabel(uint16_t area, std::string &out)
+            {
+                out = cheats::areaName(area);
+                if (!call(Area_name_msg_id_get_0x147e50, ram, ctx, rt, back, {area}))
+                    return false;
+                const int32_t id = ctx->r[2].sw[0];
+                if (!call(Mess_adrs_get_0x147d20, ram, ctx, rt, back, {id}))
+                    return false;
+                const uint32_t at = ctx->r[2].uw[0] & 0x1ffffffu;
+                std::string name;
+                for (uint32_t i = 0; i < 40 && at + i < 0x2000000u; ++i)
+                {
+                    const char c = static_cast<char>(ram[at + i]);
+                    if (c == 0)
+                        break;
+                    if (c < 0x20 || c > 0x7e)
+                        return true; // not a name: the id stays
+                    name += c;
+                }
+                if (!name.empty())
+                    out = name;
+                return true;
+            }
+
+            // A row's value between arrows (the arrows on the cursor's row when there is a choice).
+            bool listValue(int row, const std::string &value, bool arrows)
+            {
+                if (!printCentred(x + kListCentre, rowY(row), value))
+                    return false;
+                return !arrows || (print(x + kListLeft, rowY(row), "<") && print(x + kListRight, rowY(row), ">"));
+            }
 
             // The L1 and R1 icons on each side of the title's sheet: the game's own button glyphs, as Controls prints
             // them (colour 2, glyph 0x66 L1, 0x68 R1).
@@ -487,8 +737,10 @@ namespace bofdq::menu
                     return false;
                 if (!printCentred(x + w / 2, y + 7, kTitles[page], kTitleAttr) || !signs())
                     return false;
+                if (!tabs())
+                    return false;
                 for (int i = 0; i < PageCount; ++i)
-                    if (!printCentred(tabX(i), y + 0x11, kTabs[i]))
+                    if (!print(tabCentre[i] - tabWidth[i] / 2, y + 0x11, kTabs[i]))
                         return false;
                 switch (page)
                 {
@@ -515,11 +767,62 @@ namespace bofdq::menu
                     break;
                 }
                 case Cheats:
-                    for (int i = 0; i < kCheatRows; ++i)
+                {
+                    for (int i = 0; i < kCheatToggles; ++i)
                         if (!print(x + 8, rowY(i), kCheatLabels[i]) || !print(x + kOnX, rowY(i), "On") ||
                             !print(x + kOffX, rowY(i), "Off"))
                             return false;
+                    char value[32];
+                    std::snprintf(value, sizeof value, "%d.%02d%%", cheats::dCounter() / 100, cheats::dCounter() % 100);
+                    if (!print(x + 8, rowY(kCheatReset), "D-Counter") || !print(x + kOnX, rowY(kCheatReset), value) ||
+                        !print(x + kOffX, rowY(kCheatReset), "Reset"))
+                        return false;
                     break;
+                }
+                case Warp:
+                {
+                    const int c = g_menu.cursor[Warp];
+                    for (int i = 0; i < WarpRows; ++i)
+                        if (i != WarpGo && !print(x + 8, rowY(i), kWarpLabels[i]))
+                            return false;
+                    if (!printCentred(x + w / 2, rowY(WarpGo), kWarpLabels[WarpGo]))
+                        return false;
+                    const auto &list = destinations();
+                    if (!g_camp.load(std::memory_order_relaxed) || list.empty())
+                    {
+                        if (!listValue(WarpArea, "-", false) || !listValue(WarpFrom, "-", false))
+                            return false;
+                        break;
+                    }
+                    const Destination &d = list[warpArea()];
+                    const cheats::Warp &to = cheats::kWarps[d.warps[std::min(g_menu.entrance, d.warps.size() - 1)]];
+                    std::string area, from;
+                    if (!areaLabel(d.area, area) || !areaLabel(to.from, from))
+                        return false;
+                    if (to.from == to.to)
+                        from = "Inside";
+                    if (!listValue(WarpArea, area, c == WarpArea) ||
+                        !listValue(WarpFrom, from, c == WarpFrom && d.warps.size() > 1))
+                        return false;
+                    break;
+                }
+                case Items:
+                {
+                    const int c = g_menu.cursor[Items];
+                    for (int i = 0; i < ItemRows; ++i)
+                        if (i != ItemGive && !print(x + 8, rowY(i), kItemLabels[i]))
+                            return false;
+                    if (!printCentred(x + w / 2, rowY(ItemGive), kItemLabels[ItemGive]))
+                        return false;
+                    const bool game = g_camp.load(std::memory_order_relaxed), names = game && namesLoaded();
+                    const std::string name =
+                        names ? cheats::itemName(static_cast<uint8_t>(g_menu.kind), static_cast<uint8_t>(g_menu.item)) : "-";
+                    if (!listValue(ItemKind, game ? kKinds[g_menu.kind] : "-", game && c == ItemKind) ||
+                        !listValue(ItemName, name, names && c == ItemName) ||
+                        !listValue(ItemCount, names ? std::to_string(g_menu.count) : "-", names && c == ItemCount))
+                        return false;
+                    break;
+                }
                 case Quit:
                     if (!printCentred(x + w / 2, rowY(QuitCancel), "Cancel") ||
                         !printCentred(x + w / 2, rowY(QuitConfirm), "Quit Game"))
@@ -532,14 +835,15 @@ namespace bofdq::menu
             bool cursors()
             {
                 const int page = g_menu.page, c = g_menu.cursor[page];
-                const bool wide = (page == Video && c == Apply) || page == Quit;
-                if (!light(rowY(c), wide ? 0x144 : 0x96))
+                const bool wide = (page == Video && c == Apply) || page == Quit || (page == Warp && c == WarpGo) ||
+                                  (page == Items && c == ItemGive);
+                const bool label = page == Warp || page == Items; // short labels: the values start at kListLeft
+                if (!light(rowY(c), wide ? 0x144 : label ? 0x3c : 0x96))
                     return false;
-                const int32_t tw = width(kTabs[page]);
-                if (tw < 0 || !frame(tabX(page) - tw / 2 - 3, y + 0x10, tw + 6))
+                if (!tabs() || !frame(tabCentre[page] - tabWidth[page] / 2 - 3, y + 0x10, tabWidth[page] + 6))
                     return false;
                 if (page == Cheats)
-                    for (int i = 0; i < kCheatRows; ++i)
+                    for (int i = 0; i < kCheatToggles; ++i)
                         if (!frame(x + (cheats::enabled(kCheats[i]) ? kOnX : kOffX) - 1, rowY(i) - 1, kChoiceFrame))
                             return false;
                 return true;
@@ -569,8 +873,16 @@ namespace bofdq::menu
                 ctx->pc = back;
         }
 
-        void titleConfigTrans(uint8_t *ram, R5900Context *ctx, Runtime *rt) { configTrans(ram, ctx, rt, win02_config_trans0_0x1b5900); }
-        void campConfigTrans(uint8_t *ram, R5900Context *ctx, Runtime *rt) { configTrans(ram, ctx, rt, win04_config_trans0_0x1c7350); }
+        void titleConfigTrans(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            g_camp.store(false, std::memory_order_relaxed);
+            configTrans(ram, ctx, rt, win02_config_trans0_0x1b5900);
+        }
+        void campConfigTrans(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            g_camp.store(true, std::memory_order_relaxed);
+            configTrans(ram, ctx, rt, win04_config_trans0_0x1c7350);
+        }
     } // namespace
 
     void setAccess(Access access) { g_access = std::move(access); }

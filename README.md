@@ -255,7 +255,7 @@ picture of both legs as close to PCSX2 or closer.
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
 | Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
 | Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze, items | ✅ |
-| In the game's own Options (title and camp menu, L1 / R1): Video settings, Cheats, Quit Game | ✅ |
+| In the game's own Options (title and camp menu, L1 / R1): Video settings, Cheats (and the D-Counter's reset), Warp (the game's area names), Items, Quit Game: no window needed | ✅ |
 | The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector, the gas trap, BioCorp Labs, the cold levels, the Storage ambush, Asimov and Zeno, the Industrial Zone and Tantra, MidSector, the Old Trade Sector, Trinity HQ (Mebeth, Nina's ward, the first key), Lifeline and rebuilt Bosch, TopSector, Power One and Deamoned (the second key), Centre, Cupid and Yezuit (the four Regents' keys), the Cemetery's seal, the Geovator, Elyon, Bosch, Chetyre (D-Breath), the ending and the credits: the whole story, as 81 legs in `tools/bot/route/` | ✅ |
 | Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |
 | Memory-card saves | ⏳ |
