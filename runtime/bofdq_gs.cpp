@@ -366,6 +366,20 @@ namespace bofdq::gs
     namespace
     {
         uint64_t g_frames = 0; // the frames presented (BOFDQ_DRAW_AT counts them)
+        // The battles' entry's fade (openBatch): Cd x (1 - FIX / 128) a frame, FIX returned. Rounded to nearest by the
+        // 8-bit target it stops below 64 / FIX levels: the field settles to an even grey (FIX 6: about 10, its mean fitted
+        // to PCSX2's). An engine with Material::blendDither (BozoEngine PR #255, after 0.7.30) rounds it on a threshold
+        // moving a frame: it keeps dimming as the exact product does, the darks going dark as on PCSX2, and FIX 4 fits
+        // PCSX2's curve (its last frames at PCSX2's 8). Until the port's engine pin has it, the first form.
+        template <typename M> uint8_t fadeStep(M &m)
+        {
+            if constexpr (requires { m.blendDither; })
+            {
+                m.blendDither = static_cast<uint8_t>(1 + g_frames % 16);
+                return 4;
+            }
+            return 6;
+        }
         // The frame so far copied whole into one of the renderer's images (its own size: the frame's), at this place of
         // the frame's draws: the memory card's picture (bofdq_scshot.cpp), taken before the frame's fade is drawn.
         // gsSize: the image at the GS's 512 x 224 (a copy the game reads back filtered, as the GS filters it: each
@@ -619,12 +633,12 @@ namespace bofdq::gs
                 // shows: the GS's floor takes a byte off G and B a frame and leaves R (the field turns red); the GPU's
                 // rounding adds a byte of red a frame; a plain byte off every channel is black in 24 frames, where
                 // PCSX2's field dims to about a third over the entry's 40 frames, the dark parts settling (its mean 21,
-                // 18, 16, 14.5, 13, 12, 10, 9, 8.5, 7.5 every 4 frames, black at the 40th). Drawn as Cd x (1 - 6/128),
-                // fitted to that curve (24, 20, 16, 13, 12, 10.5, then 10).
+                // 18, 16, 14.5, 13, 12, 10, 9, 8.5, 7.5 every 4 frames, black at the 40th). Drawn as Cd x (1 - FIX/128),
+                // fitted to that curve (fadeStep).
                 if (!tme && m.blendA == 0 && m.blendB == 1 && m.blendC == 2 && m.blendD == 1 && m.blendFix == 1)
                 {
                     m.blendA = 2;
-                    m.blendFix = 6;
+                    m.blendFix = fadeStep(m);
                 }
             }
             else

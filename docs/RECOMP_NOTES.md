@@ -356,9 +356,24 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   | 10268 | 10.4 | 10.0 | 0.01 | 0.00 | 2.9 (7.5) |
   | 10276 | 8.5 | 9.8 | 0.00 | 0.00 | 2.5 (7.9) |
 
-  Both are black at 10288, when the battle loads. One difference remains, in the last 16 frames. The 8-bit target
-  rounds Cd × 122/128 back to Cd below about 10, so the port's field settles to an even grey near 10. PCSX2's keeps
-  its large shapes: the brights stay near 11 and the darks go dark.
+  Both are black at 10288, when the battle loads. With the pinned engine, one difference remains in the last 16
+  frames. The 8-bit target rounds Cd × 122/128 back to Cd below about 10, so the port's field settles to an even grey
+  near 10. PCSX2's keeps its large shapes: the brights stay near 11 and the darks go dark.
+
+  The grey plateau's fix is in the engine: `Material::blendDither` (BozoEngine PR #255, after 0.7.30). It computes the
+  fade in the shader and rounds it as floor(x + t). t is a threshold that moves every frame (16 phases, the same at
+  every pixel), so over 16 frames the rounding averages the exact product. The port sets it when its engine has the
+  field (`fadeStep`, a C++20 `requires` check), with FIX 4 fitted to PCSX2's curve; until the pin moves to a release
+  with it, the port keeps the FIX 6 fade above.
+  - Built against that branch (leg 08b, same frames): mean 23.2, 20.5, 18.4, 16.0, 14.3, 12.7, 11.6, 10.1, 9.1, 8.3
+    (10244 to 10280, every 4) against PCSX2's 21.4, 18.2, 16.1, 14.6, 13.0, 11.7, 10.4, 9.3, 8.5, 7.8 (the pinned
+    engine's fade: 9.8 from 10268 on).
+  - Sharpness 0.72, 0.34, 0.18, 0.10, 0.06, 0.03 against 0.45, 0.20, 0.11, 0.05, 0.03, 0.01.
+  - The darks stay dark and the shapes stay to the last frame, with no grey wash.
+  - A 4 × 4 ordered pattern was tried first: it left a ±1-level grain (sharpness stuck near 0.4).
+  - Still different: PCSX2's late frames smear more (longer zoom streaks, blockier areas), and its values sit on
+    steps 8 apart (3, 11, 19, 27). The game draws the effect in 32-bit (CT32 frame, CT24 / CT32 textures), so that
+    quantization is PCSX2's own. The game state is unchanged (the leg's record identical).
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).
