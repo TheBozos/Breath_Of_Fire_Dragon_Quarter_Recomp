@@ -270,7 +270,8 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   frame's size, its ZBP the frame draws') now takes the renderer's frameDepth: the soldier and the window frames hide
   them, mean grey 162/156/140. PCSX2's picture is closest to the port without the three passes at all (135/126/114):
   its shafts add nothing even over the far walls, where the registers say they pass (the walls' Z ~1900 under the
-  sprites' 3281); left as the GS's rules give it until a reference from the hardware or PCSX2's software renderer.
+  sprites' 3281). Since (asked for: "match PCSX2") such draws are not made at all: the buffer stays clear, its add
+  over the frame adds nothing, and the frame is PCSX2's (135/126/114 against 136/126/114, the far walls' glow gone).
 - **The menus' panels: their rules drawn, their seams gone** (2026-12-06; a play test: "weird lines" in the title's
   Options; compared with PCSX2's LOAD screen, the same panels, pcsx2_mid/pcsx2_001155 against the port's
   midsector_native.pad 1000 from card_t00c_port). Two faults. The rule under a panel's heading and the divider between
