@@ -271,6 +271,20 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   them, mean grey 162/156/140. PCSX2's picture is closest to the port without the three passes at all (135/126/114):
   its shafts add nothing even over the far walls, where the registers say they pass (the walls' Z ~1900 under the
   sprites' 3281); left as the GS's rules give it until a reference from the hardware or PCSX2's software renderer.
+- **The menus' panels: their rules drawn, their seams gone** (2026-12-06; a play test: "weird lines" in the title's
+  Options; compared with PCSX2's LOAD screen, the same panels, pcsx2_mid/pcsx2_001155 against the port's
+  midsector_native.pad 1000 from card_t00c_port). Two faults. The rule under a panel's heading and the divider between
+  its columns are GS lines (PRIM 1): the port drew no lines, so both were missing. A line is now a quad one frame pixel
+  thick across its longer axis (the heading's at y 2000, x 1948..2275; the divider at x 2114 and 2115, y 2000..2032;
+  PCSX2 lights the heading's one row higher, its renderer's own offset). And each panel is sprites under REGION_REPEAT:
+  a tile of the system texture repeated (the bottom edge: columns 40..47, rows 8..15; rows 8..12 brown, 13..14 dark,
+  15 the grey highlight (72, 72, 64)), the 4-pixel strip reading the tile's 8 rows (v 0.5..8.5). The frame's pixels read
+  rows 0, 2, 4, 6 (PCSX2 too: brown, brown, brown, dark); the window's finer rows at the strip's edges read rows -1 and
+  7, the grey both times: one thin grey line at each strip's top and bottom, along every row of the Options and through
+  the L1 / R1 tag. `holdToSprite` skipped REGION_REPEAT; it now holds those axes to the texels the frame's pixels read
+  (floor(v0) to the last pixel's, v0 + (v1 - v0) x (pixels - 1) / pixels; the text keeps the looser rectangle). The draw
+  trace now prints each draw's CLAMP (`region`) and held rectangle (`bounds`): `clamp 0` alone was REPEAT or
+  REGION_REPEAT.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.

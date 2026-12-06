@@ -785,18 +785,23 @@ namespace bofdq::gs
             Material &m = gs.material;
             const int c = context();
             const uint32_t wms = gs.clamp[c] & 3u, wmt = (gs.clamp[c] >> 2) & 3u;
-            if (!pixelCorner() || !m.textured || m.fromFrame || m.sampleTarget || !gs.texture || wms >= 2 || wmt >= 2)
-                return; // (REGION_CLAMP / REPEAT: their own bounds)
+            if (!pixelCorner() || !m.textured || m.fromFrame || m.sampleTarget || !gs.texture || wms == 2 || wmt == 2)
+                return; // (REGION_CLAMP: its own bounds)
             const Vertex va = toVertex(a), vb = toVertex(b);
             const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
             const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
-            // The rectangle along one axis: p0 at the sprite's left (top), p1 at its right (bottom), normalized; its texels'
-            // centres.
-            auto rectangle = [](float p0, float p1, float size, float &lo, float &hi)
+            // The rectangle along one axis: p0 at the sprite's left (top), p1 at its right (bottom), normalized, over
+            // pixels; its texels' centres. Under REGION_REPEAT (a panel's strips: a tile of the texture repeated, the
+            // strip 4 pixels high reading its 8 rows) to the texels the frame's pixels read, the last pixel's corner: the
+            // strips are squeezed 2:1, and the window's last rows took the tile's row the frame never reads, its other
+            // edge (thin lines along the title's Options and the LOAD screen's panels, under every row).
+            auto rectangle = [](float p0, float p1, float size, float pixels, bool region, float &lo, float &hi)
             {
                 const float t0 = p0 * size, t1 = p1 * size;
                 float first, last;
-                if (t0 <= t1)
+                if (t0 <= t1 && region && pixels >= 1.0f)
+                    first = std::floor(t0), last = std::floor(t0 + (t1 - t0) * (pixels - 1.0f) / pixels);
+                else if (t0 <= t1)
                     first = std::floor(t0), last = std::ceil(t1 - 0.5f) - 1.0f;
                 else
                     first = std::floor(t1 + 0.5f), last = std::floor(t0);
@@ -808,8 +813,8 @@ namespace bofdq::gs
             };
             const bool leftA = a.x <= b.x, topA = a.y <= b.y;
             float bounds[4];
-            rectangle(leftA ? va.u : vb.u, leftA ? vb.u : va.u, tw, bounds[0], bounds[2]);
-            rectangle(topA ? va.v : vb.v, topA ? vb.v : va.v, th, bounds[1], bounds[3]);
+            rectangle(leftA ? va.u : vb.u, leftA ? vb.u : va.u, tw, std::fabs(b.x - a.x), wms == 3, bounds[0], bounds[2]);
+            rectangle(topA ? va.v : vb.v, topA ? vb.v : va.v, th, std::fabs(b.y - a.y), wmt == 3, bounds[1], bounds[3]);
             if (gs.spriteHeld && std::equal(bounds, bounds + 4, m.uvBounds))
                 return;
             if (!gs.batch.empty())
@@ -819,6 +824,25 @@ namespace bofdq::gs
             }
             std::copy(bounds, bounds + 4, m.uvBounds);
             gs.spriteHeld = true;
+        }
+
+        // A line (PRIM 1, 2): the GS lights one pixel per step along its longer axis, from the first end to the second (the
+        // second's pixel left out), the pixel at the line there. Drawn as a quad one pixel thick across that axis: the
+        // pixel at GS (x, y) covers [x, x + 1) x [y, y + 1) of the renderer's frame, the quad spans y .. y + 1 (x .. x + 1
+        // for a steep line). (Left out, the title's Options and the LOAD screen's panels lost their rules: the line under a
+        // panel's heading, the divider between its columns.)
+        void line(GsVertex a, GsVertex b, bool flat)
+        {
+            if (flat)
+                a.rgba = b.rgba;
+            const bool wide = std::fabs(b.x - a.x) >= std::fabs(b.y - a.y);
+            if (wide ? b.x == a.x : b.y == a.y)
+                return;
+            GsVertex a2 = a, b2 = b;
+            (wide ? a2.y : a2.x) += 1.0f;
+            (wide ? b2.y : b2.x) += 1.0f;
+            triangle(a, b, a2);
+            triangle(b, b2, a2);
         }
 
         // A vertex kick (XYZ2 / XYZF2; adc: XYZ3 / XYZF3, queued with no draw): the primitive assembled as the GS does.
@@ -899,7 +923,26 @@ namespace bofdq::gs
                     gs.queued = 0;
                 }
                 break;
-            default: // points and lines: not drawn yet
+            case 1: // lines
+                gs.queue[gs.queued++] = v;
+                if (gs.queued == 2)
+                {
+                    if (!adc)
+                        line(gs.queue[0], v, flat);
+                    gs.queued = 0;
+                }
+                break;
+            case 2: // line strip
+                if (gs.queued == 2)
+                {
+                    gs.queue[0] = gs.queue[1];
+                    gs.queued = 1;
+                }
+                gs.queue[gs.queued++] = v;
+                if (gs.queued == 2 && !adc)
+                    line(gs.queue[0], v, flat);
+                break;
+            default: // points: not drawn yet
                 gs.queued = 0;
                 break;
             }
@@ -1312,10 +1355,10 @@ namespace bofdq::gs
                         alpha += t >> 24;
                 const Material &m = d.material;
                 std::printf("[bofdq:draw] %s tex0 %016llx gs %d abcd %d%d%d%d fix %02x atest %d/%d/%02x ztest %d zw %d mask %x "
-                            "near %d clamp %d%d fbp %x path %d spr %d clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
+                            "near %d clamp %d%d region %llx bounds %.4f,%.4f-%.4f,%.4f fbp %x path %d spr %d clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
                             m.textured ? "textured" : "flat", (unsigned long long)m.tex0, m.gsBlend ? 1 : 0, m.blendA, m.blendB,
                             m.blendC, m.blendD, m.blendFix, m.alphaTest ? 1 : 0, static_cast<int>(m.alphaFunc), m.alphaRef,
-                            m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, m.nearest ? 1 : 0, m.clampU ? 1 : 0, m.clampV ? 1 : 0,
+                            m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, m.nearest ? 1 : 0, m.clampU ? 1 : 0, m.clampV ? 1 : 0, (unsigned long long)m.region, m.uvBounds[0], m.uvBounds[1], m.uvBounds[2], m.uvBounds[3],
                             static_cast<unsigned>(d.frame & 0x1ffu), d.path, d.sprite ? 1 : 0, d.clip[0], d.clip[1], d.clip[2], d.clip[3],
                             d.vertices.size(), x0, y0, x1, y1, d.vertices.empty() ? 0.0f : d.vertices[0].z,
                             d.vertices.empty() ? 0.0f : d.vertices[0].u, d.vertices.empty() ? 0.0f : d.vertices[0].v,
