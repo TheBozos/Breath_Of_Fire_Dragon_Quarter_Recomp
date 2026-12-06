@@ -194,6 +194,7 @@ namespace bofdq::gs
             uint64_t scissor[2] = {0x01bf0000027f0000ull, 0x01bf0000027f0000ull};
             uint64_t fogcol = 0, texa = 0, prmodecont = 1, prmode = 0;
             uint32_t colclamp = 1; // COLCLAMP: 1 clamps the blend to 0..255, 0 keeps its low 8 bits
+            bool fadeStep = false; // the open batch is the battles' entry's fade, drawn as the GS's step (openBatch)
             uint64_t bitbltbuf = 0, trxpos = 0, trxreg = 0;
             std::vector<uint8_t> image;
             bool imaging = false;
@@ -366,20 +367,6 @@ namespace bofdq::gs
     namespace
     {
         uint64_t g_frames = 0; // the frames presented (BOFDQ_DRAW_AT counts them)
-        // The battles' entry's fade (openBatch): Cd x (1 - FIX / 128) a frame, FIX returned. Rounded to nearest by the
-        // 8-bit target it stops below 64 / FIX levels: the field settles to an even grey (FIX 6: about 10, its mean fitted
-        // to PCSX2's). An engine with Material::blendDither (BozoEngine PR #255, after 0.7.30) rounds it on a threshold
-        // moving a frame: it keeps dimming as the exact product does, the darks going dark as on PCSX2, and FIX 4 fits
-        // PCSX2's curve (its last frames at PCSX2's 8). Until the port's engine pin has it, the first form.
-        template <typename M> uint8_t fadeStep(M &m)
-        {
-            if constexpr (requires { m.blendDither; })
-            {
-                m.blendDither = static_cast<uint8_t>(1 + g_frames % 16);
-                return 4;
-            }
-            return 6;
-        }
         // The frame so far copied whole into one of the renderer's images (its own size: the frame's), at this place of
         // the frame's draws: the memory card's picture (bofdq_scshot.cpp), taken before the frame's fade is drawn.
         // gsSize: the image at the GS's 512 x 224 (a copy the game reads back filtered, as the GS filters it: each
@@ -629,20 +616,26 @@ namespace bofdq::gs
                     m.blendD = 2;
                 }
                 // (Cs - Cd) x FIX 1 + Cd, flat: the battles' entry's fade, a pass a frame with its red sprite (0x80 0 0)
-                // between the zoomed copy of the last picture and the blur. Neither rounding reproduces what PCSX2
-                // shows: the GS's floor takes a byte off G and B a frame and leaves R (the field turns red); the GPU's
-                // rounding adds a byte of red a frame; a plain byte off every channel is black in 24 frames, where
-                // PCSX2's field dims to about a third over the entry's 40 frames, the dark parts settling (its mean 21,
-                // 18, 16, 14.5, 13, 12, 10, 9, 8.5, 7.5 every 4 frames, black at the 40th). Drawn as Cd x (1 - FIX/128),
-                // fitted to that curve (fadeStep).
-                if (!tme && m.blendA == 0 && m.blendB == 1 && m.blendC == 2 && m.blendD == 1 && m.blendFix == 1)
+                // between the zoomed copy of the last picture and the blur. On the GS, floor((Cs - Cd) / 128) + Cd: G
+                // and B lose a level a frame (floor(-Cd / 128) = -1), R below 0x80 keeps its own (0 / 128) and the field
+                // fades to red over the entry's 40 frames (PCSX2's software renderer: G and B 0 by the 20th, R 20 to 8
+                // through the copies' and the blur's truncation: setGsArithmetic). The GPU's rounding to nearest adds a
+                // level of red instead and keeps the rest.
+                // Drawn as the GS's step: Cd - Cs, Cs one level of G and B (toVertex). PCSX2's hardware renderer shows
+                // a neutral grey fade: not the GS's.
+                gs.fadeStep = !tme && m.blendA == 0 && m.blendB == 1 && m.blendC == 2 && m.blendD == 1 && m.blendFix == 1;
+                if (gs.fadeStep)
                 {
                     m.blendA = 2;
-                    m.blendFix = fadeStep(m);
+                    m.blendB = 0;
+                    m.blendFix = 0x80;
                 }
             }
             else
+            {
                 m.blend = Material::Blend::Opaque;
+                gs.fadeStep = false;
+            }
             const uint64_t test = gs.test[c];
             if (test & 1u)
             {
@@ -774,7 +767,7 @@ namespace bofdq::gs
             v.x += s.originX;
             v.y += s.originY;
             v.z = g.z;
-            v.rgba = g.rgba;
+            v.rgba = gs.fadeStep ? (g.rgba & 0xff000000u) | 0x010100u : g.rgba; // (the fade's step: G and B a level)
             v.fog = g.fog / 255.0f;
             if ((attributes() >> 8) & 1) // FST: UV in texels
             {
@@ -1565,6 +1558,12 @@ namespace bofdq::gs
         r.setEnabled(true);
         r.setPresentsAlone(true); // the window shows the port's frame
         r.setClearColour(0);
+        // The GS's own colour arithmetic: texel x colour / 128, fog and the image passes truncated to bytes, a pass blended
+        // from the frame's copies in bytes. Exact (the default) the picture is about a level brighter everywhere, and the
+        // battles' entry keeps its red: the GS's copies and blur each lose their fraction (floor), so R dims 20 to 8 over
+        // the entry as PCSX2's software renderer draws it. Against PCSX2, legs 05 and 08: every picture as close or
+        // closer (blurred difference 2.14 to 1.24, 3.15 to 2.39).
+        r.setGsArithmetic(true);
         r.beginFrame(screen());
         g_open = true;
         registry.registerFunction(kSceDmaSend, dmaSend);

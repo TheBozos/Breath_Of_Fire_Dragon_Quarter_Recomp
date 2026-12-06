@@ -317,74 +317,56 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   Leg 08's ring frames went from a blurred difference of 7–11 to 2.3–4.6 against PCSX2. Every other frame improved a
   little too (the shadows). The shadows' colour now matches PCSX2's to 2–3 levels. The game state is byte-identical to
   before (all 633 state hashes).
-- **The battles' entry: the field zoomed, blurred and faded** (2026-12-06; same comparison, leg 08's second battle).
-  PCSX2 shows the field zooming in, blurring and fading to black over about 36 frames while the battle loads. The port
-  showed black with only the effect's red lights. From the entry on, the game no longer draws the field. Each frame:
-  - a sprite copies the last picture over the whole frame. Its texture is the frame buffer drawn the frame before
-    (TEX0 at block 0x0000 / 0x0700 / 0x0e00, CT24, 512 × 256), with UVs a little inside it: the zoom.
-  - a local-to-local transfer copies the frame so far into block 0x1900 (the shadows' buffer's place), and two sprites
-    read it back over the frame, offset: an eighth of each pixel mixed with its neighbour (the blur).
-  - a flat sprite (0x80, 0, 0) blends at FIX 1: on the GS, floor((Cs − Cd) / 128) + Cd, a byte off a pixel a frame
-    (the fade).
+- **The battles' entry: the field zoomed, blurred and faded to red** (2026-12-06; leg 08's second battle, replay
+  frames 10236–10300). While the battle loads, the field blurs outward and fades to a dark red over 40 frames, then
+  black. The port first showed black with only the effect's red lights. From the entry on, the game no longer draws
+  the field. Each frame:
+  - a sprite copies the last picture over the whole frame, unscaled: its texture is the frame buffer drawn the frame
+    before (TEX0 at block 0x0000 / 0x0700 / 0x0e00, CT24, 512 × 256), read bilinear at the GS's pixel corner (each copy
+    the mean of two texels across and down);
+  - a local-to-local transfer copies the frame so far into block 0x1900 (FBP 0xc8, the shadows' buffer's place);
+  - a flat sprite (0x80, 0, 0) blends at FIX 1, (Cs − Cd) × 1/128 + Cd: the fade;
+  - a sprite reads 0x1900 back zoomed in about 2% (UV 4.5–506.5 of 512, 1.5–221.5 of 224) at FIX 0x70, 0.875 Cd +
+    0.125 Cs: the radial blur.
 
-  The port fixes, in order:
+  On the GS the fade is floor((Cs − Cd) / 128) + Cd: G and B lose a level a frame (floor(−Cd / 128) = −1), and R
+  below 0x80 keeps its own, so the field turns red. R still dims, because the copies and the blur each drop their
+  fraction (floor). PCSX2's software renderer (Renderer = 13, which computes in GS bytes from GS memory) shows exactly
+  that: G and B at 0 by 20 frames in, R 20 → 8 by the 36th. PCSX2's hardware renderer shows a neutral grey fade
+  and a heavier, blocky smear instead. Neither is the GS's: its values sit on steps 8 apart, as if it read block
+  0x1900 through the field's CT16S shadows' buffer, where the game reads and writes 32-bit.
+
+  The port's fixes:
   - The copy sprite's texture was never uploaded, so it was skipped. A texture at another display buffer's block now
-    reads the renderer's previous picture (`Material::kPreviousFrame`), with V scaled from 256 lines to the frame's 224.
+    reads the renderer's previous picture, copied at the GS's 512 × 224 (`kShownImage`, `frameCopy`'s gsSize), V scaled
+    from 256 lines to 224, the full-screen strip read at the GS's pixel corner as the sprites are.
   - The transfer only moved GS memory, which does not hold the renderer's frame. A copy of a display buffer into block
-    0x1900 is now the renderer's own copy into the shadows' image: the frame so far when the source is the buffer being
-    drawn, the previous picture otherwise.
-  - In the GPU's rounding the FIX 1 pass added a byte of red a frame, so the field turned red.
-  - Both copies were at the window's size, so each frame's blur softened by a window pixel, not by a GS one. They are
-    now copies at the GS's 512 × 224 (`frameCopy`'s gsSize; the previous picture goes to its own image,
-    `kShownImage`). The zoom's full-screen strip is read at the GS's pixel corner, as the sprites are: each copy is the
-    mean of two texels, as the GS's bilinear read gives.
-  - The fade. The GS's own rounding (floor) takes a byte off G and B a frame and leaves R, so the field would turn red.
-    PCSX2 does not show that: its field dims evenly to about a third over the 40 frames, and the dark parts settle. A
-    plain byte off every channel (the first fix) was black 8 frames early. The pass is now drawn as Cd × (1 − 6/128) a
-    frame. This was fitted to PCSX2's curve, not derived from the GS.
+    0x1900 is now the renderer's own copy into the shadows' image, at 512 × 224: the frame so far when the source is
+    the buffer being drawn, the previous picture otherwise.
+  - The fade is drawn as the GS's step: Cd − (0, 1, 1), G and B a level a frame (`fadeStep`). The GPU's rounding to
+    nearest had added a level of red a frame and kept the rest.
+  - `Renderer::setGsArithmetic(true)` for the whole game. The copies and the blur then truncate as the GS does, and R
+    dims as on the PS2. Exact (the default), every picture is about a level brighter than the GS's.
 
-  Against PCSX2's pictures of the same frames (replay frames 10236–10300, every 4, leg 08's second battle; mean of R,
-  G, B, and sharpness = mean difference from a 2 px blur, at 640 × 480):
+  Against PCSX2's software renderer, the same frames (mean R / G / B; blurred difference = mean difference after a
+  2 px blur of both, at 640 × 480):
 
-  | frame | PCSX2 mean | port mean | PCSX2 sharpness | port sharpness | blurred difference (was) |
-  |---|---|---|---|---|---|
-  | 10244 | 21.4 | 23.2 | 1.64 | 1.71 | 2.2 (2.6) |
-  | 10248 | 18.2 | 18.9 | 0.45 | 0.70 | 3.0 (4.5) |
-  | 10252 | 16.1 | 15.4 | 0.20 | 0.31 | 3.7 (5.1) |
-  | 10256 | 14.6 | 13.0 | 0.11 | 0.14 | 3.8 (5.7) |
-  | 10260 | 13.0 | 11.4 | 0.05 | 0.06 | 3.5 (6.4) |
-  | 10268 | 10.4 | 10.0 | 0.01 | 0.00 | 2.9 (7.5) |
-  | 10276 | 8.5 | 9.8 | 0.00 | 0.00 | 2.5 (7.9) |
+  | frame | software renderer | port | blurred difference |
+  |---|---|---|---|
+  | 10236 (field) | 20.6 / 22.2 / 23.6 | 21.4 / 22.9 / 24.4 | 1.8 (2.6 before GS arithmetic) |
+  | 10248 | 18.3 / 15.9 / 17.3 | 18.4 / 15.9 / 17.5 | 1.7 |
+  | 10256 | 14.9 / 6.1 / 7.4 | 14.8 / 5.7 / 7.1 | 1.5 |
+  | 10264 | 11.4 / 0.6 / 1.1 | 11.5 / 0.5 / 1.0 | 0.7 |
+  | 10280 | 7.9 / 0.0 / 0.0 | 8.2 / 0.0 / 0.0 | 0.4 |
 
-  Both are black at 10288, when the battle loads. With the pinned engine, one difference remains in the last 16
-  frames. The 8-bit target rounds Cd × 122/128 back to Cd below about 10, so the port's field settles to an even grey
-  near 10. PCSX2's keeps its large shapes: the brights stay near 11 and the darks go dark.
+  Sharpness (mean difference from a 2 px blur) follows it too: 0.66, 0.38, 0.20, 0.06 against the port's 0.68, 0.33,
+  0.17, 0.08. GS arithmetic, against PCSX2's hardware pictures of legs 05 and 08: every picture as close or closer
+  (blurred difference 2.14 → 1.24 over 25 shots, 3.15 → 2.39 over 75). Both legs' records and bot logs are
+  byte-identical.
 
-  The grey plateau's fix is in the engine: `Material::blendDither` (BozoEngine PR #255, after 0.7.30). It computes the
-  fade in the shader and rounds it as floor(x + t). t is a threshold that moves every frame (16 phases, the same at
-  every pixel), so over 16 frames the rounding averages the exact product. The port sets it when its engine has the
-  field (`fadeStep`, a C++20 `requires` check), with FIX 4 fitted to PCSX2's curve; until the pin moves to a release
-  with it, the port keeps the FIX 6 fade above.
-  - Built against that branch (leg 08b, same frames): mean 23.2, 20.5, 18.4, 16.0, 14.3, 12.7, 11.6, 10.1, 9.1, 8.3
-    (10244 to 10280, every 4) against PCSX2's 21.4, 18.2, 16.1, 14.6, 13.0, 11.7, 10.4, 9.3, 8.5, 7.8 (the pinned
-    engine's fade: 9.8 from 10268 on).
-  - Sharpness 0.72, 0.34, 0.18, 0.10, 0.06, 0.03 against 0.45, 0.20, 0.11, 0.05, 0.03, 0.01.
-  - The darks stay dark and the shapes stay to the last frame, with no grey wash.
-  - A 4 × 4 ordered pattern was tried first: it left a ±1-level grain (sharpness stuck near 0.4).
-  - The game state is unchanged (the leg's record identical).
-
-  Still different, and left as the PS2 draws it: PCSX2's late frames smear more. Fitting a Gaussian from each sampled
-  frame to the next near the centre (every 4 frames, 640 × 480), PCSX2 adds a sigma of about 4.4 px a step (3.2–5.6),
-  the port about 2. PCSX2's areas are also blocky, and its values sit on steps 8 apart (3, 11, 19, 27: 5 bits a
-  channel). The game's own draws give no such blur:
-  - the copy of the last picture is unscaled, read at the GS's pixel corner (each copy the mean of two texels);
-  - the blur sprite reads block 0x1900 zoomed in about 2% (UV 4.5–506.5 of 512, 1.5–221.5 of 224) and blends it at
-    FIX 0x70: 0.875 Cd + 0.125 Cs.
-  All of it is drawn in 32-bit (frame CT32, the copy's texture CT24, 0x1900's CT32). Block 0x1900, though, is FBP 0xc8,
-  the shadows' buffer the field draws as CT16S. PCSX2's texture cache likely still holds that 16-bit target and reads
-  the effect's copy through it: quantized, blocky and softened, and fed back at 12.5% a frame. That would give all
-  three differences. On a PS2 the 32-bit copy is exact, so the port keeps the game's blur. Note: the fade above is still
-  fitted to PCSX2's curve, which may carry some of the same effect (the GS's own arithmetic would turn the field red).
+  Tried on the way, before the software renderer showed the GS's red: fades fitted to the hardware renderer's grey
+  (Cd × (1 − 6/128) a frame, and with BozoEngine PR #255's `Material::blendDither`, a rounding threshold moving a
+  frame). Not the GS's; dropped.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).

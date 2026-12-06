@@ -225,7 +225,10 @@ Route legs replayed frame by frame in both (`pcsx2_seeded.py --replay --lockstep
 frames with `--shots`): LowSector and X010's two battles end in the same game state, every battle change identical.
 Their pictures led to four fixes, each checked against PCSX2's picture of the same frame: the battles' move range
 (faint, hidden where the floor is in front), the characters' shadows (round, under the feet), the minimap's tiles in
-their box, and the battles' entry (the field zoomed, blurred and faded).
+their box, and the battles' entry (the field zoomed, blurred and faded to red). For that entry, PCSX2's software
+renderer was the reference: it computes in the GS's own bytes, while its hardware renderer fades to grey. The port now
+computes colour in the GS's byte arithmetic too, truncated where the GS truncates. That brought every compared
+picture of both legs as close to PCSX2 or closer.
 
 ## Status
 
