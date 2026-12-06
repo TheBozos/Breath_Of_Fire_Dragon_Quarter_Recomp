@@ -218,6 +218,16 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   2 s (58-60 and dips before); the game thread now about 12% busy, the drawing thread about 79%. The same draws (every
   vertex, `BOFDQ_DRAW_VERTS`) at frames 3300, 4400 and 5500 and the same RAM as the build before, threaded or not; a
   save from the camp menu (r54's state, its picture read back from the renderer) writes the same card threaded or not.
+- **Dotted details: a flat pass and a textured pass a depth step apart** (2026-12-06; Ryu's barcode tattoos flickering
+  in the first cutscene, an officer's accessories at Zeno's briefing): the game draws its small details in two passes over
+  the same triangles, a flat one that writes only alpha and Z (FBMSK keeps RGB, Q 1), then the texture (STQ, GEQUAL,
+  Cs x FIX + Cd). BozoEngine's shader gave a draw with Q a clip w of w / Q for the perspective, so its depth came out of
+  (z x w / Q) / (w / Q) as the GPU rounds it, a step off the flat pass's: the GEQUAL failed in a dotted pattern that
+  moved with the camera (ng4.pad frames 6660-6720: 9 of 21 dotted; `BOFDQ_SKIP_DRAWS` on the flat pass, draw 109 at 6678,
+  removed the dots; TEX1 0x60, bilinear without levels as the PS2 samples, ruled out filtering). The fix is in the
+  engine (BozoEngine PR #250: Q divides S and T per pixel, the clip w stays the matrix's): built on 0.7.26 with it, the
+  21 frames are clean, the officer's hair clip is whole, and the opening's other pictures are the same to the pixel. It
+  reaches the port with the first release that has it (cmake/bozo_engine.json); there is no port-side workaround.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.
