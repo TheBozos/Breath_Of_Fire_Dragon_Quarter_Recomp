@@ -31,7 +31,8 @@
 
 namespace bofdq::gs
 {
-    void publishFrame(); // (the frame's draws to the renderer, on whichever thread reads the drawing)
+    void publishFrame(bool wide = false); // (the frame's draws to the renderer, on whichever thread reads the drawing;
+                                          // wide: its 3D's view was widened)
 
     namespace
     {
@@ -203,6 +204,10 @@ namespace bofdq::gs
             Material material;
             // The open batch's texels are held to one sprite's (holdToSprite); inSprite while its triangles go in.
             bool spriteHeld = false, inSprite = false;
+            // The GIF path of the qword being read (1 VU1's XGKICK, 2 VIF1 DIRECT, 3 the GIF channel); the open batch's,
+            // and whether a sprite went into it (widescreen: the game's 2D, narrowed).
+            int path = 0, batchPath = 0;
+            bool batchSprite = false;
             // TEST's AFAIL FB_ONLY / RGB_ONLY: the pixels the alpha test fails still write their colour (only Z is kept).
             // A batch that writes Z draws its colour without the test, then its depth alone with the test.
             bool depthPass = false;
@@ -223,6 +228,8 @@ namespace bofdq::gs
             std::vector<Vertex> vertices;
             std::shared_ptr<const bozo::render::Texture> texture;
             uint64_t frame = 0; // the FRAME register it was drawn with (its buffer: FBP, FBW, PSM, FBMSK)
+            int path = 0;       // Gs::batchPath
+            bool sprite = false; // Gs::batchSprite
         };
         std::vector<PendingDraw> g_pending;
 
@@ -242,6 +249,46 @@ namespace bofdq::gs
     }
 
     void post(std::function<void()> job) { postJob(std::move(job)); }
+
+    bool (*widescreenWanted)() = nullptr;
+    void (*widescreenShown)(bool) = nullptr;
+
+    bool widescreenOn()
+    {
+        static const bool forced = [] { const char *e = std::getenv("BOFDQ_WIDESCREEN"); return e && *e == '1'; }();
+        return forced || (widescreenWanted && widescreenWanted());
+    }
+
+    namespace
+    {
+        std::atomic<bool> g_wideCamera{false}; // the view Scr_view_cam_matrix last built was widened (the game thread's)
+        bool g_wideShown = false;              // the last published frame's shape, told to the window
+
+        // A wide frame: the game's 2D (what the GS paths other than VU1's drew, short of the whole screen, not reading
+        // the frame) narrowed 3/4 about the screen's centre, so the 16:9 picture shows it at its 4:3 shape.
+        void narrowHud(std::vector<PendingDraw> &draws, const bozo::render::Screen &s)
+        {
+            const float left = s.originX, right = s.originX + s.width, cx = s.originX + s.width * 0.5f;
+            const auto in = [cx](float x) { return cx + (x - cx) * 0.75f; };
+            for (PendingDraw &d : draws)
+            {
+                const Material &m = d.material;
+                if (d.path == 1 || d.vertices.empty() || m.fromFrame || m.target || m.source || m.sampleTarget)
+                    continue;
+                float x0 = 1e9f, x1 = -1e9f;
+                for (const Vertex &v : d.vertices)
+                    x0 = std::min(x0, v.x), x1 = std::max(x1, v.x);
+                if (x0 <= left + 0.5f && x1 >= right - 0.5f)
+                    continue; // the whole screen: a clear, a fade
+                for (Vertex &v : d.vertices)
+                    v.x = in(v.x);
+                d.clip[0] = in(d.clip[0]);
+                d.clip[2] = in(d.clip[2]);
+            }
+        }
+    } // namespace
+
+    void noteCamera(bool wide) { g_wideCamera.store(wide, std::memory_order_relaxed); }
 
     bozo::render::Screen screen()
     {
@@ -292,7 +339,7 @@ namespace bofdq::gs
             if (gs.batchOpen && !gs.batch.empty() && !gs.skip)
             {
                 PendingDraw d{{gs.clip[0], gs.clip[1], gs.clip[2], gs.clip[3]}, gs.material, std::move(gs.batch), gs.texture,
-                              gs.batchKey[8]};
+                              gs.batchKey[8], gs.batchPath, gs.batchSprite};
                 if (gs.depthPass)
                 {
                     PendingDraw z = d;
@@ -398,7 +445,7 @@ namespace bofdq::gs
             imageCut(); // (the texels it may read)
             const int c = context();
             const uint64_t attr = attributes();
-            const uint64_t key[11] = {attr & 0x7f8, gs.tex0[c], gs.tex1[c], gs.clamp[c], gs.alpha[c], gs.test[c], gs.zbuf[c],
+            const uint64_t key[11] = {(attr & 0x7f8) | static_cast<uint64_t>(gs.path) << 32, gs.tex0[c], gs.tex1[c], gs.clamp[c], gs.alpha[c], gs.test[c], gs.zbuf[c],
                                       gs.fogcol, gs.frame[c], gs.scissor[c], gs.xyoffset[c]};
             if (gs.batchOpen && std::equal(key, key + 11, gs.batchKey))
                 return;
@@ -406,6 +453,8 @@ namespace bofdq::gs
             std::copy(key, key + 11, gs.batchKey);
             gs.batchOpen = true;
             gs.skip = false;
+            gs.batchPath = gs.path;
+            gs.batchSprite = false;
             Material m;
             const bool tme = (attr >> 4) & 1, fge = (attr >> 5) & 1, abe = (attr >> 6) & 1;
             m.textured = tme;
@@ -787,6 +836,7 @@ namespace bofdq::gs
                         tl.z = tr.z = bl.z = b.z;
                         tl.q = tr.q = bl.q = br.q = b.q;
                         g_gs.inSprite = true;
+                        g_gs.batchSprite = true;
                         holdToSprite(tl, br);
                         triangle(tl, tr, bl);
                         triangle(tr, br, bl);
@@ -926,6 +976,7 @@ namespace bofdq::gs
         // One qword through a GIF path: a tag, or the next item of the packet it opened (PACKED, REGLIST, IMAGE).
         void gifQword(GifPath &p, const uint64_t q[2])
         {
+            g_gs.path = &p == &g_path1 ? 1 : &p == &g_path2 ? 2 : 3;
             if (!p.inPacket)
             {
                 p.tag[0] = q[0];
@@ -1126,9 +1177,10 @@ namespace bofdq::gs
                     std::lock_guard<std::mutex> lock(g_worker->m);
                     frame = ++g_worker->posted;
                 }
-                postJob([]
+                const bool wide = g_wideCamera.load(std::memory_order_relaxed);
+                postJob([wide]
                      {
-                         publishFrame();
+                         publishFrame(wide);
                          std::lock_guard<std::mutex> lock(g_worker->m);
                          ++g_worker->published;
                      });
@@ -1136,7 +1188,7 @@ namespace bofdq::gs
                 g_worker->done.wait(lock, [&] { return g_worker->published + 1 >= frame; });
             }
             else
-                publishFrame();
+                publishFrame(g_wideCamera.load(std::memory_order_relaxed));
             bozo::port::frameEnd(rt, ctx);
             bozo::port::callLibrary(rt, ctx, kSceGsSyncV);
         }
@@ -1158,10 +1210,40 @@ namespace bofdq::gs
         publishFrame();
     }
 
-    void publishFrame()
+    void publishFrame(bool wide)
     {
         imageCut(); // (a transfer that ended short: its rows kept by the frame's end)
         flush();
+        // Wide: this frame's 3D drew with the widened view. A frame without 3D that only fills the screen (a flash, a
+        // fade), draws nothing, or redraws the picture so far (a battle's entry: the field's last frame swirled) keeps
+        // the shape of the one before it.
+        const auto has = [](auto test) { return std::any_of(g_pending.begin(), g_pending.end(), test); };
+        if (!widescreenOn())
+            wide = false;
+        else if (!has([](const PendingDraw &d) { return d.path == 1; }))
+        {
+            const bozo::render::Screen sc = screen();
+            const bool reads = has([](const PendingDraw &d) { return d.material.fromFrame || d.material.sampleTarget; });
+            const bool fills = std::all_of(g_pending.begin(), g_pending.end(), [&](const PendingDraw &d)
+            {
+                float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+                for (const Vertex &v : d.vertices)
+                    x0 = std::min(x0, v.x), x1 = std::max(x1, v.x), y0 = std::min(y0, v.y), y1 = std::max(y1, v.y);
+                return !d.material.textured && x0 <= sc.originX + 0.5f && x1 >= sc.originX + sc.width - 0.5f &&
+                       y0 <= sc.originY + 0.5f && y1 >= sc.originY + sc.height - 0.5f;
+            });
+            wide = g_wideShown && (reads || fills);
+        }
+        if (wide)
+            narrowHud(g_pending, screen());
+        if (wide != g_wideShown)
+        {
+            if (trace() || std::getenv("BOFDQ_WIDESCREEN"))
+                std::printf("[bofdq:gs] frame %llu: %s\n", (unsigned long long)g_frames, wide ? "wide (16:9)" : "4:3");
+            if (widescreenShown)
+                widescreenShown(wide);
+            g_wideShown = wide;
+        }
         // BOFDQ_GSMEM_AT=<frame>: the texture store at that frame to BOFDQ_GSMEM_FILE (default bofdq_gsmem.bin).
         static const long long gsmemAt = [] { const char *e = std::getenv("BOFDQ_GSMEM_AT"); return e ? std::atoll(e) : -1LL; }();
         if (static_cast<long long>(g_frames) == gsmemAt)
@@ -1188,11 +1270,11 @@ namespace bofdq::gs
                         alpha += t >> 24;
                 const Material &m = d.material;
                 std::printf("[bofdq:draw] %s tex0 %016llx gs %d abcd %d%d%d%d fix %02x atest %d/%d/%02x ztest %d zw %d mask %x "
-                            "near %d clamp %d%d fbp %x clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
+                            "near %d clamp %d%d fbp %x path %d spr %d clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
                             m.textured ? "textured" : "flat", (unsigned long long)m.tex0, m.gsBlend ? 1 : 0, m.blendA, m.blendB,
                             m.blendC, m.blendD, m.blendFix, m.alphaTest ? 1 : 0, static_cast<int>(m.alphaFunc), m.alphaRef,
                             m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, m.nearest ? 1 : 0, m.clampU ? 1 : 0, m.clampV ? 1 : 0,
-                            static_cast<unsigned>(d.frame & 0x1ffu), d.clip[0], d.clip[1], d.clip[2], d.clip[3],
+                            static_cast<unsigned>(d.frame & 0x1ffu), d.path, d.sprite ? 1 : 0, d.clip[0], d.clip[1], d.clip[2], d.clip[3],
                             d.vertices.size(), x0, y0, x1, y1, d.vertices.empty() ? 0.0f : d.vertices[0].z,
                             d.vertices.empty() ? 0.0f : d.vertices[0].u, d.vertices.empty() ? 0.0f : d.vertices[0].v,
                             d.vertices.empty() ? 0u : d.vertices[0].rgba, d.texture ? d.texture->width : 0,

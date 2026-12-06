@@ -78,6 +78,16 @@ namespace bofdq
             return v;
         }
 
+        // A float's bits times k (both positive here: the register's upper half stays zero).
+        uint64_t scaledFloat(uint32_t bits, float k)
+        {
+            float f;
+            std::memcpy(&f, &bits, 4);
+            f *= k;
+            std::memcpy(&bits, &f, 4);
+            return bits;
+        }
+
         bool nativeInstruction(uint8_t *ram, R5900Context *ctx, Runtime *rt, uint32_t pc)
         {
             switch (pc)
@@ -118,6 +128,20 @@ namespace bofdq
                 return true;
             // BOFDQ_EECOM_TRACE=1 (with runtime/bofdq_audio.cpp's SNDDRV reads): the clips started from EE memory and the
             // files asked for, with their callers.
+            // Widescreen (bofdq_gs.h): Scr_view_cam_matrix's two constants, as PCSX2's widescreen patch changes them.
+            case 0x0012dd20u: // native site: Scr_view_cam_matrix+0x1b0, ori v0,v0,0xf700: the screen matrix's x scale (179.97)
+            {
+                const bool wide = bofdq::gs::widescreenOn();
+                ctx->r[2].ud[0] = wide ? scaledFloat(0x4333f700u, 0.75f) : 0x4333f700u; // (the same view 4/3 wider)
+                bofdq::gs::noteCamera(wide);
+                return true;
+            }
+            case 0x0012de70u: // native site: Scr_view_cam_matrix+0x300, ori v1,v1,0x147b: the clip's horizontal extent (2.845)
+                ctx->r[3].ud[0] = bofdq::gs::widescreenOn() ? scaledFloat(0x4036147bu, 4.0f / 3.0f) : 0x4036147bu;
+                return true;
+            case 0x001b9c3cu: // native site: Particle_trans+0x85c, ori v0,v0,0xf700: its own copy of the x scale
+                ctx->r[2].ud[0] = bofdq::gs::widescreenOn() ? scaledFloat(0x4333f700u, 0.75f) : 0x4333f700u;
+                return true;
             case 0x0012d0f0u: // native site: Ads_play_on_memory+0x10, move s2,a0: the clip's EE address
                 ctx->r[18].ud[0] = ctx->r[4].ud[0];
                 if (std::getenv("BOFDQ_EECOM_TRACE"))

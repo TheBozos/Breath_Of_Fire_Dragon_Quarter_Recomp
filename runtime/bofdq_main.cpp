@@ -275,6 +275,10 @@ int main(int argc, char **argv)
 #endif
         }
         bozo::app::video::loadAtStartup(windowOptions.width, windowOptions.height);
+        // Widescreen in the Video tab: the 3D views widened, their frames shown 16:9 with the 2D kept 4:3 (bofdq_gs.h).
+        bozo::app::video::offerWidescreen(true);
+        bofdq::gs::widescreenWanted = [] { return bozo::app::video::shared().applied.widescreen; };
+        bofdq::gs::widescreenShown = [](bool wide) { bozo::app::setPictureAspect(wide ? 16.0f / 9.0f : 0.0f); };
         if (windowOptions.fullscreen)
             bozo::app::video::edited().mode = bozo::app::video::WindowMode::Borderless;
         windowOptions.videoSettings = true;

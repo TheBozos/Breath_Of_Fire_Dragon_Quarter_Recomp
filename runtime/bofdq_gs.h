@@ -53,6 +53,13 @@ namespace bofdq::gs
     void sync();
     // A job for the drawing thread, after what is queued (done now when the drawing is on the game thread).
     void post(std::function<void()> job);
+
+    // Widescreen (the Video tab's, or BOFDQ_WIDESCREEN=1): Scr_view_cam_matrix's view widened (bofdq_port.cpp's native
+    // sites), and a frame whose 3D drew with it shown 16:9 with the game's 2D narrowed 3/4 about the screen's centre.
+    extern bool (*widescreenWanted)();          // the player's setting (set by the window build)
+    extern void (*widescreenShown)(bool wide);  // a published frame's shape to the window (set by the window build)
+    bool widescreenOn();
+    void noteCamera(bool wide); // Scr_view_cam_matrix built the view (the game keeps it until the next): widened or not
 } // namespace bofdq::gs
 
 namespace bofdq::scshot
