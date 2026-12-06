@@ -383,10 +383,11 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
 
   The port sets `Material::alphaWeightedFilter` on path 2's draws (the 2D pictures: the title, the menus, the fonts),
   not path 1's 3D, whose textures the GS filters between texels itself: weighted there, a lit locker in Ranger HQ went
-  15 levels over PCSX2's. The As above 0x80 blend comes with `setGsArithmetic`. Both are in BozoEngine PR #258
-  (after 0.7.31); the port asks for the flag with a `requires` check, so with the pinned engine nothing changes.
-  Against PCSX2, built against that branch: the title's pairs 2.2 → 0.7, the opening's median 1.8 → 1.6 (40 pairs
-  closer, 16 worse by 0.2 at most), MidSector 22 closer and the battle 125 closer (2 each worse by 0.1). The title is
+  15 levels over PCSX2's. The As above 0x80 blend comes with `setGsArithmetic`. Both are in BozoEngine PR #258,
+  released in 0.7.32, the port's pin since. Against PCSX2, built against that branch: the title's pairs 2.2 → 0.7, the
+  opening's median 1.8 → 1.6 (40 pairs closer, 16 worse by 0.2 at most), MidSector 22 closer and the battle 125 closer
+  (2 each worse by 0.1); on the 0.7.32 release the title the same, the opening 1.7 (400 pairs under 3; a run's
+  pairing moves pairs by up to 1.6 either way). The title is
   then about 2 levels over PCSX2's in the logo: the GS reads every other row of its texture, the port all of them.
   Only the title's 4 logo draws blend in the shader (none in the name entry or Ranger HQ's frames).
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.

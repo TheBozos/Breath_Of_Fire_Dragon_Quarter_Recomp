@@ -367,18 +367,6 @@ namespace bofdq::gs
     namespace
     {
         uint64_t g_frames = 0; // the frames presented (BOFDQ_DRAW_AT counts them)
-        // Material::alphaWeightedFilter (BozoEngine PR #258, after 0.7.31), for the GIF's path 2: the game's 2D pictures (the
-        // title, the menus, the fonts), drawn at the GS's 512 x 224 texel for pixel (the title's logo and copyright from
-        // textures twice as tall: every other row read whole), so the GS gives each texel's own colour x alpha. Drawn
-        // larger, the port samples between texels, and their fading edges (an anti-aliased palette: colour and alpha
-        // falling together) multiplied after filtering lost light: the copyright 15 % darker than on PCSX2 (24.4 against
-        // 28.9; 28.85 weighted). Not the 3D (path 1): the GS filters those between texels itself (weighted, a lit
-        // locker's top went 15 levels over PCSX2's). Until the port's engine pin has it, filtered as before.
-        template <typename M> void alphaWeighted(M &m, bool on)
-        {
-            if constexpr (requires { m.alphaWeightedFilter; })
-                m.alphaWeightedFilter = on;
-        }
         // The frame so far copied whole into one of the renderer's images (its own size: the frame's), at this place of
         // the frame's draws: the memory card's picture (bofdq_scshot.cpp), taken before the frame's fade is drawn.
         // gsSize: the image at the GS's 512 x 224 (a copy the game reads back filtered, as the GS filters it: each
@@ -573,7 +561,14 @@ namespace bofdq::gs
                     gs.skip = true; // not uploaded (a frame buffer read back, or texels sent another way): not drawn yet
                 }
                 m.nearest = ((gs.tex1[c] >> 5) & 1u) == 0;
-                alphaWeighted(m, gs.path == 2);
+                // Material::alphaWeightedFilter (BozoEngine PR #258, 0.7.32), for the GIF's path 2: the game's 2D
+                // pictures (the title, the menus, the fonts), drawn at the GS's 512 x 224 texel for pixel (the title's
+                // logo and copyright from textures twice as tall: every other row read whole), so the GS gives each
+                // texel's own colour x alpha. Drawn larger, the port samples between texels, and their fading edges (an
+                // anti-aliased palette: colour and alpha falling together) multiplied after filtering lost light: the
+                // copyright 15 % darker than on PCSX2 (24.4 against 28.9; 28.85 weighted). Not the 3D (path 1): the GS
+                // filters those between texels itself (weighted, a lit locker's top went 15 levels over PCSX2's).
+                m.alphaWeightedFilter = gs.path == 2;
                 const uint32_t wms = gs.clamp[c] & 3u, wmt = (gs.clamp[c] >> 2) & 3u;
                 m.clampU = wms == 1 || wms == 2;
                 m.clampV = wmt == 1 || wmt == 2;
@@ -1577,7 +1572,7 @@ namespace bofdq::gs
         // battles' entry keeps its red: the GS's copies and blur each lose their fraction (floor), so R dims 20 to 8 over
         // the entry as PCSX2's software renderer draws it. Against PCSX2, legs 05 and 08: every picture as close or
         // closer (blurred difference 2.14 to 1.24, 3.15 to 2.39).
-        // With it, an engine after 0.7.31 blends by an alpha above 0x80 (the title's logo: texels to 0xC8) as the GS does,
+        // With it, the engine (0.7.32 on) blends by an alpha above 0x80 (the title's logo: texels to 0xC8) as the GS does,
         // (Cs - Cd) x As + Cd with As to 1.99, where the GPU's blender held it to 1.0 (the logo 10 levels dimmer).
         r.setGsArithmetic(true);
         r.beginFrame(screen());

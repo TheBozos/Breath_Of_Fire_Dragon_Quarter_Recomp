@@ -186,8 +186,9 @@ their quick saves, a Temp Data being erased once loaded):
   before), 400 pairs under 3 (197 without), their mean colour within 0.35 per channel (R -0.3, G and B under 0.1). The
   ID card +0.1. The title screen is 2 levels darker than PCSX2's, against its hardware and software renderers alike
   (PCSX2 SW: `Renderer = 13`), with or without GS arithmetic (0.15 of it): the logo's alpha above 0x80 held to 1.0, the
-  copyright's font filtered between texels. Built against BozoEngine PR #258: the title's pairs 2.2 → 0.7, the opening
-  1.6 (40 pairs closer, 16 worse by 0.2 at most), MidSector 2.3 (22 closer), the battle 2.1 (125 closer).
+  copyright's font filtered between texels. Fixed by BozoEngine PR #258 (0.7.32, pinned since): the title's pairs
+  2.2 → 0.7, the opening 1.6 (40 pairs closer, 16 worse by 0.2 at most; 1.7 on the 0.7.32 release, 400 pairs under 3),
+  MidSector 2.3 (22 closer), the battle 2.1 (125 closer).
 - MidSector Mall: median 2.3 / 255 (3.1 before), 189 of 221 pairs closer.
 - The battle: median 2.1 / 255 over 470 pairs (7.0 before: the move range, the shadows and the colour since), 435 closer.
 - The ending: its PCSX2 pictures are no longer kept; only the side-by-side's port half was re-taken.
