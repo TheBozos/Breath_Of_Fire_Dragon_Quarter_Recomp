@@ -214,6 +214,7 @@ namespace bofdq::gs
             // The batch draws into the shadows' buffer (its pixels, targetW x targetH, put over the screen's space).
             bool toTarget = false;
             float targetW = 512, targetH = 256;
+            uint32_t frameZbp = 0xa8; // ZBUF's ZBP as the draws into the shown frames last set it
             std::shared_ptr<const bozo::render::Texture> texture;
             std::vector<Vertex> batch;
             float clip[4] = {};
@@ -602,6 +603,8 @@ namespace bofdq::gs
                         g_pending.push_back(frameCopy(bofdq::scshot::kImage));
                     gs.skip = true;
                 }
+                else
+                    gs.frameZbp = static_cast<uint32_t>(gs.zbuf[c] & 0x1ffu);
             }
             if (tme && (gs.tex0[c] & 0x3fffu) == kShadowPage * 32u && gs.shadowDrawn)
             {
@@ -614,6 +617,14 @@ namespace bofdq::gs
             m.depthTest = zte && ztst >= 2;
             m.depthGreater = ztst == 3;
             m.depthWrite = zte && ((gs.zbuf[c] >> 32) & 1u) == 0;
+            // A draw into the shadows' buffer at the frame's size that tests the frame's own Z buffer (ZBUF's ZBP the
+            // frame draws': the opening's light shafts, GEQUAL, then added over the frame at 1/8) is tested against the
+            // scene's depth: on the GS the room in front hides them (in its own depth they passed everywhere and the
+            // shafts came out white).
+            m.frameDepth = gs.toTarget && m.depthTest && (gs.zbuf[c] & 0x1ffu) == gs.frameZbp && gs.targetW == 512.0f &&
+                           gs.targetH == 224.0f;
+            if (m.frameDepth)
+                m.targetWidth = m.targetHeight = 0; // (the renderer's image then takes the frame's size, as its depth)
             // AFAIL (TEST bits 12-13): 1 FB_ONLY and 3 RGB_ONLY keep a failing pixel's colour, so the test decides only
             // its depth (the name entry screen's clear: alpha 0 against "alpha >= 0x80", every pixel written black).
             const uint32_t afail = static_cast<uint32_t>(test >> 12) & 3u;

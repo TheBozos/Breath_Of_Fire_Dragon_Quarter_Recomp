@@ -260,6 +260,17 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   over route leg 08's three battles every frame is 16:9. With the option off the game's constants are written back
   unchanged and nothing moves. Left as they are: a 2D marker the game places from a 3D position moves with its piece
   (none seen yet).
+- **The opening's light shafts tested against the room** (2026-12-06; a play test: "a glow" in the first cutscene
+  after the name entry, compared with PCSX2's captures of the opening, tools/pcsx2/compare.py: the scene of the fallen
+  soldier, "No regrets, right?", ng4.pad 7980 against PCSX2's 7649, the port's mean grey 182/177/158 against 136/126/114).
+  The scene draws light shafts three times: the shadows' buffer (FBP 0xc8, CT16S) cleared, 13 white sprites added into
+  it (VU1, TEST ZTE GEQUAL against ZBUF 0xa8, the frame's own Z buffer, ZMSK set), then the buffer added over the frame
+  modulated by (16, 16, 12)/128. The port drew the sprites against the image's own empty depth, so they passed
+  everywhere and the three passes added up to 96 over the whole picture. Such a draw (the shadows' buffer at the
+  frame's size, its ZBP the frame draws') now takes the renderer's frameDepth: the soldier and the window frames hide
+  them, mean grey 162/156/140. PCSX2's picture is closest to the port without the three passes at all (135/126/114):
+  its shafts add nothing even over the far walls, where the registers say they pass (the walls' Z ~1900 under the
+  sprites' 3281); left as the GS's rules give it until a reference from the hardware or PCSX2's software renderer.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.
