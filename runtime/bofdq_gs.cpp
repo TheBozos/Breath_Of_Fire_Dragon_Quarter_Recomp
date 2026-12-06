@@ -264,22 +264,65 @@ namespace bofdq::gs
         std::atomic<bool> g_wideCamera{false}; // the view Scr_view_cam_matrix last built was widened (the game thread's)
         bool g_wideShown = false;              // the last published frame's shape, told to the window
 
-        // A wide frame: the game's 2D (what the GS paths other than VU1's drew, short of the whole screen, not reading
-        // the frame) narrowed 3/4 about the screen's centre, so the 16:9 picture shows it at its 4:3 shape.
-        void narrowHud(std::vector<PendingDraw> &draws, const bozo::render::Screen &s)
+        // A wide frame's 2D: what the GS paths other than VU1's drew (the HUD, menus, text, boxes), short of the whole
+        // width (a clear, a fade, a backdrop, the letterbox bars: stretched with the picture) and not reading the frame.
+        // The draws are put together into the pieces they make (their extents touching: a panel, its text), and each
+        // piece is narrowed 3/4, which keeps its 4:3 shape in the 16:9 picture, about the edge it is near: a piece left
+        // of the middle keeps its distance from the left edge, one to the right from the right edge, one in the middle
+        // stays there. In a frame without 3D a picture over the whole width (the title's backdrop) keeps its shape
+        // about the middle; a flat fill stretches.
+        void adaptHud(std::vector<PendingDraw> &draws, const bozo::render::Screen &s, bool scene)
         {
-            const float left = s.originX, right = s.originX + s.width, cx = s.originX + s.width * 0.5f;
-            const auto in = [cx](float x) { return cx + (x - cx) * 0.75f; };
-            for (PendingDraw &d : draws)
+            const float left = s.originX, right = s.originX + s.width, w = s.width;
+            struct Box { size_t draw; float x0, y0, x1, y1; };
+            std::vector<Box> boxes;
+            for (size_t i = 0; i < draws.size(); ++i)
             {
+                const PendingDraw &d = draws[i];
                 const Material &m = d.material;
                 if (d.path == 1 || d.vertices.empty() || m.fromFrame || m.target || m.source || m.sampleTarget)
                     continue;
-                float x0 = 1e9f, x1 = -1e9f;
+                Box b{i, 1e9f, 1e9f, -1e9f, -1e9f};
                 for (const Vertex &v : d.vertices)
-                    x0 = std::min(x0, v.x), x1 = std::max(x1, v.x);
-                if (x0 <= left + 0.5f && x1 >= right - 0.5f)
-                    continue; // the whole screen: a clear, a fade
+                    b.x0 = std::min(b.x0, v.x), b.x1 = std::max(b.x1, v.x), b.y0 = std::min(b.y0, v.y), b.y1 = std::max(b.y1, v.y);
+                if (b.x0 <= left + 0.5f && b.x1 >= right - 0.5f)
+                {
+                    if (!scene && m.textured)
+                    {
+                        const float cx = left + w * 0.5f;
+                        for (Vertex &v : draws[i].vertices)
+                            v.x = cx + (v.x - cx) * 0.75f;
+                    }
+                    continue;
+                }
+                boxes.push_back(b);
+            }
+            if (boxes.empty())
+                return;
+            std::sort(boxes.begin(), boxes.end(), [](const Box &a, const Box &b) { return a.x0 < b.x0; });
+            std::vector<size_t> parent(boxes.size());
+            for (size_t i = 0; i < parent.size(); ++i)
+                parent[i] = i;
+            const auto find = [&](size_t i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; };
+            constexpr float kGapX = 10.0f, kGapY = 2.0f; // (a word space of the menus' font is about 9 pixels)
+            for (size_t i = 0; i < boxes.size(); ++i)
+                for (size_t j = i + 1; j < boxes.size() && boxes[j].x0 <= boxes[i].x1 + kGapX; ++j)
+                    if (boxes[j].y0 <= boxes[i].y1 + kGapY && boxes[i].y0 <= boxes[j].y1 + kGapY)
+                        parent[find(j)] = find(i);
+            std::vector<float> g0(boxes.size(), 1e9f), g1(boxes.size(), -1e9f);
+            for (size_t i = 0; i < boxes.size(); ++i)
+            {
+                const size_t r = find(i);
+                g0[r] = std::min(g0[r], boxes[i].x0);
+                g1[r] = std::max(g1[r], boxes[i].x1);
+            }
+            for (size_t i = 0; i < boxes.size(); ++i)
+            {
+                const size_t r = find(i);
+                const float at = ((g0[r] + g1[r]) * 0.5f - left) / w;
+                const float anchor = at < 0.4f ? left : at > 0.6f ? right : left + w * 0.5f;
+                const auto in = [anchor](float x) { return anchor + (x - anchor) * 0.75f; };
+                PendingDraw &d = draws[boxes[i].draw];
                 for (Vertex &v : d.vertices)
                     v.x = in(v.x);
                 d.clip[0] = in(d.clip[0]);
@@ -1214,28 +1257,16 @@ namespace bofdq::gs
     {
         imageCut(); // (a transfer that ended short: its rows kept by the frame's end)
         flush();
-        // Wide: this frame's 3D drew with the widened view. A frame without 3D that only fills the screen (a flash, a
-        // fade), draws nothing, or redraws the picture so far (a battle's entry: the field's last frame swirled) keeps
-        // the shape of the one before it.
+        // Wide (the option on): every frame but a movie's (the port's own draws, path 0) and one whose 3D drew with a view
+        // not yet widened; its 2D adapted to the wider picture.
         const auto has = [](auto test) { return std::any_of(g_pending.begin(), g_pending.end(), test); };
-        if (!widescreenOn())
+        const bool scene = has([](const PendingDraw &d) { return d.path == 1; });
+        if (!widescreenOn() || has([](const PendingDraw &d) { return d.path == 0; }))
             wide = false;
-        else if (!has([](const PendingDraw &d) { return d.path == 1; }))
-        {
-            const bozo::render::Screen sc = screen();
-            const bool reads = has([](const PendingDraw &d) { return d.material.fromFrame || d.material.sampleTarget; });
-            const bool fills = std::all_of(g_pending.begin(), g_pending.end(), [&](const PendingDraw &d)
-            {
-                float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
-                for (const Vertex &v : d.vertices)
-                    x0 = std::min(x0, v.x), x1 = std::max(x1, v.x), y0 = std::min(y0, v.y), y1 = std::max(y1, v.y);
-                return !d.material.textured && x0 <= sc.originX + 0.5f && x1 >= sc.originX + sc.width - 0.5f &&
-                       y0 <= sc.originY + 0.5f && y1 >= sc.originY + sc.height - 0.5f;
-            });
-            wide = g_wideShown && (reads || fills);
-        }
+        else if (!scene)
+            wide = true;
         if (wide)
-            narrowHud(g_pending, screen());
+            adaptHud(g_pending, screen(), scene);
         if (wide != g_wideShown)
         {
             if (trace() || std::getenv("BOFDQ_WIDESCREEN"))

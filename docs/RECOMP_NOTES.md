@@ -236,27 +236,30 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   21 frames are clean, the officer's hair clip is whole, and the opening's other pictures are the same to the pixel. It
   reaches the port with the first release that has it (cmake/bozo_engine.json); there is no port-side workaround.
 - **Widescreen** (2026-12-06; the Video tab's option, `BOFDQ_WIDESCREEN=1` for the hidden runs, whose video settings
-  are a blank file): the 3D sees 4/3 wider and is shown 16:9, the 2D keeps its 4:3 shape in the middle. Three native
+  are a blank file): the 3D sees 4/3 wider and is shown 16:9, the 2D keeps its shape at the edges it is near. Three native
   sites change the constants PCSX2's widescreen patch (nemesis2000's SLUS-20499_588CC41B.pnach) changes, exactly x 3/4
   and x 4/3 instead of its rounded upper halves: Scr_view_cam_matrix's x scale for sceVu0ViewScreenMatrix (0x4333f700,
   179.97, at +0x1b0), its clip's horizontal extent for the culling (0x4036147b, 2.845, at +0x300; the vertical one is
   2.134, 4:3 of it), and Particle_trans's own copy of the x scale (+0x85c). The two effect setups that also call
   sceVu0ViewScreenMatrix (efc_f1c_init, efc_f23_init) have their own projection and are left alone. Scr_view_cam_matrix
   notes each view it builds as widened or not; the game keeps the view until the next build (a battle's entry freezes
-  it for 76 frames). A frame whose VU1 draws (GIF path 1: the 3D) went out while that view was widened is shown 16:9
-  (bozo::app::setPictureAspect), and its other draws (path 2 VIF1 DIRECT and path 3: the HUD, text, boxes) are narrowed
-  3/4 about the screen's centre, their clips with them; a draw over the whole width (a clear, a fade, the cutscenes'
-  letterbox bars) or reading the frame (the battle entry's swirl) is left as it is. A frame without 3D that only fills
-  the screen flat, draws nothing or redraws the frame keeps the shape before it (the battle's white flash, its swirl);
-  other frames without 3D (the title, the movies, the area loading screens) are 4:3. Checked in window captures: the
-  opening's corridor (ng4.pad, 8800) shows more of the room with the title logo the same as in 4:3; a battle (4693
-  after s5t_tutorial) has its HUD in the same place and shape as in 4:3, the field (98 after it) its map and radar
-  unstretched; Zeno's briefing has its
-  letterbox over the whole width. Over the opening (9,500 frames) the shape changes once (frame 2865, the first 3D);
-  over route leg 08's three battles only at the area loading screen and for one HUD-only frame as each battle ends.
-  With the option off the game's constants are written back unchanged and nothing is narrowed. Left as they are: a 2D
-  marker the game places from a 3D position (narrowed with the HUD, so off the widened 3D by up to 1/4 of its distance
-  from the centre; none seen yet).
+  it for 76 frames). With the option on every frame is shown 16:9 (bozo::app::setPictureAspect) but a movie's (the
+  port's own draws) and one whose VU1 draws (GIF path 1: the 3D) went out with a view not widened. Its 2D (path 2 VIF1
+  DIRECT and path 3: the HUD, the menus, text, boxes) is adapted (a play test, 2026-12-06: "the UI in widescreen
+  should adapt, not stay in 4:3"): the draws are put together into the pieces their extents make (touching within 10
+  pixels across, 2 down: a panel and its text, a sentence), and each piece is narrowed 3/4, its 4:3 shape, about the
+  edge it is near (its middle left of 0.4 of the width: the left edge, right of 0.6: the right edge, else the middle),
+  so a panel keeps its distance from its edge. A draw over the whole width (a clear, the menus' gradient, a fade, the
+  letterbox bars) stretches, but a picture over the whole width in a frame without 3D (the title's backdrop) keeps its
+  shape about the middle; a draw reading the frame is left as it is. Checked in window captures: the opening's
+  corridor (ng4.pad, 8800) shows more of the room with the title logo as in 4:3; in a battle (4693 after s5t_tutorial)
+  the party panels are at the left edge, the commands at the right; in the field (98 after it) the map and the radar
+  at the right; the title Options (opt: START x3, DOWN x2, CROSS; 1700) its panel in the middle, the gradient over the
+  width, the Information line at the left; the title (1250) its backdrop round; Zeno's briefing the letterbox over the
+  width, the speech box and the skip mark at the right. Over the opening (9,500 frames) only the two movies are 4:3;
+  over route leg 08's three battles every frame is 16:9. With the option off the game's constants are written back
+  unchanged and nothing moves. Left as they are: a 2D marker the game places from a 3D position moves with its piece
+  (none seen yet).
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.
