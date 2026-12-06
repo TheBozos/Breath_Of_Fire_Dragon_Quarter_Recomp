@@ -270,8 +270,11 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   frame's size, its ZBP the frame draws') now takes the renderer's frameDepth: the soldier and the window frames hide
   them, mean grey 162/156/140. PCSX2's picture is closest to the port without the three passes at all (135/126/114):
   its shafts add nothing even over the far walls, where the registers say they pass (the walls' Z ~1900 under the
-  sprites' 3281). Since (asked for: "match PCSX2") such draws are not made at all: the buffer stays clear, its add
-  over the frame adds nothing, and the frame is PCSX2's (135/126/114 against 136/126/114, the far walls' glow gone).
+  sprites' 3281). For a while (asked for: "match PCSX2") such draws were not made at all: the buffer stayed clear and
+  the frame was PCSX2's (135/126/114). The move range's fix below (ZBUF_2 the draw environment's, COLCLAMP 0's wrap)
+  showed what was missing: the shafts' sprites are tested against the scene with the context's own ZBUF, and they add
+  0x80 with the wrap. Drawn that way again (frameDepth), the frame is 140/132/119 against PCSX2's 136/126/114, the
+  shafts as PCSX2 shows them.
 - **The menus' panels: their rules drawn, their seams gone** (2026-12-06; a play test: "weird lines" in the title's
   Options; compared with PCSX2's LOAD screen, the same panels, pcsx2_mid/pcsx2_001155 against the port's
   midsector_native.pad 1000 from card_t00c_port). Two faults. The rule under a panel's heading and the divider between
@@ -286,6 +289,56 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   (floor(v0) to the last pixel's, v0 + (v1 - v0) x (pixels - 1) / pixels; the text keeps the looser rectangle). The draw
   trace now prints each draw's CLAMP (`region`) and held rectangle (`bounds`): `clamp 0` alone was REPEAT or
   REGION_REPEAT.
+- **The minimap's tiles in their box** (2026-12-06; found by comparing leg 08 of the route with PCSX2, picture by
+  picture). In the dungeons the port drew the minimap's tiles outside its box (up and to the left, at a place that
+  moved with Ryu), and the box showed only Ryu's glow. Navi_trans (0x1f07f0) draws the tiles with XYOFFSET_1 moved, to
+  (1808, 1856) at X010 instead of the draw environment's (1792, 1936). That puts them in the box under its SCISSOR
+  (frame 372..491, 154..209). The port took the screen's origin from the current XYOFFSET_1, which toVertex had just
+  subtracted, so the move cancelled out. The origin is now the draw environment's (`kFrameXyoffset`). The game's
+  packets set XYOFFSET_1 back to it each frame before the 3D.
+- **The battles' move range and the characters' shadows, as the GS draws them** (2026-12-06; same comparison). The
+  port drew the move range as a solid, bright green ring over everything. Its shadows were a flattened half-disc about
+  5 lines below the feet. PCSX2 draws the ring faint, hidden where the floor is in front, and draws the shadows as round
+  blobs under the feet. Both are drawn the same way. Context 2 draws a closed volume into the shadows' buffer (FBP
+  0xc8), tested GEQUAL against the scene's depth, adding 0x80 with **COLCLAMP 0**. A pass is then applied to the frame:
+  the ring as a full-screen sprite modulated green and added, each shadow as a sprite subtracted with FIX 0x1f. Three
+  things were wrong in the port:
+  - ZBUF_2 was 0. The draw environment sets ZBUF_2 to the scene's Z (block 0xa8): Set_triple_buff calls
+    sceGsSetDefDrawEnv and sceGsSetDefDrawEnv2 with the same arguments, and sceGsPutDrawEnv is native and not read.
+    The game's packets never set ZBUF_2. `Gs::zbuf` now starts at the environment's value, so these passes are tested
+    against the scene (`Material::frameDepth`).
+  - The wrap was not emulated. 0x80 + 0x80 wraps to 0, so a pixel stays lit only where the volume's surfaces passed
+    an odd number of times: where the volume meets the floor. This is a stencil shadow's parity. Clamped, every
+    surface was lit. While COLCLAMP is 0 and the buffer only ever holds 0 or 0x80, the add is drawn as Cs − Cd, which
+    gives the same sum. COLCLAMP is part of the batch key.
+  - The buffer was read at the wrong scale. It is drawn at 512 × 224 (context 2's SCISSOR) but sampled with TEX0's
+    512 × 256, so its UVs are scaled by the size it was drawn at (`Gs::shadowW/H`).
+
+  Leg 08's ring frames went from a blurred difference of 7–11 to 2.3–4.6 against PCSX2. Every other frame improved a
+  little too (the shadows). The shadows' colour now matches PCSX2's to 2–3 levels. The game state is byte-identical to
+  before (all 633 state hashes).
+- **The battles' entry: the field zoomed, blurred and faded** (2026-12-06; same comparison, leg 08's second battle).
+  PCSX2 shows the field zooming in, blurring and fading to black over about 36 frames while the battle loads. The port
+  showed black with only the effect's red lights. From the entry on, the game no longer draws the field. Each frame:
+  - a sprite copies the last picture over the whole frame. Its texture is the frame buffer drawn the frame before
+    (TEX0 at block 0x0000 / 0x0700 / 0x0e00, CT24, 512 × 256), with UVs a little inside it: the zoom.
+  - a local-to-local transfer copies the frame so far into block 0x1900 (the shadows' buffer's place), and two sprites
+    read it back over the frame, offset: an eighth of each pixel mixed with its neighbour (the blur).
+  - a flat sprite (0x80, 0, 0) blends at FIX 1: on the GS, floor((Cs − Cd) / 128) + Cd, a byte off a pixel a frame
+    (the fade).
+
+  The port fixes, in order:
+  - The copy sprite's texture was never uploaded, so it was skipped. A texture at another display buffer's block now
+    reads the renderer's previous picture (`Material::kPreviousFrame`), with V scaled from 256 lines to the frame's 224.
+  - The transfer only moved GS memory, which does not hold the renderer's frame. A copy of a display buffer into block
+    0x1900 is now the renderer's own copy into the shadows' image: the frame so far when the source is the buffer being
+    drawn, the previous picture otherwise.
+  - In the GPU's rounding the FIX 1 pass added a byte of red a frame, so the field turned red. It is drawn as the GS's
+    step instead: one byte subtracted.
+
+  Against PCSX2's pictures of the same frames (replay frames 10236–10300, every 4): the zoom, the blur and the neutral
+  fade are there. PCSX2's blur is softer, and its fade about half as fast. Both are
+  black by frame 10284, when the battle loads.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).

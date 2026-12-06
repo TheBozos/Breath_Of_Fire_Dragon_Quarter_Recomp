@@ -57,7 +57,7 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|---|
 | <img src="docs/screenshots/tunnel_battle.png" width="420"> | <img src="docs/screenshots/x036_lift.png" width="420"> |
 
-| A catwalk battle in X014, ended turn by turn by the bot | Down to −1019 m (X085) |
+| A catwalk battle in X010, ended turn by turn by the bot | Down to −1019 m (X085) |
 |---|---|
 | <img src="docs/screenshots/catwalk_battle.png" width="420"> | <img src="docs/screenshots/x085_lift.png" width="420"> |
 
@@ -220,6 +220,12 @@ The ending: from a quick save at the Geovator after Elyon, PCSX2 played by a bot
 | PCSX2 / the port: the ending |
 |---|
 | <img src="docs/screenshots/pcsx2_vs_port_ending.png" width="640"> |
+
+Route legs replayed frame by frame in both (`pcsx2_seeded.py --replay --lockstep --game-pad`, pictures of the same
+frames with `--shots`): LowSector and X010's two battles end in the same game state, every battle change identical.
+Their pictures led to four fixes, each checked against PCSX2's picture of the same frame: the battles' move range
+(faint, hidden where the floor is in front), the characters' shadows (round, under the feet), the minimap's tiles in
+their box, and the battles' entry (the field zoomed, blurred and faded).
 
 ## Status
 

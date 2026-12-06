@@ -168,6 +168,9 @@ namespace bofdq::gs
         // The shadows' buffer: FBP 0xc8 (block 0x1900), the renderer's auxiliary image 1.
         constexpr uint32_t kShadowPage = 0xc8;
         constexpr uint8_t kShadowImage = 1;
+        // XYOFFSET as the draw environment sets it (sceGsPutDrawEnv: native, not read): the 512 x 224 frame's origin,
+        // (2048 - 256, 2048 - 112).
+        constexpr uint64_t kFrameXyoffset = static_cast<uint64_t>(1792 * 16) | static_cast<uint64_t>(1936 * 16) << 32;
 
         struct GsVertex
         {
@@ -178,13 +181,18 @@ namespace bofdq::gs
         struct Gs
         {
             uint64_t prim = 0;
-            uint64_t tex0[2] = {}, tex1[2] = {}, clamp[2] = {}, alpha[2] = {}, test[2] = {}, zbuf[2] = {}, frame[2] = {};
-            // XYOFFSET as the draw environment sets it (sceGsPutDrawEnv: native, not read): the 512 x 224 frame's origin,
-            // (2048 - 256, 2048 - 112).
-            uint64_t xyoffset[2] = {static_cast<uint64_t>(1792 * 16) | static_cast<uint64_t>(1936 * 16) << 32,
-                                    static_cast<uint64_t>(1792 * 16) | static_cast<uint64_t>(1936 * 16) << 32};
+            uint64_t tex0[2] = {}, tex1[2] = {}, clamp[2] = {}, alpha[2] = {}, test[2] = {}, frame[2] = {};
+            // ZBUF as the draw environment sets it (Set_triple_buff: sceGsSetDefDrawEnv and sceGsSetDefDrawEnv2 with the
+            // same arguments, sent by sceGsPutDrawEnv, native, not read): both contexts' Z at block 0xa8, the scene's.
+            // The game's packets set ZBUF_1 again; ZBUF_2 they never do (the shadows' and the move range's passes into
+            // the shadows' buffer, context 2, test the scene's depth with it).
+            uint64_t zbuf[2] = {0xa8, 0xa8};
+            // XYOFFSET as the game's packets last set it (from the draw environment's)
+            uint64_t xyoffset[2] = {kFrameXyoffset, kFrameXyoffset};
             uint64_t scissor[2] = {0x01bf0000027f0000ull, 0x01bf0000027f0000ull};
             uint64_t fogcol = 0, texa = 0, prmodecont = 1, prmode = 0;
+            uint32_t colclamp = 1; // COLCLAMP: 1 clamps the blend to 0..255, 0 keeps its low 8 bits
+            bool byteStep = false; // the open batch is a flat FIX 1 pass drawn as a byte off each pixel (openBatch)
             uint64_t bitbltbuf = 0, trxpos = 0, trxreg = 0;
             std::vector<uint8_t> image;
             bool imaging = false;
@@ -214,6 +222,9 @@ namespace bofdq::gs
             // The batch draws into the shadows' buffer (its pixels, targetW x targetH, put over the screen's space).
             bool toTarget = false;
             float targetW = 512, targetH = 256;
+            // The size the shadows' buffer was last drawn at (its renderer image's): a read of it with TEX0's own size
+            // (512 x 256) is put in those texels (drawn at 512 x 224 by context 2's SCISSOR, read at 512 x 256).
+            float shadowW = 512, shadowH = 256;
             uint32_t frameZbp = 0xa8; // ZBUF's ZBP as the draws into the shown frames last set it
             std::shared_ptr<const bozo::render::Texture> texture;
             std::vector<Vertex> batch;
@@ -340,9 +351,12 @@ namespace bofdq::gs
         // The game draws a 512 x 224 frame (set_dbuff_sub: field-height buffers, Shift_triple_buff; the scissor ends at
         // x 511), which the display stretches to the whole screen with its lines doubled: the screen is that frame, the
         // window draws it at its size.
+        // Its origin is the draw environment's XYOFFSET_1 (sceGsPutDrawEnv's, native: Gs::xyoffset's start), not the
+        // register as the game's packets last set it: Navi_trans moves XYOFFSET_1 for the minimap's tiles (their place in
+        // its box, following Ryu), which toVertex then subtracts from the vertices like the GS.
         bozo::render::Screen s;
-        s.originX = static_cast<float>(g_gs.xyoffset[0] & 0xffff) / 16.0f;
-        s.originY = static_cast<float>((g_gs.xyoffset[0] >> 32) & 0xffff) / 16.0f;
+        s.originX = static_cast<float>(kFrameXyoffset & 0xffff) / 16.0f;
+        s.originY = static_cast<float>((kFrameXyoffset >> 32) & 0xffff) / 16.0f;
         s.width = 512.0f;
         s.height = 224.0f;
         return s;
@@ -350,9 +364,10 @@ namespace bofdq::gs
 
     namespace
     {
+        uint64_t g_frames = 0; // the frames presented (BOFDQ_DRAW_AT counts them)
         // The frame so far copied whole into one of the renderer's images (its own size: the frame's), at this place of
         // the frame's draws: the memory card's picture (bofdq_scshot.cpp), taken before the frame's fade is drawn.
-        PendingDraw frameCopy(uint8_t image)
+        PendingDraw frameCopy(uint8_t image, uint8_t source = 0)
         {
             const bozo::render::Screen s = screen();
             Material m;
@@ -362,7 +377,7 @@ namespace bofdq::gs
             m.blend = Material::Blend::Opaque;
             m.target = image;
             m.fromFrame = 1;
-            m.source = 0;
+            m.source = source;
             m.nearest = true;
             const float xy[6][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1}};
             std::vector<Vertex> v(6);
@@ -489,7 +504,7 @@ namespace bofdq::gs
             imageCut(); // (the texels it may read)
             const int c = context();
             const uint64_t attr = attributes();
-            const uint64_t key[11] = {(attr & 0x7f8) | static_cast<uint64_t>(gs.path) << 32, gs.tex0[c], gs.tex1[c], gs.clamp[c], gs.alpha[c], gs.test[c], gs.zbuf[c],
+            const uint64_t key[11] = {(attr & 0x7f8) | static_cast<uint64_t>(gs.path) << 32 | static_cast<uint64_t>(gs.colclamp) << 40, gs.tex0[c], gs.tex1[c], gs.clamp[c], gs.alpha[c], gs.test[c], gs.zbuf[c],
                                       gs.fogcol, gs.frame[c], gs.scissor[c], gs.xyoffset[c]};
             if (gs.batchOpen && std::equal(key, key + 11, gs.batchKey))
                 return;
@@ -514,8 +529,23 @@ namespace bofdq::gs
                                                : Material::TextureFunction::Modulate;
                 m.textureAlpha = (tex0 >> 34 & 1u) != 0;
                 const bool shadows = (tex0 & 0x3fffu) == kShadowPage * 32u && gs.shadowDrawn;
-                gs.texture = shadows ? nullptr : bofdq::tex::fromTex0(tex0);
-                if (!gs.texture && !shadows) // (the shadows' buffer: the renderer's image)
+                // Another of the three frame buffers read whole: the picture shown last. The battles' entry (the field
+                // zoomed in, blurred and faded to black while the battle loads): the field is no longer drawn, each
+                // frame starts from the last one, copied with a sprite whose texture is the buffer drawn the frame before
+                // (TEX0 at its block, 512 x 256 CT24; its UVs a little inside the picture: the zoom), then blurred and
+                // dimmed (the shadows' buffer's block below, a byte step). Not uploaded, it was skipped: the screen went
+                // black but for the effect's lights.
+                const uint32_t tbp = static_cast<uint32_t>(tex0 & 0x3fffu);
+                const uint32_t fbp = static_cast<uint32_t>(gs.frame[c] & 0x1ffu) * 32u;
+                const bool shown = (tbp == 0x0000u || tbp == 0x0700u || tbp == 0x0e00u) && tbp != fbp &&
+                                   (fbp == 0x0000u || fbp == 0x0700u || fbp == 0x0e00u);
+                gs.texture = shadows || shown ? nullptr : bofdq::tex::fromTex0(tex0);
+                if (shown)
+                {
+                    m.fromFrame = 1;
+                    m.source = Material::kPreviousFrame;
+                }
+                if (!gs.texture && !shadows && !shown) // (the shadows' buffer, the last picture: the renderer's images)
                 {
                     ++gs.missingTextures;
                     gs.skip = true; // not uploaded (a frame buffer read back, or texels sent another way): not drawn yet
@@ -542,6 +572,11 @@ namespace bofdq::gs
                     };
                     bounds(wms, static_cast<uint32_t>(cl >> 4 & 0x3ff), static_cast<uint32_t>(cl >> 14 & 0x3ff), tw, m.uvBounds[0], m.uvBounds[2]);
                     bounds(wmt, static_cast<uint32_t>(cl >> 24 & 0x3ff), static_cast<uint32_t>(cl >> 34 & 0x3ff), th, m.uvBounds[1], m.uvBounds[3]);
+                    if (shown) // (in the last picture's UVs: toVertex)
+                    {
+                        m.uvBounds[0] *= tw / 512.0f, m.uvBounds[2] *= tw / 512.0f;
+                        m.uvBounds[1] *= th / 224.0f, m.uvBounds[3] *= th / 224.0f;
+                    }
                 }
                 if ((wms == 3 || wmt == 3) && gs.texture)
                 {
@@ -559,9 +594,35 @@ namespace bofdq::gs
                 m.blendC = (a >> 4) & 3;
                 m.blendD = (a >> 6) & 3;
                 m.blendFix = static_cast<uint8_t>(a >> 32);
+                // COLCLAMP 0: the GS keeps the blend's low 8 bits. The shadows' and the battles' move range's passes
+                // into the shadows' buffer (context 2) add 0x80 (Cs x FIX 0x80 + Cd) onto the cleared buffer that way, a
+                // closed volume tested against the scene's depth: 0x80 + 0x80 wraps to 0, so a pixel stays lit only where
+                // the volume's surfaces passed an odd number of times, where it meets the floor (a stencil shadow's
+                // parity). Clamped, every surface lit (the ring a whole bright cylinder, twice PCSX2's green). With the
+                // buffer only ever 0 or 0x80 there, Cs - Cd (A Cs, B Cd, C FIX 0x80, D 0) is the same sum.
+                if (gs.colclamp == 0 && m.blendA == 0 && m.blendB == 2 && m.blendC == 2 && m.blendD == 1 && m.blendFix == 0x80)
+                {
+                    m.blendB = 1;
+                    m.blendD = 2;
+                }
+                // (Cs - Cd) x FIX 1 + Cd, flat: on the GS floor((Cs - Cd) / 128) + Cd, a byte off each pixel a pass (the
+                // battles' entry fades the field this way, a pass a frame: PCSX2's picture loses about a byte a frame,
+                // all channels, to black). In the GPU's rounding the same pass adds a byte where Cs is the brighter
+                // (the entry's red sprite, 0x80 0 0: the field went red, a byte of red a frame). Drawn as the GS's step:
+                // Cd - 1 (Cs one byte, subtracted: toVertex).
+                gs.byteStep = !tme && m.blendA == 0 && m.blendB == 1 && m.blendC == 2 && m.blendD == 1 && m.blendFix == 1;
+                if (gs.byteStep)
+                {
+                    m.blendA = 2;
+                    m.blendB = 0;
+                    m.blendFix = 0x80;
+                }
             }
             else
+            {
                 m.blend = Material::Blend::Opaque;
+                gs.byteStep = false;
+            }
             const uint64_t test = gs.test[c];
             if (test & 1u)
             {
@@ -591,6 +652,8 @@ namespace bofdq::gs
                     gs.shadowDrawn = true;
                     gs.targetW = static_cast<float>(((sc >> 16) & 0x7ff) + 1);
                     gs.targetH = static_cast<float>(((sc >> 48) & 0x7ff) + 1);
+                    gs.shadowW = gs.targetW;
+                    gs.shadowH = gs.targetH;
                     m.target = kShadowImage;
                     m.targetWidth = static_cast<uint16_t>(gs.targetW);
                     m.targetHeight = static_cast<uint16_t>(gs.targetH);
@@ -618,13 +681,14 @@ namespace bofdq::gs
             m.depthGreater = ztst == 3;
             m.depthWrite = zte && ((gs.zbuf[c] >> 32) & 1u) == 0;
             // A draw into the shadows' buffer at the frame's size that tests the frame's own Z buffer (ZBUF's ZBP the
-            // frame draws': the opening's light shafts, GEQUAL, then added over the frame at 1/8) is not drawn, as
-            // PCSX2 shows it: its picture has no trace of the shafts, even over the far walls where the registers say
-            // they pass. (In the image's own empty depth they passed everywhere and came out white; tested against the
-            // frame's depth, the renderer's frameDepth, a faint glow stayed on the far walls.)
-            if (gs.toTarget && m.depthTest && (gs.zbuf[c] & 0x1ffu) == gs.frameZbp && gs.targetW == 512.0f &&
-                gs.targetH == 224.0f)
-                gs.skip = true;
+            // frame draws') is tested against the scene's depth (the renderer's frameDepth), as on the GS: the
+            // characters' shadows and the battles' move range (context 2, GEQUAL: the floor in front hides the ring's
+            // far side), the opening's light shafts (the room in front hides them). In the image's own empty depth they
+            // passed everywhere (the ring whole and bright, the shafts white).
+            m.frameDepth = gs.toTarget && m.depthTest && (gs.zbuf[c] & 0x1ffu) == gs.frameZbp && gs.targetW == 512.0f &&
+                           gs.targetH == 224.0f;
+            if (m.frameDepth)
+                m.targetWidth = m.targetHeight = 0; // (the renderer's image then takes the frame's size, as its depth)
             // AFAIL (TEST bits 12-13): 1 FB_ONLY and 3 RGB_ONLY keep a failing pixel's colour, so the test decides only
             // its depth (the name entry screen's clear: alpha 0 against "alpha >= 0x80", every pixel written black).
             const uint32_t afail = static_cast<uint32_t>(test >> 12) & 3u;
@@ -690,7 +754,7 @@ namespace bofdq::gs
             v.x += s.originX;
             v.y += s.originY;
             v.z = g.z;
-            v.rgba = g.rgba;
+            v.rgba = gs.byteStep ? (g.rgba & 0xff000000u) | 0x010101u : g.rgba; // (a byte step: Cs one byte, subtracted)
             v.fog = g.fog / 255.0f;
             if ((attributes() >> 8) & 1) // FST: UV in texels
             {
@@ -706,6 +770,22 @@ namespace bofdq::gs
                 v.u = g.s / q;
                 v.v = g.t / q;
                 v.q = q;
+            }
+            if (gs.material.fromFrame && gs.material.source == kShadowImage)
+            {
+                // The shadows' buffer read with TEX0's size: its texels over the image as it was drawn.
+                const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
+                const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
+                v.u *= tw / gs.shadowW;
+                v.v *= th / gs.shadowH;
+            }
+            else if (gs.material.fromFrame && gs.material.source == Material::kPreviousFrame)
+            {
+                // The last picture (512 x 224) read with TEX0's size.
+                const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
+                const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
+                v.u *= tw / 512.0f;
+                v.v *= th / 224.0f;
             }
             return v;
         }
@@ -993,6 +1073,7 @@ namespace bofdq::gs
             case 0x1b: gs.prmode = value; break;
             case 0x3b: gs.texa = value; bofdq::tex::setTexa(value); break;
             case 0x3d: gs.fogcol = value; break;
+            case 0x46: gs.colclamp = static_cast<uint32_t>(value & 1u); break;
             case 0x40: gs.scissor[0] = value; break;
             case 0x41: gs.scissor[1] = value; break;
             case 0x42: gs.alpha[0] = value; break;
@@ -1012,11 +1093,31 @@ namespace bofdq::gs
                 gs.imaging = (value & 3) == 0;
                 if ((value & 3) == 2)
                     flush(); // (as an upload: the draws before it used the old texels)
+                if ((value & 3) == 2)
+                {
+                    // A frame buffer copied whole into the shadows' buffer's block (CT32, 512 x 224): the battles' entry
+                    // copies the frame so far there, then reads it back over the frame, offset, as an eighth of each
+                    // pixel (its blur). The frame is the renderer's, not in the GS memory: the copy is the renderer's
+                    // own (the frame so far, or the last picture from another buffer) into the shadows' image.
+                    const uint32_t sbp = static_cast<uint32_t>(gs.bitbltbuf) & 0x3fffu;
+                    const uint32_t dbp = static_cast<uint32_t>(gs.bitbltbuf >> 32) & 0x3fffu;
+                    const uint32_t spsm = static_cast<uint32_t>(gs.bitbltbuf >> 24) & 0x3fu;
+                    const uint32_t w = static_cast<uint32_t>(gs.trxreg) & 0xfffu, h = static_cast<uint32_t>(gs.trxreg >> 32) & 0xfffu;
+                    if (dbp == kShadowPage * 32u && spsm == 0 && (sbp == 0x0000u || sbp == 0x0700u || sbp == 0x0e00u) &&
+                        (gs.trxpos & 0x07ff07ff07ff07ffull) == 0 && w == 512 && h == 224)
+                    {
+                        const uint32_t target = static_cast<uint32_t>(gs.frame[0] & 0x1ffu) * 32u;
+                        g_pending.push_back(frameCopy(kShadowImage, sbp == target ? 0 : Material::kPreviousFrame));
+                        gs.shadowDrawn = true;
+                        gs.shadowW = 512.0f;
+                        gs.shadowH = 224.0f;
+                    }
+                }
                 if ((value & 3) == 2 && !bofdq::tex::copyLocal(gs.bitbltbuf, gs.trxpos, gs.trxreg) && trace())
                     std::printf("[bofdq:gs] local->local bitbltbuf %016llx trxpos %016llx trxreg %016llx not made\n",
                                 (unsigned long long)gs.bitbltbuf, (unsigned long long)gs.trxpos, (unsigned long long)gs.trxreg);
                 break;
-            default: break; // TEXFLUSH, MIPTBP, DIMX, DTHE, COLCLAMP, PABE, FBA, SIGNAL, FINISH, LABEL...
+            default: break; // TEXFLUSH, MIPTBP, DIMX, DTHE, PABE, FBA, SIGNAL, FINISH, LABEL...
             }
         }
 
@@ -1260,7 +1361,6 @@ namespace bofdq::gs
         }
 
         bool g_open = false;
-        uint64_t g_frames = 0;
 
         // sceGsSyncV(mode): the frame the game sent is published, then the frame ends (BozoEngine's sceGsSyncV gives the
         // field's parity).
@@ -1368,7 +1468,7 @@ namespace bofdq::gs
                 static const bool verts = std::getenv("BOFDQ_DRAW_VERTS") != nullptr;
                 if (verts)
                     for (const Vertex &v : d.vertices)
-                        std::printf("[bofdq:draw]   (%.2f, %.2f, %.0f) uv %.4f %.4f q %.3f rgba %08x\n", v.x, v.y, v.z, v.u, v.v, v.q, v.rgba);
+                        std::printf("[bofdq:draw]   (%.2f, %.2f, %.0f) uv %.4f %.4f q %.3f rgba %08x fog %.3f%s\n", v.x, v.y, v.z, v.u, v.v, v.q, v.rgba, v.fog, d.material.fog ? " (FGE)" : "");
             }
         // BOFDQ_SKIP_DRAWS=a-b[,c-d]: the frame's draws a..b (1-based, as BOFDQ_DRAW_AT lists them) left out: what each
         // pass contributes.
