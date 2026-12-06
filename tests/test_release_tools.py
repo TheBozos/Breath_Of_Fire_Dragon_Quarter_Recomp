@@ -242,6 +242,22 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn('/BozoEngine/', (ROOT / '.gitignore').read_text(encoding='utf-8').splitlines())
 
 
+    def test_launcher_names_files_the_pinned_engine_has(self):
+        # The launcher compiles a few of the engine's files itself; a pin bump past a move breaks the release (the PNG
+        # writer left runtime/app/png.cpp for runtime/render/png_write.cpp in BozoEngine 0.7.13; DC_Recomp's 0.8.3).
+        pin = json.loads((ROOT / 'cmake/bozo_engine.json').read_text(encoding='utf-8'))
+        engine = ROOT / 'BozoEngine'
+        if not (engine / '.release').is_file():
+            self.skipTest('BozoEngine not fetched (cmake -P cmake/bozo_engine_fetch.cmake)')
+        self.assertEqual((engine / '.release').read_text(encoding='utf-8').split(), [pin['version'], pin['sha256']])
+        text = (ROOT / 'launcher/CMakeLists.txt').read_text(encoding='utf-8')
+        named = re.findall(r'\$\{LAUNCHER_BOZO_DIR\}/([A-Za-z0-9_./-]+)', text)
+        self.assertTrue(named)
+        for path in named:
+            self.assertTrue((engine / path).exists(), path)
+        # A CMake project name is one word (the rename to "Dragon Quarter" once split it).
+        self.assertRegex(text, r'(?m)^project\([A-Za-z0-9_]+ ')
+
     def test_release_rejects_game_executables(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'bad.zip'
