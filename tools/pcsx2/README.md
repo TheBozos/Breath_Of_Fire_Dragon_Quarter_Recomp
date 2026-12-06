@@ -83,6 +83,8 @@ python tools/pcsx2/compare_replay.py port.log pcsx2.log
 ```
 
 `BOFDQ_BOT_RECORD_DUMP=DIR:N,...` (the port) and `--dump DIR N...` write the save work and main's globals at frames N.
+`--shots DIR N...` saves PCSX2's picture of replay frames N (DIR/pcsx2_NNNNNN.png, 640 x 480, taken while the lockstep
+holds the game in frame N's vblank wait); the port's `--capture-frame F` gives its own at F = the sync's frame + N.
 
 **A leg with its battles** (route leg 08, X010 to the X036 lift, cheats off: `tools/bot/s5x_replay.bot` from the X010
 quick save above): the same commands with `--sync 1174.8 451.25`, the record cut to its first 19000 frames (the third

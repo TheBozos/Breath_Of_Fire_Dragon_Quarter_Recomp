@@ -475,6 +475,9 @@ SV_DIR, PARTICLE_NO = 0x2bb224, 0x2bb138
 HOLD_MAX = 30  # (--replay: the most frames a battle's change waits for, or skips to, the port's)
 
 
+SHOT_HOLD = 0.1  # (--shots: seconds frame N is held before its picture: a few vblanks shown)
+
+
 def fnv32(data):
     h = 0x811c9dc5
     for b in data:
@@ -511,6 +514,7 @@ class Replay(Seeded):
         # (the port's battle changes and ends so far after each frame N: line N - 1's sixth column, when there is one)
         self.marks = [None] + [int(r[5]) if len(r) > 5 else None for r in rows]
         self.sync, self.n, self.waited, self.loads = sync, None, 0, []
+        self.shots_dir, self.shots_at, self.shoot = None, set(), None
         self.ends, self.held = 0, 0
 
     def try_touch(self):
@@ -580,6 +584,13 @@ class Replay(Seeded):
                 g[a - GLOBALS: a - GLOBALS + size] = bytes(size)
             self.log(f'state {n}: save {fnv32(self.p.read_bytes(SAVE_WORK, SAVE_WORK_SIZE)):08x} '
                      f'globals {fnv32(g):08x} sv_dir {sv_dir:08x} particles {particles} people{people}')
+        if self.shots_dir and n in self.shots_at:
+            # --shots: PCSX2's picture of frame N, taken while the lockstep holds the game in frame N's vblank wait
+            # (the vblanks go on meanwhile and show what frame N drew); the step held SHOT_HOLD s for it.
+            time.sleep(SHOT_HOLD)
+            im = self.shoot()
+            if im is not None:
+                im.save(os.path.join(self.shots_dir, f'pcsx2_{n:06d}.png'))
         if self.dump_dir and n in self.dump_at:
             with open(os.path.join(self.dump_dir, f'pcsx2_{n}.bin'), 'wb') as f:
                 f.write(self.p.read_bytes(SAVE_WORK, SAVE_WORK_SIZE) + self.p.read_bytes(GLOBALS, GLOBALS_SIZE))
@@ -650,6 +661,8 @@ def main():
                     help="each step after the sync held a random 0 to MS ms (seeded): the frames' vblanks shaken")
     ap.add_argument('--stall', nargs='+', metavar=('MS', 'N'),
                     help="MS N...: the step of frames N held MS ms (with --lockstep: the game spins in the pin's wait)")
+    ap.add_argument('--shots', nargs='+', metavar=('DIR', 'N'),
+                    help="DIR N...: with --replay, PCSX2's picture of replay frames N (DIR/pcsx2_NNNNNN.png, 640 x 480)")
     ap.add_argument('--dump', nargs='+', metavar=('DIR', 'N'), help='DIR N...: the battle memory at changes N (DUMP_REGIONS)')
     a = ap.parse_args()
     if a.replay and not (a.sync and a.lockstep and a.game_pad and not a.no_game_pin):
@@ -737,6 +750,15 @@ def main():
                         bot.stall_ms, bot.stall_at = int(a.stall[0]), {int(n) for n in a.stall[1:]}
                     if a.dump:
                         bot.dump_dir, bot.dump_at = a.dump[0], {int(n) for n in a.dump[1:]}
+                    if a.shots and a.replay:
+                        os.makedirs(a.shots[0], exist_ok=True)
+                        bot.shots_dir, bot.shots_at = a.shots[0], {int(n) for n in a.shots[1:]}
+
+                        def shoot():
+                            h = window_of(proc.pid)
+                            im = grab(h) if h else None
+                            return picture(im) if im is not None and im.size[1] >= 100 else None
+                        bot.shoot = shoot
                     bot.touch = (int(a.touch[0]), a.touch[1], a.touch[2]) if a.touch else None
                     bot.fix = a.fix
                     if not a.no_game_pin:
