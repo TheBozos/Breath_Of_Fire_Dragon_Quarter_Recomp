@@ -255,13 +255,88 @@ namespace bofdq::tex
                     for (uint32_t x = 0; x < p.w && i < pixels; ++x, ++i)
                         writePixel(p.psm, p.dbp, bw, p.x + x, p.y + y, read(i));
             };
-            switch (bpp)
+            // The four formats the game sends, a block at a time: the block's address once per run of texels across it,
+            // the column table inside it, its page marked changed once (the battles send about 300,000 texels a frame,
+            // most of them the same again: a texel at a time it took over a millisecond of the drawing's 16.7).
+            // block(x, y): the block's first unit (word, halfword, byte or nibble), masked; width: its width in texels.
+            auto blocks = [&](uint32_t width, auto block, auto column, auto word, auto store, auto read)
             {
-            case 4: rows([&](uint64_t i) { return static_cast<uint32_t>(src[i / 2] >> ((i & 1) * 4)) & 15u; }); break;
-            case 8: rows([&](uint64_t i) { return static_cast<uint32_t>(src[i]); }); break;
-            case 16: rows([&](uint64_t i) { uint16_t h; std::memcpy(&h, src + i * 2, 2); return static_cast<uint32_t>(h); }); break;
-            case 24: rows([&](uint64_t i) { return static_cast<uint32_t>(src[i * 3] | src[i * 3 + 1] << 8 | src[i * 3 + 2] << 16); }); break;
-            default: rows([&](uint64_t i) { uint32_t v; std::memcpy(&v, src + i * 4, 4); return v; }); break;
+                uint64_t i = 0;
+                for (uint32_t y = 0; i < pixels; ++y)
+                {
+                    const uint32_t Y = p.y + y;
+                    for (uint32_t x = 0; x < p.w && i < pixels;)
+                    {
+                        const uint32_t X = p.x + x;
+                        const uint32_t run = static_cast<uint32_t>(
+                            std::min<uint64_t>(std::min<uint32_t>(width - (X & (width - 1)), p.w - x), pixels - i));
+                        const uint32_t base = block(X, Y);
+                        bool changed = false;
+                        for (uint32_t k = 0; k < run; ++k, ++i)
+                            changed |= store(base + column(X + k, Y), read(i));
+                        if (changed)
+                            touch(word(base));
+                        x += run;
+                    }
+                }
+            };
+            const auto read4 = [&](uint64_t i) { return static_cast<uint32_t>(src[i / 2] >> ((i & 1) * 4)) & 15u; };
+            const auto read8 = [&](uint64_t i) { return static_cast<uint32_t>(src[i]); };
+            const auto read16 = [&](uint64_t i) { uint16_t h; std::memcpy(&h, src + i * 2, 2); return static_cast<uint32_t>(h); };
+            const auto read32 = [&](uint64_t i) { uint32_t v; std::memcpy(&v, src + i * 4, 4); return v; };
+            const uint32_t bp = p.dbp, bw8 = (bw + 1) >> 1;
+            switch (p.psm)
+            {
+            case 0x00:
+                blocks(8, [&](uint32_t x, uint32_t y) {
+                    return ((bp + ((y >> 5) * bw << 5) + ((x >> 6) << 5) + kBlock32[(y >> 3) & 3][(x >> 3) & 7]) << 6) & 0xfffffu; },
+                    [](uint32_t x, uint32_t y) { return static_cast<uint32_t>(kColumn32[y & 7][x & 7]); },
+                    [](uint32_t a) { return a; },
+                    [](uint32_t a, uint32_t v) { if (g_mem[a] == v) return false; g_mem[a] = v; return true; }, read32);
+                break;
+            case 0x02:
+                blocks(16, [&](uint32_t x, uint32_t y) {
+                    return ((bp + ((y >> 6) * bw << 5) + ((x >> 6) << 5) + kBlock16[(y >> 3) & 7][(x >> 4) & 3]) << 7) & 0x1fffffu; },
+                    [](uint32_t x, uint32_t y) { return static_cast<uint32_t>(kColumn16[y & 7][x & 15]); },
+                    [](uint32_t a) { return a >> 1; },
+                    [](uint32_t a, uint32_t v) {
+                        uint16_t &h = mem16()[a];
+                        if (h == static_cast<uint16_t>(v)) return false;
+                        h = static_cast<uint16_t>(v);
+                        return true; }, read16);
+                break;
+            case 0x13:
+                blocks(16, [&](uint32_t x, uint32_t y) {
+                    return ((bp + ((y >> 6) * bw8 << 5) + ((x >> 7) << 5) + kBlock32[(y >> 4) & 3][(x >> 4) & 7]) << 8) & 0x3fffffu; },
+                    [](uint32_t x, uint32_t y) { return static_cast<uint32_t>(kColumn8[y & 15][x & 15]); },
+                    [](uint32_t a) { return a >> 2; },
+                    [](uint32_t a, uint32_t v) {
+                        uint8_t &b = memBytes()[a];
+                        if (b == static_cast<uint8_t>(v)) return false;
+                        b = static_cast<uint8_t>(v);
+                        return true; }, read8);
+                break;
+            case 0x14:
+                blocks(32, [&](uint32_t x, uint32_t y) {
+                    return ((bp + ((y >> 7) * bw8 << 5) + ((x >> 7) << 5) + kBlock16[(y >> 4) & 7][(x >> 5) & 3]) << 9) & 0x7fffffu; },
+                    [](uint32_t x, uint32_t y) { return static_cast<uint32_t>(kColumn4[y & 15][x & 31]); },
+                    [](uint32_t a) { return a >> 3; },
+                    [](uint32_t a, uint32_t v) {
+                        uint8_t &b = memBytes()[a >> 1];
+                        const uint8_t n = (a & 1) ? static_cast<uint8_t>((b & 0x0fu) | (v << 4)) : static_cast<uint8_t>((b & 0xf0u) | (v & 0x0fu));
+                        if (b == n) return false;
+                        b = n;
+                        return true; }, read4);
+                break;
+            default: // the others a texel at a time
+                switch (bpp)
+                {
+                case 4: rows(read4); break;
+                case 8: rows(read8); break;
+                case 16: rows(read16); break;
+                case 24: rows([&](uint64_t i) { return static_cast<uint32_t>(src[i * 3] | src[i * 3 + 1] << 8 | src[i * 3 + 2] << 16); }); break;
+                default: rows(read32); break;
+                }
             }
             ++g_generation;
             if (trace())

@@ -218,6 +218,13 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   2 s (58-60 and dips before); the game thread now about 12% busy, the drawing thread about 79%. The same draws (every
   vertex, `BOFDQ_DRAW_VERTS`) at frames 3300, 4400 and 5500 and the same RAM as the build before, threaded or not; a
   save from the camp menu (r54's state, its picture read back from the renderer) writes the same card threaded or not.
+- **Battles' uploads a block at a time** (2026-12-06; a play test saw frame drops in battle): the battles send their
+  textures again every frame, 16-24 uploads, 280,000-400,000 texels (PSMT8 256 x 256 and 64 x 64, PSMT4 64 x 64, the
+  palettes in PSMCT32 / PSMCT16), and the drawing thread took 12-17.7 ms on 2,076 frames of route leg 08 (s5x from
+  s5t_tutorial, three battles; a temporary timer per frame), at the window's 16.7 ms budget. Those four formats are now
+  written a block at a time (the block's address once per run of texels across it, the column table inside, its page
+  marked changed once): 329 frames over 12 ms, 2 over 16.7 (11 before); the window's pictures over 20 ms on the leg
+  135 -> 37. The texture store, the RAM and every vertex at a battle frame (4693 after the load) are the same as before.
 - **Dotted details: a flat pass and a textured pass a depth step apart** (2026-12-06; Ryu's barcode tattoos flickering
   in the first cutscene, an officer's accessories at Zeno's briefing): the game draws its small details in two passes over
   the same triangles, a flat one that writes only alpha and Z (FBMSK keeps RGB, Q 1), then the texture (STQ, GEQUAL,
