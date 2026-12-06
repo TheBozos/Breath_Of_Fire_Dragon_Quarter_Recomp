@@ -23,6 +23,32 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 > |---|---|
 > | `SLUS_204.99` | `9f50a4f7919a6baf981a196f66c17b4bb4d2cae3` |
 
+## For players (Windows)
+
+Download **`Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-bozo.zip`** from
+[Releases](https://github.com/TheBozos/Breath_Of_Fire_Dragon_Quarter_Recomp/releases/latest), check its `.sha256`, and
+extract it to a writable folder such as `D:\Games\Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo` (not Program Files).
+Open **Dragon Quarter Launcher.exe**, select your own USA disc image (`.iso` or `.bin`/`.cue`), click **Prepare the
+game**, then **Play**. Preparation runs locally with the bundled offline tools (a compiler, CMake, Python, FFmpeg); no
+developer software is needed, and it can be cancelled and resumed. The launcher is in English and French.
+
+You need Windows 10 version 1903 or newer (or Windows 11), an AVX2/FMA CPU, OpenGL 3.3 and about **10 GB free**.
+Only the unmodified `SLUS-20499` disc is supported (its executable is verified). The unsigned launcher may trigger
+Windows SmartScreen. Game files and generated game code are never distributed.
+
+The game's own **Options** (on the title screen, or START then Options in the camp menu) turn with **L1 / R1** to the
+port's pages, drawn like the game's and driven by the pad: **Video** (display mode, widescreen, frame rate, render
+scale, anti-aliasing), **Cheats** (infinite HP / AP, one-hit kills, the D-Counter frozen or reset), **Warp** (any area
+by the game's name), **Items** and **Quit Game**. On the keyboard: F5 / F7 save and load a save state, F11 full screen,
+F12 a screenshot, ` (held) fast forward, F2 the controls' bindings. The memory cards, settings and save states are kept
+in `%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp` and survive launcher updates. See [CHANGELOG.md](CHANGELOG.md)
+for what each release changes.
+
+**RecompLauncher.** Releases carry a [`recomplauncher.json`](recomplauncher.json), so
+[RecompLauncher](https://recomplauncher.com) can install the port, check your disc, prepare the game with the same
+build, show the video settings on the game's page and back up the memory cards. A game set up there keeps its saves,
+settings and logs in its own `recompdata` folder: copy `mc0` across to bring saves from Dragon Quarter Launcher.
+
 ## Screenshots
 
 | The Capcom logo | The main menu |
@@ -258,7 +284,7 @@ picture of both legs as close to PCSX2 or closer.
 | In the game's own Options (title and camp menu, L1 / R1): Video settings, Cheats (and the D-Counter's reset), Warp (the game's area names), Items, Quit Game: no window needed | ✅ |
 | The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector, the gas trap, BioCorp Labs, the cold levels, the Storage ambush, Asimov and Zeno, the Industrial Zone and Tantra, MidSector, the Old Trade Sector, Trinity HQ (Mebeth, Nina's ward, the first key), Lifeline and rebuilt Bosch, TopSector, Power One and Deamoned (the second key), Centre, Cupid and Yezuit (the four Regents' keys), the Cemetery's seal, the Geovator, Elyon, Bosch, Chetyre (D-Breath), the ending and the credits: the whole story, as 81 legs in `tools/bot/route/` | ✅ |
 | Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |
-| Memory-card saves | ⏳ |
+| Memory-card saves: the cards kept in the user folder (mc0, mc1); a save loaded by Continue after a restart still to check by hand | ⏳ |
 | Linux build | ⏳ |
 
 ## Building

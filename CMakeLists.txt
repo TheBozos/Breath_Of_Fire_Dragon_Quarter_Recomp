@@ -30,6 +30,7 @@ if(NOT BOZO_ENGINE_DIR OR BOZO_ENGINE_DIR STREQUAL "${CMAKE_SOURCE_DIR}/BozoEngi
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/cmake/bozo_engine.json")
 endif()
 option(BOFDQ_WINDOW "Build the SDL3 native game window (bofdq) next to bofdq-headless" ON)
+option(BOFDQ_GUI_SUBSYSTEM "bofdq.exe without a console window (the release's build, tools/bofdq_build.py)" OFF)
 set(BOZO_APP ${BOFDQ_WINDOW} CACHE BOOL "" FORCE)
 set(BOZO_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 # FFmpeg: the movies' MPEG-2 (BozoEngine's libmpeg). The minimal static build of scripts/build_ffmpeg.sh, handed to
@@ -198,6 +199,13 @@ if(BOFDQ_WINDOW)
     set_source_files_properties(runtime/app/bofdq.rc PROPERTIES OBJECT_DEPENDS
       "${CMAKE_SOURCE_DIR}/runtime/app/bofdq.ico;${CMAKE_SOURCE_DIR}/runtime/app/bofdq.manifest")
     target_sources(bofdq PRIVATE runtime/app/bofdq.rc)
+    if(BOFDQ_GUI_SUBSYSTEM)
+      # The release's build (tools/bofdq_build.py): no console, and static, so the game folder needs no compiler DLL.
+      set_target_properties(bofdq PROPERTIES WIN32_EXECUTABLE TRUE)
+      if(MINGW)
+        target_link_options(bofdq PRIVATE -static)
+      endif()
+    endif()
   endif()
   target_compile_definitions(bofdq PRIVATE BOFDQ_WITH_WINDOW BOFDQ_DEFAULT_ELF="${bofdq_prep}/bofdq.elf" BOFDQ_DEFAULT_ISO="${BOFDQ_ISO}")
   if(MINGW)

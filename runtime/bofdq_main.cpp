@@ -21,6 +21,11 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
 #ifdef BOFDQ_WITH_WINDOW
 #include "bozo/app/app.h"
 #include "bozo/app/audio_device.h"
@@ -30,6 +35,42 @@
 #endif
 
 void bofdqInstallCrashTrace(); // below: a crash's stack on stderr (the headless build)
+
+namespace
+{
+    // The folder of this executable ("" when unknown).
+    std::filesystem::path executableFolder()
+    {
+#ifdef _WIN32
+        std::wstring buffer(32768, L'\0');
+        const DWORD n = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+        if (n == 0 || n >= buffer.size())
+            return {};
+        buffer.resize(n);
+        return std::filesystem::path(buffer).parent_path();
+#else
+        std::error_code ec;
+        const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", ec);
+        return ec ? std::filesystem::path() : self.parent_path();
+#endif
+    }
+
+    // A game folder staged by tools/bofdq_build.py (the release's launcher builds it on the player's machine) holds what
+    // the build's absolute paths name in a developer's tree: the prepared ELF (bofdq.elf) and disc.iso beside the
+    // executable. Each is taken from there when present, so the folder can be moved; --elf and --iso still come first.
+    // Only a folder the stage step made (it writes bofdq_build.json): a developer's build folder is left as it is.
+    void useStagedFolder(bozo::host::FreeOptions &options)
+    {
+        const std::filesystem::path here = executableFolder();
+        std::error_code ec;
+        if (here.empty() || !std::filesystem::exists(here / "bofdq_build.json", ec))
+            return;
+        if (std::filesystem::exists(here / "bofdq.elf", ec))
+            options.elf = (here / "bofdq.elf").string();
+        if (std::filesystem::exists(here / "disc.iso", ec))
+            options.iso = (here / "disc.iso").string();
+    }
+} // namespace
 
 int main(int argc, char **argv)
 {
@@ -47,6 +88,7 @@ int main(int argc, char **argv)
 #endif
     options.elf = BOFDQ_DEFAULT_ELF;
     options.iso = BOFDQ_DEFAULT_ISO;
+    useStagedFolder(options); // (a release's game folder: bofdq.elf and disc.iso beside the executable)
     options.frames = window ? 0 : 600;
     options.printGameOutput = true;
     // CpEEInit_RpcClient busy-waits (CpEEWait, no syscall) for Capcom's sound driver to register its RPC servers before
@@ -116,6 +158,18 @@ int main(int argc, char **argv)
                      options.iso.c_str());
         return 2;
     }
+#ifdef BOFDQ_WITH_WINDOW
+    // The memory cards of a played game live in the user folder (%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp: mc0,
+    // mc1), so a save outlives the session without --card-dir (Onimusha's rule). Headless and scripted runs (a pad
+    // script, the story bot, a hidden window's captures) keep fresh cards in memory unless given --card-dir, so a test
+    // never touches the player's saves; BOFDQ_MEMORY_CARDS=1 keeps them in memory for a played game too.
+    if (window && !windowOptions.hidden && options.padScript.empty() && !std::getenv("BOFDQ_BOT") &&
+        options.cardDir.empty() && !std::getenv("BOFDQ_MEMORY_CARDS") && !bozo::app::userDirectory().empty())
+    {
+        options.cardDir = bozo::app::userDirectory().string();
+        std::printf("[bofdq] memory cards in %s\n", options.cardDir.c_str());
+    }
+#endif
     options.realTime = window;
     options.gameTag = "SLUS-20499"; // a save state loads only into Dragon Quarter
     bozo::host::FreeHost host(options);
