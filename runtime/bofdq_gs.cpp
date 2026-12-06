@@ -646,7 +646,10 @@ namespace bofdq::gs
         {
             openBatch();
             Gs &gs = g_gs;
-            if (pixelCorner() && gs.material.textured)
+            // Sprites only: a model's triangles each have their own gradients, so the shift differed on the two sides of
+            // a shared edge and the edge read texels from outside its patch of the texture (thin lines along the
+            // characters' necks and hair, dark gaps close up). A model's texture half a pixel off is not seen.
+            if (pixelCorner() && gs.material.textured && gs.inSprite)
                 cornerTexels(a, b, c);
             if (gs.spriteHeld && !gs.inSprite) // a triangle after a held sprite, in the same registers: not held
             {

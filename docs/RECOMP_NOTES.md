@@ -165,9 +165,12 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   renderer's UV bounds. REGION_REPEAT (u read as (u & MINU) | MAXU): the name entry's frames repeat a panel's middle
   columns across; the renderer does not sample that way, so the port makes the remapped texture.
 - **Pixel corner, sprite edges** (the HUD's thin lines): the GS covers a pixel x of a primitive for x0 <= x < x1 and
-  reads its texel at UV(x), the pixel's corner; the renderer at its centre (x + 0.5): each triangle's texture
+  reads its texel at UV(x), the pixel's corner; the renderer at its centre (x + 0.5): each sprite's texture
   coordinates (UV, or S, T and Q) go back half a pixel each way along their screen gradients (`cornerTexels`), so the
-  centre reads what the GS read at the corner. (The vertices used to move half a frame pixel instead. Magnified, that
+  centre reads what the GS read at the corner. Sprites only (2026-12-06): on the models each triangle has its own
+  gradients, so the shift differed on the two sides of a shared edge, and the edge read texels from outside its patch of
+  the texture (seen in a play test as dark gaps in Nina's hair and Ryu's, close up; thin blue and purple lines along
+  Ryu's neck and hair in the opening at 1080p). A model's texture half a frame pixel off does not show. (The vertices used to move half a frame pixel instead. Magnified, that
   left the picture's top rows and left columns to whatever reached past the screen's edge: at 1920 x 1080 a lit
   strip above a cutscene's black band and down its left side, the 3D scene under it; and a thin line under the main
   menu's items, the sprites' last half pixel.) The game's sprites give their UVs half a texel in (a portrait u 40.5..48.5 for texels
