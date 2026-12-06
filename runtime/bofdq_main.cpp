@@ -10,6 +10,7 @@
 #include "bofdq_bot.h"
 #include "bofdq_cheats.h"
 #include "bofdq_gs.h"
+#include "bofdq_menu.h"
 #include "bofdq_port.h"
 #include <algorithm>
 #include <chrono>
@@ -180,9 +181,24 @@ int main(int argc, char **argv)
                 last[k] = v;
             }
         }
+        // BOFDQ_RAM_AT=<frame> (+ BOFDQ_RAM_FILE, default bofdq_ram.bin): the game's 32 MB of RAM written out at that frame.
+        static const uint64_t ramAt = std::getenv("BOFDQ_RAM_AT") ? std::strtoull(std::getenv("BOFDQ_RAM_AT"), nullptr, 0) : 0;
+        if (ramAt && f == ramAt)
+        {
+            const char *name = std::getenv("BOFDQ_RAM_FILE") ? std::getenv("BOFDQ_RAM_FILE") : "bofdq_ram.bin";
+            if (FILE *out = std::fopen(name, "wb"))
+            {
+                std::fwrite(d.runtime().memory.ram(), 1, 32u << 20, out);
+                std::fclose(out);
+                std::printf("[bofdq] RAM at frame %llu written to %s\n", (unsigned long long)f, name);
+            }
+        }
         bofdq::bot::frame(d.runtime().memory.ram(), f, ctx ? ctx->pc : 0);
         bofdq::cheats::apply(d.runtime().memory.ram()); // the frame boundary: the game thread
         bofdq::scshot::frameEnd(d.runtime().memory.ram()); // the memory card's picture, once its frame is published
+        bofdq::menu::frame();
+        if (bofdq::menu::takeQuitRequest()) // the Quit Game page's answer
+            host.requestStop();
         pacer.frameEnd();
         if (f % 60 == 0)
             std::printf("[bofdq] frame=%llu pc=%x cycles=%llu\n", (unsigned long long)f, ctx->pc,
@@ -277,6 +293,9 @@ int main(int argc, char **argv)
         bozo::app::video::loadAtStartup(windowOptions.width, windowOptions.height);
         // Widescreen in the Video tab: the 3D views widened, their frames shown 16:9 with the 2D kept 4:3 (bofdq_gs.h).
         bozo::app::video::offerWidescreen(true);
+        // The Video page in the game's Options (runtime/bofdq_menu.h): the Video tab's settings, from the game's thread.
+        bofdq::menu::setAccess({[] { return bozo::app::video::shared(); },
+                                [](const bozo::app::video::Settings &s, bool save) { bozo::app::video::post(s, save); }});
         bofdq::gs::widescreenWanted = [] { return bozo::app::video::shared().applied.widescreen; };
         bofdq::gs::widescreenShown = [](bool wide) { bozo::app::setPictureAspect(wide ? 16.0f / 9.0f : 0.0f); };
         if (windowOptions.fullscreen)

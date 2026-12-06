@@ -286,8 +286,38 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   trace now prints each draw's CLAMP (`region`) and held rectangle (`bounds`): `clamp 0` alone was REPEAT or
   REGION_REPEAT.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
+- `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
+  that frame's end (a screen's state to read offline: the Options' window and task below).
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
   `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.
+
+## The port's pages in Options (runtime/bofdq_menu.cpp)
+
+- **Video, Cheats and Quit Game in the game's own Options screen** (2026-12-06; a play test: "the video options, the
+  cheats and a way to quit the game drawn directly in the game's options menus"). On the title's Options and the camp
+  menu's, L1 / R1 turn the page: Options (the game's), Video, Cheats, Quit. The pages are drawn by the game's own window
+  code, so they look like Options: its panels (`Window_disp`), its title sheet (`Window_title_sheet`), its font
+  (`Winprint_str`), its row highlight (`Light_csr_disp`) and value frames (`Waku_csr_disp`), its Information line.
+  The L1 / R1 icons by the title are the game's button glyphs, printed as Controls prints them (`03 02 11 66 00 04`
+  L1, `.. 68 ..` R1: colour 2, glyph, attribute 0x23); the page's title is white (attribute 3, the Information
+  line's). Video edits the Video tab's settings (`video::shared` / `video::post`: display, resolution, render scale,
+  anti-aliasing, texture filter, frame rate, widescreen), applied and kept in video.ini by its Apply row; Cheats
+  toggles infinite HP / AP, one-hit kills and the D-Counter lock (On / Off as Vibration's); Quit Game stops the
+  host at the frame's end. TRIANGLE goes back to Options; the screen reopens on Options.
+- The screen: Sub_config runs the config task (0x75d3f0: +8 the row, +0x14 the Information line's message id) from the
+  title's `Config` and the camp's `cmmd_config`. Its input is `config_prm_select` (0x26b8f0): up / down on the
+  repeating pad word 0x7fda20, decide / cancel (the masks at 0x7fd880 / 0x7fd882) on the pressed word 0x7fd9d0,
+  nothing while a fade runs (0x7fd80e), the row's message id from the table at 0x2b5af0 at its end. Its drawing is
+  `win02_config_trans0` (0x1b5900, the title's) or `win04_config_trans0` (0x1c7350, the camp's, the same code), each
+  frame twice: the window's +0xe picks the half (0 the panels and the text into the window's text buffer, 1 the
+  cursors); its +0x14 / +0x16 / +0x18 are x, y and width (0x5a, 7, 0x14c on both). The Information line prints
+  `Mess_adrs_get(the task's +0x14)`.
+- Overridden: `config_prm_select` (L1 / R1 turn the page; on Options the game's own input), the two drawings (on
+  Options the game's own and the L1 / R1 icons; else the page) and `Mess_adrs_get` (ids 0xef00 + n: the pages' help
+  lines; every other id the game's own). The strings live in RAM nothing uses, 0xf0000-0xfbfff (zero at the title and
+  in the field: between the kernel's and the ELF's). The overrides call the game's functions with ra the override's
+  own return address: should guest code leave in the middle (an event due), the call goes on from the dispatcher and
+  returns where the override would have, that drawing's rest skipped for one frame.
 
 ## Cheats (runtime/bofdq_cheats.cpp; the window's Cheats tab)
 

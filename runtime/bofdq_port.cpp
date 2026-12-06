@@ -5,6 +5,7 @@
 #include "bofdq_port.h"
 #include "bofdq_cheats.h"
 #include "bofdq_gs.h"
+#include "bofdq_menu.h"
 #include "bozo/ee/dispatcher.h"
 #include "bozo/recomp.h"
 
@@ -232,6 +233,7 @@ namespace bofdq
         r.registerFunction(0x103ea0, returnZero);
         bofdq::gs::install(r); // the frame's packets read natively, the textures, the frame boundary
         bofdq::scshot::install(r); // the memory card's picture (Mc_scshot_send_to_memory)
+        bofdq::menu::install(r); // the port's pages in the game's Options (Video, Cheats, Quit Game)
         r.nativeGraphics(&nativeInstruction);
     }
 } // namespace bofdq
