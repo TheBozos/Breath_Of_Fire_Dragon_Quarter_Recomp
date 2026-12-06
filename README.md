@@ -186,7 +186,8 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 | <img src="docs/screenshots/congratulations.png" width="420"> |
 
 All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation. Re-taken
-with the GS byte arithmetic (2026-12-06), but for the first battle and the zombie hound, from earlier builds.
+with the GS byte arithmetic (2026-12-06); on BozoEngine 0.7.32 the title, the first battle (a Kermit's, by the warp and the bot's
+`clear`, no cheats) and the zombies' battle (the PCSX2 comparison's quick save, below).
 
 ## Compared with PCSX2
 
