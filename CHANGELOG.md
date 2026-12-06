@@ -6,10 +6,11 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [0.1.0] - 2026-12-06
 
-The first release: *Breath of Fire: Dragon Quarter* (USA, SLUS-20499) as a native Windows program, built on your PC from your own disc by Dragon Quarter Launcher.
+The first release: *Breath of Fire: Dragon Quarter* (USA, SLUS-20499) as a native Windows and Linux program, built on your PC from your own disc by Dragon Quarter Launcher.
 
 ### Added
 - **Dragon Quarter Launcher**: pick your disc image (checked against the USA dump), **Prepare the game** builds it once on your PC (the code, a C++ compiler and the tools come in the download's `kit\`; nothing of the game is in it), then **Play**. The launcher's Update button installs later releases. RecompLauncher can install and run it too (`recomplauncher.json`).
+- **A Linux download**, `Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-linux.tar.gz`: the same launcher for Linux (`dragon-quarter-launcher`), the code, the SDL3 and Dear ImGui sources and the same minimal FFmpeg as the Windows kit's, built for Linux. It builds the game with your system's compiler and Python; **Prepare the game** names the packages to install for your distribution when one is missing. Saves and settings are in `~/.local/share/bofdq-recomp`.
 - The whole game, from the Capcom logo to the credits: the opening movie, the title and main menu, the field in 3D (the VU1 programs translated to C++, shadows, outlines), battles, the camp menu, the D-Counter, the story to the ending.
 - **In the game's own Options** (on the title screen, or START then Options in the camp menu; L1 / R1 change the page):
   - **Video**: display mode, widescreen (the 3D widened to 16:9; the menus and the HUD stay 4:3), frame rate, render scale, anti-aliasing.
@@ -22,5 +23,5 @@ The first release: *Breath of Fire: Dragon Quarter* (USA, SLUS-20499) as a nativ
 
 ### Known limits
 - The whole story was played through by a scripted test player (with pathfinding, and the battles fought turn by turn); a full human playthrough with a controller is still to come.
-- Windows only for now: the Linux download is built by the release workflow but the port has not been run on Linux yet.
+- Linux was checked in WSL (Ubuntu 26.04): the launcher's release, preparing the game from the disc, and headless runs byte-identical to Windows (a 6,000-frame boot, a story leg with three battles), the same pictures in a window (Mesa); a desktop session with a real GPU, Wayland and sound is still to try.
 - Battles were compared against PCSX2 (the same seed gives the same turns, hits and damage), but not every area was.

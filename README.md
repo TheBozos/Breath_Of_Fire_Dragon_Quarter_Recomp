@@ -4,10 +4,10 @@
 
 # Breath_Of_Fire_Dragon_Quarter_Recomp
 
-**A native PC port of *Breath of Fire: Dragon Quarter* (NTSC-U, `SLUS-20499`), made by statically recompiling the game's PlayStation 2 code to C++. Windows first; Linux later.**<br>
+**A native PC port of *Breath of Fire: Dragon Quarter* (NTSC-U, `SLUS-20499`), made by statically recompiling the game's PlayStation 2 code to C++. Windows and Linux.**<br>
 Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own toolchain: the game's EE code recompiled to C++, every library and kernel call it makes answered by native code. No PS2 hardware model at any level: no GS, VU, VIF/GIF, DMA, IOP or SPU2.
 
-![Platform](https://img.shields.io/badge/platform-Windows%20(Linux%20later)-1b8cff)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-1b8cff)
 ![Compiler](https://img.shields.io/badge/compiler-GCC%20%7C%20Clang-1b8cff)
 ![Based on](https://img.shields.io/badge/based%20on-BozoEngine-17a35b)
 ![Status](https://img.shields.io/badge/status-new%20game-e0a100)
@@ -23,7 +23,7 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 > |---|---|
 > | `SLUS_204.99` | `9f50a4f7919a6baf981a196f66c17b4bb4d2cae3` |
 
-## For players (Windows)
+## For players (Windows and Linux)
 
 Download **`Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-bozo.zip`** from
 [Releases](https://github.com/TheBozos/Breath_Of_Fire_Dragon_Quarter_Recomp/releases/latest), check its `.sha256`, and
@@ -48,6 +48,22 @@ for what each release changes.
 [RecompLauncher](https://recomplauncher.com) can install the port, check your disc, prepare the game with the same
 build, show the video settings on the game's page and back up the memory cards. A game set up there keeps its saves,
 settings and logs in its own `recompdata` folder: copy `mc0` across to bring saves from Dragon Quarter Launcher.
+
+**Linux.** Download `Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-linux.tar.gz` and check it (`sha256sum`). It
+holds the same launcher (`dragon-quarter-launcher`), our code, the SDL3 and Dear ImGui sources and the same minimal
+FFmpeg as the Windows download, but no compiler: the game is built with your system's. Install GCC, CMake, Ninja,
+pkg-config, Python 3 and the X11 or Wayland, OpenGL and audio development files; on Debian or Ubuntu:
+
+```bash
+sudo apt install build-essential cmake ninja-build pkg-config python3 libx11-dev libxext-dev libxrandr-dev \
+  libxcursor-dev libxi-dev libxss-dev libxtst-dev libxfixes-dev libxkbcommon-dev libwayland-dev libdecor-0-dev \
+  libegl-dev libgl-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev
+```
+
+On Fedora, Arch or openSUSE, **Prepare the game** names the packages when one is missing. Then `tar xzf` it anywhere
+with about 10 GB free, run `Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo/dragon-quarter-launcher`, select your disc
+image, **Prepare the game** and **Play**. Saves and settings are in `~/.local/share/bofdq-recomp`; the Update button
+installs the next Linux release.
 
 ## Screenshots
 
@@ -285,7 +301,7 @@ picture of both legs as close to PCSX2 or closer.
 | The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector, the gas trap, BioCorp Labs, the cold levels, the Storage ambush, Asimov and Zeno, the Industrial Zone and Tantra, MidSector, the Old Trade Sector, Trinity HQ (Mebeth, Nina's ward, the first key), Lifeline and rebuilt Bosch, TopSector, Power One and Deamoned (the second key), Centre, Cupid and Yezuit (the four Regents' keys), the Cemetery's seal, the Geovator, Elyon, Bosch, Chetyre (D-Breath), the ending and the credits: the whole story, as 81 legs in `tools/bot/route/` | ✅ |
 | Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |
 | Memory-card saves: the cards kept in the user folder (mc0, mc1); a save loaded by Continue after a restart still to check by hand | ⏳ |
-| Linux build | ⏳ |
+| Linux: the Linux download builds from the disc with the system's compiler (Ubuntu 26.04 in WSL) and computes exactly what the Windows build does (a 6,000-frame boot, and route leg 08's 28,895 frames with three battles: the same RAM and save state, byte for byte); the window draws the same pictures (Mesa, llvmpipe); a desktop session with a real GPU and sound still to try | 🧪 |
 
 ## Building
 
@@ -309,6 +325,11 @@ The port builds on a [BozoEngine release](https://github.com/TheBozos/BozoEngine
 SHA-256 in `cmake/bozo_engine.json` and fetched into `BozoEngine/` the first time (`cmake -P cmake/bozo_engine_fetch.cmake`
 does it alone). To build on a BozoEngine checkout instead (engine work not released yet), set `BOZO_ENGINE_DIR` to it,
 in the environment and as `scripts/build_runtime.sh -DBOZO_ENGINE_DIR=<tree>`.
+
+On Linux, the same scripts in any shell (`scripts/build_ffmpeg.sh` builds the same FFmpeg as Windows', no assembly),
+or `python3 tools/bofdq_build.py --disc <image> --out build/linux --game build/linux/game`, which checks the
+prerequisites first and names the packages to install. Executables have no `.exe`; the user folder is
+`~/.local/share/bofdq-recomp`.
 
 See [docs/RECOMP_NOTES.md](docs/RECOMP_NOTES.md) for how the port is made and what each stage found.
 

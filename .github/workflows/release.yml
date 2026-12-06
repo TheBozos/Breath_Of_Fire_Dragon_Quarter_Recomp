@@ -4,8 +4,6 @@
 # The linux job makes Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-linux.tar.gz (folder Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo: the Linux launcher, the code,
 # the libraries' sources and the kit's FFmpeg built for Linux; make_release.py --linux) on the oldest supported Ubuntu,
 # so the launcher runs on older glibc. Then the build job makes the Windows zip and attaches both to the draft.
-# Dragon Quarter has not been built or run on Linux yet: the linux job runs only with the repository variable
-# BOFDQ_LINUX = on (Settings, Secrets and variables, Actions, Variables); without it the release is Windows only.
 name: Release
 
 on:
@@ -35,7 +33,7 @@ concurrency:
 
 jobs:
   linux:
-    if: github.event_name != 'release' && vars.BOFDQ_LINUX == 'on'
+    if: github.event_name != 'release'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
@@ -128,8 +126,7 @@ jobs:
           compression-level: 0
 
   build:
-    # After the linux job, or without it (skipped: BOFDQ_LINUX is not on).
-    if: github.event_name != 'release' && !cancelled() && (needs.linux.result == 'success' || needs.linux.result == 'skipped')
+    if: github.event_name != 'release'
     needs: linux
     runs-on: windows-latest
     timeout-minutes: 150
@@ -224,7 +221,6 @@ jobs:
             --work "$WORK/kit-work" $steps --only manifest
 
       - name: The Linux release (the linux job's), so the notes and the draft carry it
-        if: needs.linux.result == 'success'
         uses: actions/download-artifact@v4
         with:
           name: Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-linux

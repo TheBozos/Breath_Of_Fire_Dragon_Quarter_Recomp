@@ -17,10 +17,10 @@
 7. Commit on main (or merge the PR), wait for the checks, then tag the version (`v0.1.0`) on that commit and push the tag.
    A test build first: Actions, Release, Run workflow with no tag (version `0.0.0-test.<run>`, no draft).
 8. Wait for the version-tag release workflow; check the draft's player ZIP, checksum and toolchain source ZIP/checksum,
-   and, when the repository variable `BOFDQ_LINUX` is `on`, the Linux archive (`-linux.tar.gz`, the workflow's linux
-   job, `make_release.py --linux`) with `--verify-zip` and `sha256sum -c`. On Linux (Docker is enough), extract it,
-   prepare from the disc through `dragon-quarter-launcher --selftest` or `python3 source/tools/bofdq_build.py`, and play.
-   Dragon Quarter has not been built on Linux yet: leave the variable off until it has.
+   and the Linux archive (`-linux.tar.gz`, the workflow's linux job, `make_release.py --linux`) with `--verify-zip` and
+   `sha256sum -c`. On Linux (WSL or Docker is enough), extract it, prepare from the disc through
+   `dragon-quarter-launcher --selftest` or `python3 source/tools/bofdq_build.py`, and play. A headless boot
+   (`game/bofdq --headless --frames 6000 --dump-ram FILE`) gives the same RAM as the Windows build's.
    Publish after the player checks pass. Download the published artifacts, verify hashes and install outside the checkout.
 9. Confirm installed launcher `--version`, `source/release.ini`, game `built_from.ini` and release version agree.
    Record checked routes and remaining acceptance limits; do not claim a full story playthrough from smoke tests.

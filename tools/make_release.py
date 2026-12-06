@@ -905,9 +905,8 @@ class Release:
              % self.name) +
             ' For three years from this release we also provide it on request (GitHub issues).',
             '',
-            'Breath of Fire: Dragon Quarter © CAPCOM CO., LTD. 2001 (character Samanosuke Akechi by © Amuse / Fu Long '
-            'Production). An unofficial fan project by The Bozos (boubou666 & Arzaroth), not affiliated with or '
-            'endorsed by Capcom.', '']
+            'Breath of Fire: Dragon Quarter © CAPCOM CO., LTD. 2002. An unofficial fan project by The Bozos '
+            '(boubou666 & Arzaroth), not affiliated with or endorsed by Capcom.', '']
         write_text(os.path.join(self.out, 'RELEASE_NOTES.md'), '\n'.join(lines))
         log('  RELEASE_NOTES.md (the changelog section for %s, the hashes, the source offer)' % self.version)
 
@@ -1447,7 +1446,7 @@ Help
 
 Licences and source code: LICENSES\\ (SOURCES.txt says where every source is). Our code is MIT, and so is
 BozoEngine, the recompiler and runtime it is built on.
-Breath of Fire: Dragon Quarter (c) CAPCOM CO., LTD. 2001.
+Breath of Fire: Dragon Quarter (c) CAPCOM CO., LTD. 2002.
 An unofficial fan project, not affiliated with or endorsed by Capcom.
 
 [Français]
@@ -1500,7 +1499,7 @@ Aide
 
 Licences et code source : LICENSES\\ (SOURCES.txt indique où se trouve chaque source). Notre code est sous
 licence MIT, tout comme BozoEngine, le recompilateur et le moteur sur lesquels il repose.
-Breath of Fire: Dragon Quarter (c) CAPCOM CO., LTD. 2001.
+Breath of Fire: Dragon Quarter (c) CAPCOM CO., LTD. 2002.
 Un projet de fans non officiel, ni affilié ni approuvé par Capcom.
 
 Version {version}
@@ -1578,7 +1577,7 @@ Help
 
 Licences and source code: LICENSES/. Our code is MIT, and so is BozoEngine, the recompiler and runtime it is built
 on. FFmpeg (kit/ffmpeg) is LGPL-2.1-or-later, its source in kit/sources.
-Breath of Fire: Dragon Quarter (c) CAPCOM CO., LTD. 2001.
+Breath of Fire: Dragon Quarter (c) CAPCOM CO., LTD. 2002.
 An unofficial fan project, not affiliated with or endorsed by Capcom.
 
 Version {version}
