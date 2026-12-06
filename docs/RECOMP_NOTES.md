@@ -371,9 +371,20 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   - Sharpness 0.72, 0.34, 0.18, 0.10, 0.06, 0.03 against 0.45, 0.20, 0.11, 0.05, 0.03, 0.01.
   - The darks stay dark and the shapes stay to the last frame, with no grey wash.
   - A 4 × 4 ordered pattern was tried first: it left a ±1-level grain (sharpness stuck near 0.4).
-  - Still different: PCSX2's late frames smear more (longer zoom streaks, blockier areas), and its values sit on
-    steps 8 apart (3, 11, 19, 27). The game draws the effect in 32-bit (CT32 frame, CT24 / CT32 textures), so that
-    quantization is PCSX2's own. The game state is unchanged (the leg's record identical).
+  - The game state is unchanged (the leg's record identical).
+
+  Still different, and left as the PS2 draws it: PCSX2's late frames smear more. Fitting a Gaussian from each sampled
+  frame to the next near the centre (every 4 frames, 640 × 480), PCSX2 adds a sigma of about 4.4 px a step (3.2–5.6),
+  the port about 2. PCSX2's areas are also blocky, and its values sit on steps 8 apart (3, 11, 19, 27: 5 bits a
+  channel). The game's own draws give no such blur:
+  - the copy of the last picture is unscaled, read at the GS's pixel corner (each copy the mean of two texels);
+  - the blur sprite reads block 0x1900 zoomed in about 2% (UV 4.5–506.5 of 512, 1.5–221.5 of 224) and blends it at
+    FIX 0x70: 0.875 Cd + 0.125 Cs.
+  All of it is drawn in 32-bit (frame CT32, the copy's texture CT24, 0x1900's CT32). Block 0x1900, though, is FBP 0xc8,
+  the shadows' buffer the field draws as CT16S. PCSX2's texture cache likely still holds that 16-bit target and reads
+  the effect's copy through it: quantized, blocky and softened, and fed back at 12.5% a frame. That would give all
+  three differences. On a PS2 the 32-bit copy is exact, so the port keeps the game's blur. Note: the fade above is still
+  fitted to PCSX2's curve, which may carry some of the same effect (the GS's own arithmetic would turn the field red).
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).
