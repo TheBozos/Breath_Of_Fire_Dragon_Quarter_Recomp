@@ -333,12 +333,32 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   - The transfer only moved GS memory, which does not hold the renderer's frame. A copy of a display buffer into block
     0x1900 is now the renderer's own copy into the shadows' image: the frame so far when the source is the buffer being
     drawn, the previous picture otherwise.
-  - In the GPU's rounding the FIX 1 pass added a byte of red a frame, so the field turned red. It is drawn as the GS's
-    step instead: one byte subtracted.
+  - In the GPU's rounding the FIX 1 pass added a byte of red a frame, so the field turned red.
+  - Both copies were at the window's size, so each frame's blur softened by a window pixel, not by a GS one. They are
+    now copies at the GS's 512 × 224 (`frameCopy`'s gsSize; the previous picture goes to its own image,
+    `kShownImage`). The zoom's full-screen strip is read at the GS's pixel corner, as the sprites are: each copy is the
+    mean of two texels, as the GS's bilinear read gives.
+  - The fade. The GS's own rounding (floor) takes a byte off G and B a frame and leaves R, so the field would turn red.
+    PCSX2 does not show that: its field dims evenly to about a third over the 40 frames, and the dark parts settle. A
+    plain byte off every channel (the first fix) was black 8 frames early. The pass is now drawn as Cd × (1 − 6/128) a
+    frame. This was fitted to PCSX2's curve, not derived from the GS.
 
-  Against PCSX2's pictures of the same frames (replay frames 10236–10300, every 4): the zoom, the blur and the neutral
-  fade are there. PCSX2's blur is softer, and its fade about half as fast. Both are
-  black by frame 10284, when the battle loads.
+  Against PCSX2's pictures of the same frames (replay frames 10236–10300, every 4, leg 08's second battle; mean of R,
+  G, B, and sharpness = mean difference from a 2 px blur, at 640 × 480):
+
+  | frame | PCSX2 mean | port mean | PCSX2 sharpness | port sharpness | blurred difference (was) |
+  |---|---|---|---|---|---|
+  | 10244 | 21.4 | 23.2 | 1.64 | 1.71 | 2.2 (2.6) |
+  | 10248 | 18.2 | 18.9 | 0.45 | 0.70 | 3.0 (4.5) |
+  | 10252 | 16.1 | 15.4 | 0.20 | 0.31 | 3.7 (5.1) |
+  | 10256 | 14.6 | 13.0 | 0.11 | 0.14 | 3.8 (5.7) |
+  | 10260 | 13.0 | 11.4 | 0.05 | 0.06 | 3.5 (6.4) |
+  | 10268 | 10.4 | 10.0 | 0.01 | 0.00 | 2.9 (7.5) |
+  | 10276 | 8.5 | 9.8 | 0.00 | 0.00 | 2.5 (7.9) |
+
+  Both are black at 10288, when the battle loads. One difference remains, in the last 16 frames. The 8-bit target
+  rounds Cd × 122/128 back to Cd below about 10, so the port's field settles to an even grey near 10. PCSX2's keeps
+  its large shapes: the brights stay near 11 and the darks go dark.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).

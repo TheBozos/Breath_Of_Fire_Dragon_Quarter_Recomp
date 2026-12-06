@@ -168,6 +168,8 @@ namespace bofdq::gs
         // The shadows' buffer: FBP 0xc8 (block 0x1900), the renderer's auxiliary image 1.
         constexpr uint32_t kShadowPage = 0xc8;
         constexpr uint8_t kShadowImage = 1;
+        // The picture shown last, at the GS's size (the battles' entry reads it back each frame: Gs::shown).
+        constexpr uint8_t kShownImage = 3;
         // XYOFFSET as the draw environment sets it (sceGsPutDrawEnv: native, not read): the 512 x 224 frame's origin,
         // (2048 - 256, 2048 - 112).
         constexpr uint64_t kFrameXyoffset = static_cast<uint64_t>(1792 * 16) | static_cast<uint64_t>(1936 * 16) << 32;
@@ -192,7 +194,6 @@ namespace bofdq::gs
             uint64_t scissor[2] = {0x01bf0000027f0000ull, 0x01bf0000027f0000ull};
             uint64_t fogcol = 0, texa = 0, prmodecont = 1, prmode = 0;
             uint32_t colclamp = 1; // COLCLAMP: 1 clamps the blend to 0..255, 0 keeps its low 8 bits
-            bool byteStep = false; // the open batch is a flat FIX 1 pass drawn as a byte off each pixel (openBatch)
             uint64_t bitbltbuf = 0, trxpos = 0, trxreg = 0;
             std::vector<uint8_t> image;
             bool imaging = false;
@@ -367,7 +368,9 @@ namespace bofdq::gs
         uint64_t g_frames = 0; // the frames presented (BOFDQ_DRAW_AT counts them)
         // The frame so far copied whole into one of the renderer's images (its own size: the frame's), at this place of
         // the frame's draws: the memory card's picture (bofdq_scshot.cpp), taken before the frame's fade is drawn.
-        PendingDraw frameCopy(uint8_t image, uint8_t source = 0)
+        // gsSize: the image at the GS's 512 x 224 (a copy the game reads back filtered, as the GS filters it: each
+        // read softens by a GS pixel, not by one of the window's).
+        PendingDraw frameCopy(uint8_t image, uint8_t source = 0, bool gsSize = false)
         {
             const bozo::render::Screen s = screen();
             Material m;
@@ -379,6 +382,11 @@ namespace bofdq::gs
             m.fromFrame = 1;
             m.source = source;
             m.nearest = true;
+            if (gsSize)
+            {
+                m.targetWidth = 512;
+                m.targetHeight = 224;
+            }
             const float xy[6][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1}};
             std::vector<Vertex> v(6);
             for (size_t i = 0; i < 6; ++i)
@@ -542,8 +550,9 @@ namespace bofdq::gs
                 gs.texture = shadows || shown ? nullptr : bofdq::tex::fromTex0(tex0);
                 if (shown)
                 {
+                    g_pending.push_back(frameCopy(kShownImage, Material::kPreviousFrame, true));
                     m.fromFrame = 1;
-                    m.source = Material::kPreviousFrame;
+                    m.source = kShownImage;
                 }
                 if (!gs.texture && !shadows && !shown) // (the shadows' buffer, the last picture: the renderer's images)
                 {
@@ -605,24 +614,21 @@ namespace bofdq::gs
                     m.blendB = 1;
                     m.blendD = 2;
                 }
-                // (Cs - Cd) x FIX 1 + Cd, flat: on the GS floor((Cs - Cd) / 128) + Cd, a byte off each pixel a pass (the
-                // battles' entry fades the field this way, a pass a frame: PCSX2's picture loses about a byte a frame,
-                // all channels, to black). In the GPU's rounding the same pass adds a byte where Cs is the brighter
-                // (the entry's red sprite, 0x80 0 0: the field went red, a byte of red a frame). Drawn as the GS's step:
-                // Cd - 1 (Cs one byte, subtracted: toVertex).
-                gs.byteStep = !tme && m.blendA == 0 && m.blendB == 1 && m.blendC == 2 && m.blendD == 1 && m.blendFix == 1;
-                if (gs.byteStep)
+                // (Cs - Cd) x FIX 1 + Cd, flat: the battles' entry's fade, a pass a frame with its red sprite (0x80 0 0)
+                // between the zoomed copy of the last picture and the blur. Neither rounding reproduces what PCSX2
+                // shows: the GS's floor takes a byte off G and B a frame and leaves R (the field turns red); the GPU's
+                // rounding adds a byte of red a frame; a plain byte off every channel is black in 24 frames, where
+                // PCSX2's field dims to about a third over the entry's 40 frames, the dark parts settling (its mean 21,
+                // 18, 16, 14.5, 13, 12, 10, 9, 8.5, 7.5 every 4 frames, black at the 40th). Drawn as Cd x (1 - 6/128),
+                // fitted to that curve (24, 20, 16, 13, 12, 10.5, then 10).
+                if (!tme && m.blendA == 0 && m.blendB == 1 && m.blendC == 2 && m.blendD == 1 && m.blendFix == 1)
                 {
                     m.blendA = 2;
-                    m.blendB = 0;
-                    m.blendFix = 0x80;
+                    m.blendFix = 6;
                 }
             }
             else
-            {
                 m.blend = Material::Blend::Opaque;
-                gs.byteStep = false;
-            }
             const uint64_t test = gs.test[c];
             if (test & 1u)
             {
@@ -754,7 +760,7 @@ namespace bofdq::gs
             v.x += s.originX;
             v.y += s.originY;
             v.z = g.z;
-            v.rgba = gs.byteStep ? (g.rgba & 0xff000000u) | 0x010101u : g.rgba; // (a byte step: Cs one byte, subtracted)
+            v.rgba = g.rgba;
             v.fog = g.fog / 255.0f;
             if ((attributes() >> 8) & 1) // FST: UV in texels
             {
@@ -779,7 +785,7 @@ namespace bofdq::gs
                 v.u *= tw / gs.shadowW;
                 v.v *= th / gs.shadowH;
             }
-            else if (gs.material.fromFrame && gs.material.source == Material::kPreviousFrame)
+            else if (gs.material.fromFrame && gs.material.source == kShownImage)
             {
                 // The last picture (512 x 224) read with TEX0's size.
                 const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
@@ -832,7 +838,9 @@ namespace bofdq::gs
             // Sprites only: a model's triangles each have their own gradients, so the shift differed on the two sides of
             // a shared edge and the edge read texels from outside its patch of the texture (thin lines along the
             // characters' necks and hair, dark gaps close up). A model's texture half a pixel off is not seen.
-            if (pixelCorner() && gs.material.textured && gs.inSprite)
+            // The battles' entry's copy of the last picture is a full-screen strip (one gradient): read at the GS's corner
+            // too, each copy the mean of two texels across, as the GS reads it (its blur, a frame at a time).
+            if (pixelCorner() && gs.material.textured && (gs.inSprite || gs.material.source == kShownImage))
                 cornerTexels(a, b, c);
             if (gs.spriteHeld && !gs.inSprite) // a triangle after a held sprite, in the same registers: not held
             {
@@ -1107,7 +1115,7 @@ namespace bofdq::gs
                         (gs.trxpos & 0x07ff07ff07ff07ffull) == 0 && w == 512 && h == 224)
                     {
                         const uint32_t target = static_cast<uint32_t>(gs.frame[0] & 0x1ffu) * 32u;
-                        g_pending.push_back(frameCopy(kShadowImage, sbp == target ? 0 : Material::kPreviousFrame));
+                        g_pending.push_back(frameCopy(kShadowImage, sbp == target ? 0 : Material::kPreviousFrame, true));
                         gs.shadowDrawn = true;
                         gs.shadowW = 512.0f;
                         gs.shadowH = 224.0f;
