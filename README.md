@@ -185,28 +185,32 @@ Built on [BozoEngine](https://github.com/TheBozos/BozoEngine), The Bozos' own to
 |---|
 | <img src="docs/screenshots/congratulations.png" width="420"> |
 
-All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation.
+All from the native window (`bofdq --hidden --capture-frame`): recompiled code, native drawing, no emulation. Re-taken
+with the GS byte arithmetic (2026-12-06), but for the first battle and the zombie hound, from earlier builds.
 
 ## Compared with PCSX2
 
 The opening on the same input in PCSX2 and in the port (`tools/pcsx2/`): the boot's movie, the name entry, the
-scenes in Ranger HQ, Ryu's first control. Paired frame by frame by picture: a median difference of 3.6 / 255 over 497
-pairs, no colour or brightness shift (under 0.1 per channel), the port only sharper (960 x 720 against PCSX2's 1x).
+scenes in Ranger HQ, Ryu's first control. Each of PCSX2's 497 pictures paired with the port's closest (a picture every
+15 frames): a median difference of 1.8 / 255 (3.3 before the port's GS byte arithmetic, below), 400 pairs under 3, their
+mean colour within 0.35 per channel, the port only sharper (960 x 720 against PCSX2's 1x). One known difference: the
+title screen is 2 levels darker than in PCSX2 (its hardware and software renderers alike), as it was before.
 
 | PCSX2 / the port, side by side |
 |---|
 | <img src="docs/screenshots/pcsx2_vs_port.png" width="640"> |
 
 Later in the story, MidSector Mall (chapter 25), from a quick save the port made and PCSX2 loaded from its memory card:
-the load, a walk, the camp menu. The field matches to 1.2 - 3.2 / 255 (median 3.1 over 221 pairs), the HUD's slow
-pulse and the minimap's flashes included.
+the load, a walk, the camp menu: a median 2.3 / 255 over 221 pairs (3.1 before the GS arithmetic), the HUD's slow pulse
+and the minimap's flashes included.
 
 | PCSX2 / the port: MidSector Mall |
 |---|
 | <img src="docs/screenshots/pcsx2_vs_port_midsector.png" width="640"> |
 
 A battle, from a quick save in the Old Trade Sector beside a zombie hound, on the same inputs and no cheats: the same
-battle plays out (Worm-Men, their extra turn, Nina's magic list), its pictures matching to a median 5.8 / 255.
+battle plays out (Worm-Men, their extra turn, Nina's magic list), its 470 pictures matching to a median 2.1 / 255 (7.0
+before the move range, shadow and colour fixes below).
 
 | PCSX2 / the port: a battle in the Old Trade Sector |
 |---|
@@ -215,7 +219,7 @@ battle plays out (Worm-Men, their extra turn, Nina's magic list), its pictures m
 The ending: from a quick save at the Geovator after Elyon, PCSX2 played by a bot reading its memory through PINE
 (the port's own bot and cheats, `tools/pcsx2/pcsx2_bot.py`) through Bosch, Bosch bonded with a dragon and Chetyre
 (D-Breath), to the ending, the credits and "CONGRATULATIONS!". The ending's scenes and credits match to a median 6.1 /
-255 over 278 pairs (many at 0.3 - 2.3), the closing screen to 0.8.
+255 over 278 pairs (many at 0.3 - 2.3), the closing screen to 0.8 (2026-12-03; the port's half re-taken since).
 
 | PCSX2 / the port: the ending |
 |---|

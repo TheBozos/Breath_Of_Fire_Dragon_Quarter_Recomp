@@ -179,6 +179,17 @@ The opening, compared (2026-12-03): 497 pairs, median difference 3.6 / 255 (the 
 different frames of a movement); the 179 closest pairs differ in mean colour by under 0.1 per channel; the ID card
 matches to 1.0. The pictures are the same but for the port's resolution (960 x 720 against PCSX2's 1x).
 
+Re-checked (2026-12-06) with the port's GS byte arithmetic, against the same PCSX2 pictures (the port's side again:
+boot, `s0_intro`'s input, a fresh card, a picture every 15 frames; MidSector and the battle from untouched copies of
+their quick saves, a Temp Data being erased once loaded):
+- The opening: median 1.8 / 255 (3.3 for the same run without GS arithmetic; 3.1 with a picture every 25 / 90 frames as
+  before), 400 pairs under 3 (197 without), their mean colour within 0.35 per channel (R -0.3, G and B under 0.1). The
+  ID card +0.1. The title screen is 2 levels darker than PCSX2's, against its hardware and software renderers alike
+  (PCSX2 SW: `Renderer = 13`), with or without GS arithmetic (0.15 of it).
+- MidSector Mall: median 2.3 / 255 (3.1 before), 189 of 221 pairs closer.
+- The battle: median 2.1 / 255 over 470 pairs (7.0 before: the move range, the shadows and the colour since), 435 closer.
+- The ending: its PCSX2 pictures are no longer kept; only the side-by-side's port half was re-taken.
+
 ```
 cp <a card without the game's save> card.ps2
 VPAD_VIGEM_CLIENT=.../ViGEmClient.dll tools/pcsx2/with_card.sh card.ps2 -- python tools/pcsx2/pcsx2_capture.py out \
