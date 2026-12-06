@@ -367,6 +367,18 @@ namespace bofdq::gs
     namespace
     {
         uint64_t g_frames = 0; // the frames presented (BOFDQ_DRAW_AT counts them)
+        // Material::alphaWeightedFilter (BozoEngine PR #258, after 0.7.31), for the GIF's path 2: the game's 2D pictures (the
+        // title, the menus, the fonts), drawn at the GS's 512 x 224 texel for pixel (the title's logo and copyright from
+        // textures twice as tall: every other row read whole), so the GS gives each texel's own colour x alpha. Drawn
+        // larger, the port samples between texels, and their fading edges (an anti-aliased palette: colour and alpha
+        // falling together) multiplied after filtering lost light: the copyright 15 % darker than on PCSX2 (24.4 against
+        // 28.9; 28.85 weighted). Not the 3D (path 1): the GS filters those between texels itself (weighted, a lit
+        // locker's top went 15 levels over PCSX2's). Until the port's engine pin has it, filtered as before.
+        template <typename M> void alphaWeighted(M &m, bool on)
+        {
+            if constexpr (requires { m.alphaWeightedFilter; })
+                m.alphaWeightedFilter = on;
+        }
         // The frame so far copied whole into one of the renderer's images (its own size: the frame's), at this place of
         // the frame's draws: the memory card's picture (bofdq_scshot.cpp), taken before the frame's fade is drawn.
         // gsSize: the image at the GS's 512 x 224 (a copy the game reads back filtered, as the GS filters it: each
@@ -561,6 +573,7 @@ namespace bofdq::gs
                     gs.skip = true; // not uploaded (a frame buffer read back, or texels sent another way): not drawn yet
                 }
                 m.nearest = ((gs.tex1[c] >> 5) & 1u) == 0;
+                alphaWeighted(m, gs.path == 2);
                 const uint32_t wms = gs.clamp[c] & 3u, wmt = (gs.clamp[c] >> 2) & 3u;
                 m.clampU = wms == 1 || wms == 2;
                 m.clampV = wmt == 1 || wmt == 2;
@@ -1465,12 +1478,13 @@ namespace bofdq::gs
                 for (const Vertex &v : d.vertices)
                     x0 = std::min(x0, v.x), x1 = std::max(x1, v.x), y0 = std::min(y0, v.y), y1 = std::max(y1, v.y);
                 uint64_t alpha = 0;
+                uint32_t maxAlpha = 0;
                 if (d.texture)
                     for (uint32_t t : d.texture->rgba)
-                        alpha += t >> 24;
+                        alpha += t >> 24, maxAlpha = std::max(maxAlpha, t >> 24);
                 const Material &m = d.material;
                 std::printf("[bofdq:draw] %s tex0 %016llx gs %d abcd %d%d%d%d fix %02x atest %d/%d/%02x ztest %d zw %d mask %x "
-                            "near %d clamp %d%d region %llx bounds %.4f,%.4f-%.4f,%.4f fbp %x path %d spr %d clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu\n",
+                            "near %d clamp %d%d region %llx bounds %.4f,%.4f-%.4f,%.4f fbp %x path %d spr %d clip %.0f,%.0f-%.0f,%.0f: %zu vertices (%.1f,%.1f)-(%.1f,%.1f) z %.0f uv %.3f,%.3f rgba %08x; texture %ux%u mean alpha %llu max %02x\n",
                             m.textured ? "textured" : "flat", (unsigned long long)m.tex0, m.gsBlend ? 1 : 0, m.blendA, m.blendB,
                             m.blendC, m.blendD, m.blendFix, m.alphaTest ? 1 : 0, static_cast<int>(m.alphaFunc), m.alphaRef,
                             m.depthTest ? 1 : 0, m.depthWrite ? 1 : 0, m.colourMask, m.nearest ? 1 : 0, m.clampU ? 1 : 0, m.clampV ? 1 : 0, (unsigned long long)m.region, m.uvBounds[0], m.uvBounds[1], m.uvBounds[2], m.uvBounds[3],
@@ -1479,7 +1493,7 @@ namespace bofdq::gs
                             d.vertices.empty() ? 0.0f : d.vertices[0].u, d.vertices.empty() ? 0.0f : d.vertices[0].v,
                             d.vertices.empty() ? 0u : d.vertices[0].rgba, d.texture ? d.texture->width : 0,
                             d.texture ? d.texture->height : 0,
-                            (unsigned long long)(d.texture && !d.texture->rgba.empty() ? alpha / d.texture->rgba.size() : 0));
+                            (unsigned long long)(d.texture && !d.texture->rgba.empty() ? alpha / d.texture->rgba.size() : 0), maxAlpha);
                 static const bool verts = std::getenv("BOFDQ_DRAW_VERTS") != nullptr;
                 if (verts)
                     for (const Vertex &v : d.vertices)
@@ -1563,6 +1577,8 @@ namespace bofdq::gs
         // battles' entry keeps its red: the GS's copies and blur each lose their fraction (floor), so R dims 20 to 8 over
         // the entry as PCSX2's software renderer draws it. Against PCSX2, legs 05 and 08: every picture as close or
         // closer (blurred difference 2.14 to 1.24, 3.15 to 2.39).
+        // With it, an engine after 0.7.31 blends by an alpha above 0x80 (the title's logo: texels to 0xC8) as the GS does,
+        // (Cs - Cd) x As + Cd with As to 1.99, where the GPU's blender held it to 1.0 (the logo 10 levels dimmer).
         r.setGsArithmetic(true);
         r.beginFrame(screen());
         g_open = true;

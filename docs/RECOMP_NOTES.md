@@ -367,11 +367,34 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   Tried on the way, before the software renderer showed the GS's red: fades fitted to the hardware renderer's grey
   (Cd × (1 − 6/128) a frame, and with BozoEngine PR #255's `Material::blendDither`, a rounding threshold moving a
   frame). Not the GS's; dropped.
+- **The title screen, 2 levels darker than PCSX2's** (2026-12-06; the opening's frame 1035 against PCSX2's hardware and
+  software renderers, the same in both). The background matched; the logo (G 45.6 against 55.3) and the copyright
+  (24.4 against 28.9, the same at 640 × 480 as at 960 × 720) did not. The title is 9 path-2 draws at the GS's 512 × 224:
+  the background, the logo in two halves and its glow, the copyright in four strips, all ALPHA 0x44,
+  (Cs − Cd) × As + Cd. Two causes, both in how the engine blends:
+  - The logo's texture has alpha up to 0xC8. The GS reads As up to 0xFF (0xC8 is 1.56: the glow overshoots its texel);
+    the GPU's blender holds alpha to 1.0. Blended in the shader, as BozoEngine's GS blend does, the logo reads 96.5 /
+    55.1 / 42.2 against PCSX2's 96.1 / 55.3 / 42.9.
+  - The copyright's font is a 4-bit CSM2 palette whose colour falls with its alpha (an anti-aliased edge: (0,0,0,0)
+    up to white at 0x80). Its strips are 256 texels across 256 GS pixels and 16 rows onto 8 lines from V 79.5, so the
+    GS reads every other row whole: each pixel gets a texel's own colour × alpha. The port, drawing larger, samples
+    between texels and multiplies the filtered colour by the filtered alpha, which is darker wherever both fade
+    together. Point-sampled it read 28.5; filtered as colour × alpha, divided by the filtered alpha, 28.85.
+
+  The port sets `Material::alphaWeightedFilter` on path 2's draws (the 2D pictures: the title, the menus, the fonts),
+  not path 1's 3D, whose textures the GS filters between texels itself: weighted there, a lit locker in Ranger HQ went
+  15 levels over PCSX2's. The As above 0x80 blend comes with `setGsArithmetic`. Both are in BozoEngine PR #258
+  (after 0.7.31); the port asks for the flag with a `requires` check, so with the pinned engine nothing changes.
+  Against PCSX2, built against that branch: the title's pairs 2.2 → 0.7, the opening's median 1.8 → 1.6 (40 pairs
+  closer, 16 worse by 0.2 at most), MidSector 22 closer and the battle 125 closer (2 each worse by 0.1). The title is
+  then about 2 levels over PCSX2's in the logo: the GS reads every other row of its texture, the port all of them.
+  Only the title's 4 logo draws blend in the shader (none in the name entry or Ranger HQ's frames).
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).
 - `BOFDQ_GS_TRACE=1` (per 60 frames: sends, draws, triangles, missing textures, uploads, VU1 calls),
-  `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`), `BOFDQ_TEX_TRACE=1`, `BOFDQ_TEX_DUMP=<dir>`.
+  `BOFDQ_DRAW_AT=<frame>` (+ `BOFDQ_DRAW_VERTS=1`; each draw's texture's mean and highest alpha), `BOFDQ_TEX_TRACE=1`,
+  `BOFDQ_TEX_DUMP=<dir>` (alpha doubled, held to 255: the dump does not show alpha above 0x80).
 
 ## The port's pages in Options (runtime/bofdq_menu.cpp)
 

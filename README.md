@@ -194,7 +194,9 @@ The opening on the same input in PCSX2 and in the port (`tools/pcsx2/`): the boo
 scenes in Ranger HQ, Ryu's first control. Each of PCSX2's 497 pictures paired with the port's closest (a picture every
 15 frames): a median difference of 1.8 / 255 (3.3 before the port's GS byte arithmetic, below), 400 pairs under 3, their
 mean colour within 0.35 per channel, the port only sharper (960 x 720 against PCSX2's 1x). One known difference: the
-title screen is 2 levels darker than in PCSX2 (its hardware and software renderers alike), as it was before.
+title screen is 2 levels darker than in PCSX2 (its hardware and software renderers alike): the logo's alpha above 0x80
+and the copyright's font filtered at the port's size. BozoEngine PR #258 fixes both (the title's pairs 2.2 to 0.7, the
+opening's median 1.6), for the port's next engine pin (`docs/RECOMP_NOTES.md`).
 
 | PCSX2 / the port, side by side |
 |---|
