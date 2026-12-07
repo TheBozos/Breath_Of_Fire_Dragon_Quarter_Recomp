@@ -23,6 +23,7 @@
 
 #include "bofdq_cheats.h"
 #include "bofdq_functions.h"
+#include "bofdq_text.h"
 
 #include <algorithm>
 #include <atomic>
@@ -621,7 +622,8 @@ namespace bofdq::menu
                 ctx->pc = ctx->r[31].uw[0];
                 return;
             }
-            Mess_adrs_get_0x147d20(ram, ctx, rt);
+            Mess_adrs_get_0x147d20(ram, ctx, rt); // a leaf: it returns here, v0 the message
+            ctx->r[2].ud[0] = bofdq::text::translate(ram, static_cast<uint16_t>(id), ctx->r[2].uw[0]);
         }
 
         // A page drawn as the game draws Options. Returns false when guest code left (the override returns at once).

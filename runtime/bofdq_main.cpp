@@ -7,6 +7,7 @@
 #include "bozo/host/free_host.h"
 #include "bozo/port.h"
 #include "bofdq_functions.h"
+#include "bofdq_text.h"
 #include "bofdq_bot.h"
 #include "bofdq_cheats.h"
 #include "bofdq_gs.h"
@@ -171,6 +172,16 @@ int main(int argc, char **argv)
         std::printf("[bofdq] memory cards in %s\n", options.cardDir.c_str());
     }
 #endif
+    // Translations (runtime/bofdq_text.cpp): the files in the game's folder (translations/), then the user folder's,
+    // which replace their messages; the language is BOFDQ_LANGUAGE's for now ("" or "en": the game's English).
+    {
+        std::vector<std::filesystem::path> folders{executableFolder() / "translations"};
+#ifdef BOFDQ_WITH_WINDOW
+        if (!bozo::app::userDirectory().empty())
+            folders.push_back(bozo::app::userDirectory() / "translations");
+#endif
+        bofdq::text::configure(folders, "");
+    }
     options.realTime = window;
     options.gameTag = "SLUS-20499"; // a save state loads only into Dragon Quarter
     bozo::host::FreeHost host(options);
