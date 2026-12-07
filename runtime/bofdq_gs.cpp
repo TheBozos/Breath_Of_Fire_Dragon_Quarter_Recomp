@@ -367,6 +367,8 @@ namespace bofdq::gs
     namespace
     {
         uint64_t g_frames = 0; // the frames presented (BOFDQ_DRAW_AT counts them)
+        constexpr int kCopyPath = 4; // PendingDraw::path of a frame copy (frameCopy)
+
         // The frame so far copied whole into one of the renderer's images (its own size: the frame's), at this place of
         // the frame's draws: the memory card's picture (bofdq_scshot.cpp), taken before the frame's fade is drawn.
         // gsSize: the image at the GS's 512 x 224 (a copy the game reads back filtered, as the GS filters it: each
@@ -398,7 +400,10 @@ namespace bofdq::gs
                 v[i].v = xy[i][1];
                 v[i].rgba = 0x80808080u;
             }
-            return {{s.originX, s.originY, s.originX + s.width, s.originY + s.height}, m, std::move(v), nullptr};
+            // Asked for by the game's drawing (the shadows, the previous frame, the save's picture), not one of the
+            // port's own draws (path 0: a movie's, which keep a frame 4:3): the field's and the battles' every frame.
+            return {{s.originX, s.originY, s.originX + s.width, s.originY + s.height}, m, std::move(v), nullptr, 0,
+                    kCopyPath};
         }
 
         void flush()
