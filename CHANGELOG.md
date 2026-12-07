@@ -4,6 +4,11 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-07
+
+### Fixed
+- **Widescreen in the field and in battles.** With Video's widescreen on, only some cutscenes were shown 16:9: every frame that draws shadows (the field, the battles) stayed 4:3. They are now 16:9, the HUD at the screen's edges; the movies stay 4:3.
+
 ## [0.1.0] - 2026-12-07
 
 The first release: *Breath of Fire: Dragon Quarter* (USA, SLUS-20499) as a native Windows and Linux program, built on your PC from your own disc by Dragon Quarter Launcher.
