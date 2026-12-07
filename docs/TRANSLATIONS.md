@@ -7,16 +7,40 @@ The game's text can be shown in another language from translation files: UTF-8 J
 language is chosen with `BOFDQ_LANGUAGE=<key>` (`fr`, ...; unset or `en`: the game's English); a row in the game's
 Options is still to come.
 
+## The translations
+
+`translations/` has the whole game in French (`fr`), Italian (`it`), Spanish (`es`) and German (`de`): every
+message of the common text, the extra words and the 74 scenes (4,760 messages each; the rest are the same in every
+language: names, cries, numbers). They were made from the exported English in two passes: first the names (items,
+weapons, armor, shields, key items, skills, areas, status words), then the text, which uses those names as they are.
+Each message was checked against the English: the same codes in the same order (a message starting with a code
+starts with it too), the same number of boxes (`{02}`), no more lines a box than the English has, and no line wider
+in the font than the widest English line of its kind; a dialogue box its text outgrows takes a bigger style of
+the same look (below).
+
+Choices worth knowing when correcting them:
+
+- Stats: French PV/PA/ATT/DÉF/MAG/VIT/DÉP; Italian HP/AP/ATT/DIF/MAG/VEL/MOV; Spanish HP/AP/ATQ/DEF/MAG/VEL/MOV;
+  German keeps the English ones.
+- Names inserted by the game (`{17 ..}`, `{05 ..}`: an item, an enemy) are the translation's own names, but their
+  gender and plural are not known: sentences around them are worded to need neither where possible.
+- The ants' and fairies' speech keeps the English's `z` lisp and `yoo` in each language's own way.
+- Proper names stay (EndSector, BioCorp, Kokon-Horay, Telecorder, the ants' names, Origin as Elyon's title in
+  Italian and German).
+
 ## Getting the English text
 
-`BOFDQ_TEXT_EXPORT=<folder>` writes the game's text there as it is read, one file per block, ready to copy and
-translate:
+`python tools/bofdq_text_export.py game <folder>` writes the whole English text from the extracted disc
+(`scripts/extract_iso.sh`), one file per block, ready to copy and translate (5,225 messages):
 
-- `en_system.json`: the common text (about 1,700 messages): menus, items, weapons, armor, shields, key items,
-  skills, abilities, battle words, the areas' names. Written whole the first time any of it is read.
-- `en_scene_<CRC>.json`: one story scene's text (dialogue, signs), written whole when the scene is first read. Its
-  `notes` say the area it was first read in. Play (or let the story bot play) through the game to get every scene.
-- `en_extra.json`: a few words of a second block (HP, AP, ATK, ...), message by message.
+- `en_system.json`: the common text (1,683 messages): menus, items, weapons, armor, shields, key items, skills,
+  abilities, battle words, the areas' names.
+- `en_extra.json`: a second block's words (HP, AP, ATK, ..., 593 messages).
+- `en_scene_<CRC>.json`: one story scene's text (dialogue, signs; 74 scenes). Its `notes` name the areas it is
+  loaded in.
+
+`BOFDQ_TEXT_EXPORT=<folder>` writes the same files from the running game instead, as each block is read (the
+scenes' `notes` then name the area each was first read in).
 
 ## A file
 
@@ -30,25 +54,33 @@ translate:
   "author": "...",
   "files": {
     "system": { "9004": "Objet", "9009": "Fuir" },
-    "scene/CF421E71": { "0004": "{07 06 FF 7E}Je devais savoir..{02}si les hommes\nméritaient{02}de toucher le ciel\nà nouveau.." }
+    "scene/7829C51F": { "0004": "{07 06 FF 7E}Je devais savoir..{02}si les hommes\nméritaient{02}de toucher le ciel\nà nouveau.." }
   }
 }
 ```
 
 Files are named after the game's blocks of text: `system`, `extra`, and `scene/` plus the CRC-32 of the scene's
-text as the disc has it. A message's key is the game's id for it in 4 hex digits. A message left out stays in
-English.
+block up to its table's highest offset (where its last message starts; the table's spare slots point there). A
+message's key is the game's id for it in 4 hex digits. A message left out stays in English.
 
 What a message holds:
 
-- `\n`: the line's end (the game's 0x01). A box is narrow: keep the English line lengths, or shorter.
+- `\n`: the line's end (the game's 0x01). Lines are not wrapped: a line wider than its box runs out of it.
 - `{..}`: the game's codes in hex, a code with its parameters together. Keep them where the English has them (their
   meanings as far as seen in play, not all confirmed):
-  `{07 xx xx xx}` opens a speaker's box, `{13}` pauses, `{02}` turns to the next box, `{06 xx}` waits, `{0F xx}`
+  `{07 ss xx zz}` opens a box (below), `{13}` pauses, `{02}` turns to the next box, `{06 xx}` waits, `{0F xx}`
   ends a scene line, `{03 xx}`..`{04}` colours a word, `{16 00}` is Ryu's name, `{11 xx 00}` a button's picture.
 - Characters: the font has space to `z` (ASCII 0x20-0x7a, without `{` `|` `}` `~`). Accented letters are shown as
-  the nearest it has (`é` as `e`, `ç` as `c`, `œ` as `oe`, `«` `»` as `"`) until the font gains them; anything else
-  shows as `?`.
+  the nearest it has (`é` as `e`, `ç` as `c`, `œ` as `oe`, `« text »` as `"text"`, `¿` `¡` left out; in German
+  `ä` `ö` `ü` as `ae` `oe` `ue`) until the font gains them; anything else shows as `?`.
+
+A box's size is not the text's: it is its style `ss`, from a table (`default_kaiwa_init`, 0x28bfe0): widths 336,
+272, 208 and 144 (`ss` & 3 = 0..3) in heights 40, 30 and 20 (`ss` 0x00-0x03, 0x04-0x07, 0x08-0x0b; other families
+look different). `zz` places it: 0x78 and over centred (on a 512-wide screen), under it a grid (x = 80 + 32 × (zz
+mod 12)), with bit 0x80 over a character. A box holds about 0.84 of its width in the font's widths (the English: a
+208 box's lines up to about 175) and 1, 2 or 3 lines (heights 20, 30, 40). A translation whose text needs more
+can use a bigger style of the same family: the four translations do, where they need it and the box stays on the
+screen.
 
 ## What it does not reach yet
 

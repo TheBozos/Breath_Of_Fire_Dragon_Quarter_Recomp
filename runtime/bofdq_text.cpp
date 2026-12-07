@@ -8,9 +8,9 @@
 //           1 common phrases, 2 items, 3 weapons, 4 armor, 5 shields, 6 key items, 7 skills, 8 abilities, 9 battle,
 //           0xa the areas' names),
 //   0xbnnn-0xdnnn  a second block at 0x1160000 (0xb and 0xc: a u16 table offset at +4 and +8, 0xd: the table at +0).
-// A translation's files are named after them: "scene/1A2B3C4D" (the CRC-32 of the scene's table and text, the same
-// on every copy of the disc; the export notes the area it was first read in), "system", "extra"; a message's key is
-// its id in 4 hex digits.
+// A translation's files are named after them: "scene/1A2B3C4D" (the CRC-32 of the scene's block up to its table's
+// highest offset: the same on every copy of the disc; the export notes the area it was first read in), "system",
+// "extra"; a message's key is its id in 4 hex digits.
 //
 // The text: bytes 0x20-0x7a are the font's characters (Get_font_width has widths for those only); 0x01 is a line's
 // end; the other bytes below 0x20 are codes, some followed by parameters (any byte, a zero too: 0x11 x 0), e.g. 0x03 a
@@ -36,7 +36,7 @@ namespace bofdq::text
     namespace
     {
         constexpr uint32_t kAreaText = 0x1ead000, kCommonText = 0x1150000, kExtraText = 0x1160000;
-        constexpr uint32_t kArea = 0x76d380;                         // the area the game is in (u16: 0x0nnn X, 0x1nnn T)
+        constexpr uint32_t kArea = 0x76d380;                         // the area (u16: 0x0nnn X, 0x1nnn T)
         constexpr uint32_t kFingerprint = 0x200;                     // a scene's first bytes, to see it change
         constexpr uint32_t kArena = 0x20000, kArenaEnd = 0xf0000;     // RAM nothing uses (zero in the field, battles)
         constexpr uint32_t kRam = 0x2000000, kLongest = 0x2000;
@@ -114,8 +114,9 @@ namespace bofdq::text
             return ~c;
         }
 
-        // A table's messages: (index, start) of each one that begins a message (the table's first offset is its size;
-        // slots the game does not use point inside another's text and are left out). `end`: where the last one ends.
+        // A table's messages: (index, start) of each. Its first offset is its size; a scene's table has more slots
+        // than lines, the spare ones all at the block's end (its highest offset, held by several slots): left out.
+        // `end`: the table plus its highest offset, every byte of it the block's (what a scene's name is the CRC of).
         std::vector<std::pair<uint32_t, uint32_t>> entries(const uint8_t *ram, uint32_t table, uint32_t *end = nullptr)
         {
             std::vector<std::pair<uint32_t, uint32_t>> out;
@@ -124,23 +125,23 @@ namespace bofdq::text
             const uint32_t count = rd16(ram, table) / 2;
             if (count == 0 || count > 0x1000)
                 return out;
-            std::vector<std::pair<uint32_t, uint32_t>> spans; // start, end
+            uint32_t highest = 0, held = 0;
             for (uint32_t i = 0; i < count; ++i)
             {
-                const uint32_t at = table + rd16(ram, table + 2 * i);
-                spans.emplace_back(at, at + static_cast<uint32_t>(message(ram, at).size()) + 1);
+                const uint32_t o = rd16(ram, table + 2 * i);
+                if (o > highest)
+                    highest = o, held = 1;
+                else if (o == highest)
+                    ++held;
             }
-            uint32_t last = table + 2 * count;
             for (uint32_t i = 0; i < count; ++i)
             {
-                const uint32_t at = spans[i].first;
-                const bool inside = std::any_of(spans.begin(), spans.end(),
-                                                [&](const auto &s) { return s.first < at && at < s.second; });
-                if (!inside)
-                    out.emplace_back(i, at), last = std::max(last, spans[i].second);
+                const uint32_t o = rd16(ram, table + 2 * i);
+                if (o < highest || held == 1)
+                    out.emplace_back(i, table + o);
             }
             if (end)
-                *end = last;
+                *end = std::min(table + highest, kRam);
             return out;
         }
 
@@ -215,8 +216,8 @@ namespace bofdq::text
             if (it == messages.end())
                 messages[id] = text, g_changed.insert(file);
             else if (it->second != text && ++g_conflicts <= 20)
-                std::printf("[bofdq:text] %s %s: another text than before (the block changed in the area)\n", file.c_str(),
-                            id.c_str());
+                std::printf("[bofdq:text] %s %s: another text than before (the block changed in the area)\n",
+                            file.c_str(), id.c_str());
         }
 
         // A table's messages (its first offset: the table's size), each by its id.
@@ -249,7 +250,8 @@ namespace bofdq::text
                 std::string name = file;
                 std::replace(name.begin(), name.end(), '/', '_');
                 std::ofstream out(g_export / ("en_" + name + ".json"), std::ios::binary | std::ios::trunc);
-                out << "{\n  \"format\": \"bozo-translation-1\",\n  \"game\": \"SLUS-20499\",\n  \"language\": \"en\",\n"
+                out << "{\n  \"format\": \"bozo-translation-1\",\n  \"game\": \"SLUS-20499\",\n"
+                    << "  \"language\": \"en\",\n"
                     << "  \"name\": \"English\",\n";
                 if (const auto w = g_where.find(file); w != g_where.end())
                     out << "  \"notes\": " << jsonString("first read in " + w->second) << ",\n";
@@ -257,25 +259,39 @@ namespace bofdq::text
                 const auto &messages = g_english[file];
                 size_t n = 0;
                 for (const auto &[id, text] : messages)
-                    out << "      " << jsonString(id) << ": " << jsonString(text) << (++n < messages.size() ? ",\n" : "\n");
+                    out << "      " << jsonString(id) << ": " << jsonString(text)
+                        << (++n < messages.size() ? ",\n" : "\n");
                 out << "    }\n  }\n}\n";
             }
             g_changed.clear();
         }
 
+        bool g_umlautsAsE = false; // German writes ä ö ü as ae oe ue without them; other languages drop the dots
+
         // The nearest character the font has for one it lacks.
         const char *nearest(char32_t c)
         {
+            if (g_umlautsAsE)
+                switch (c)
+                {
+                case U'ä': return "ae";
+                case U'ö': return "oe";
+                case U'ü': return "ue";
+                case U'Ä': return "Ae";
+                case U'Ö': return "Oe";
+                case U'Ü': return "Ue";
+                default: break;
+                }
             switch (c)
             {
             case U'à': case U'â': case U'ä': case U'á': return "a";
             case U'À': case U'Â': case U'Ä': case U'Á': return "A";
             case U'é': case U'è': case U'ê': case U'ë': return "e";
             case U'É': case U'È': case U'Ê': case U'Ë': return "E";
-            case U'î': case U'ï': case U'í': return "i";
-            case U'Î': case U'Ï': case U'Í': return "I";
-            case U'ô': case U'ö': case U'ó': return "o";
-            case U'Ô': case U'Ö': case U'Ó': return "O";
+            case U'î': case U'ï': case U'í': case U'ì': return "i";
+            case U'Î': case U'Ï': case U'Í': case U'Ì': return "I";
+            case U'ô': case U'ö': case U'ó': case U'ò': return "o";
+            case U'Ô': case U'Ö': case U'Ó': case U'Ò': return "O";
             case U'ù': case U'û': case U'ü': case U'ú': return "u";
             case U'Ù': case U'Û': case U'Ü': case U'Ú': return "U";
             case U'ç': return "c";
@@ -287,8 +303,9 @@ namespace bofdq::text
             case U'æ': return "ae";
             case U'Æ': return "AE";
             case U'ß': return "ss";
-            case U'’': case U'‘': return "'";
-            case U'“': case U'”': case U'«': case U'»': return "\"";
+            case U'’': case U'‘': case U'‚': return "'";
+            case U'“': case U'”': case U'«': case U'»': case U'„': return "\"";
+            case U'¿': case U'¡': return ""; // Spanish's opening marks: the font has neither
             case U'…': return "...";
             case U'–': case U'—': return "-";
             case U' ': case U' ': return " ";
@@ -345,9 +362,13 @@ namespace bofdq::text
         std::u32string chars;
         if (!bozo::text::decodeUtf8(text, chars))
             chars.assign(text.begin(), text.end());
+        const auto space = [](char32_t c) { return c == U' ' || c == U' ' || c == U' '; };
         for (size_t i = 0; i < chars.size(); ++i)
         {
             const char32_t c = chars[i];
+            // French « text »: drawn as "text" while the font has no « », without the spaces inside.
+            if (space(c) && ((i > 0 && chars[i - 1] == U'«') || (i + 1 < chars.size() && chars[i + 1] == U'»')))
+                continue;
             if (c == U'\n')
                 out.push_back(0x01);
             else if (c == U'{')
@@ -396,11 +417,13 @@ namespace bofdq::text
         const auto it = std::find_if(all.begin(), all.end(), [&](const auto &t) { return t.language == wanted; });
         if (it == all.end())
         {
-            std::printf("[bofdq:text] no translation \"%s\" in the translation folders: the game's English\n", wanted.c_str());
+            std::printf("[bofdq:text] no translation \"%s\" in the translation folders: the game's English\n",
+                        wanted.c_str());
             return;
         }
         // Each message its own place, in the files' and ids' order: the same place in every run (a save state made
         // with the translation holds the same text where the game's pointers are).
+        g_umlautsAsE = it->language == "de";
         uint32_t at = kArena;
         size_t placed = 0, left = 0;
         for (const auto &[file, messages] : it->files)
