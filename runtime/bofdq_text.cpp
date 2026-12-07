@@ -46,8 +46,8 @@ namespace bofdq::text
         {
             switch (code)
             {
-            case 0x03: case 0x05: case 0x06: case 0x0f: case 0x16: return 1;
-            case 0x11: case 0x14: case 0x15: case 0x17: return 2;
+            case 0x03: case 0x05: case 0x06: case 0x0a: case 0x0f: case 0x16: return 1;
+            case 0x0d: case 0x10: case 0x11: case 0x14: case 0x15: case 0x17: return 2; // 0x0d: a choice, its list after
             case 0x07: return 3;
             default: return 0;
             }

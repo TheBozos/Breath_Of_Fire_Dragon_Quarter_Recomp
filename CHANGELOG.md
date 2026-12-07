@@ -4,6 +4,9 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- **Questions in the translations.** In French, Italian, Spanish and German, a question's answers were not shown (the briefing's "Questions?", the shops, "Pick it up?", the ant colony), so the story could not go on. The answers are shown and translated now.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added

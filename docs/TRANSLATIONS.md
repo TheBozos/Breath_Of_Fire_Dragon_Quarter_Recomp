@@ -75,6 +75,12 @@ What a message holds:
   meanings as far as seen in play, not all confirmed):
   `{07 ss xx zz}` opens a box (below), `{13}` pauses, `{02}` turns to the next box, `{06 xx}` waits, `{0F xx}`
   ends a scene line, `{03 xx}`..`{04}` colours a word, `{16 00}` is Ryu's name, `{11 xx 00}` a button's picture.
+- A question: `{0D xx yy}` asks it, and the choice list follows in the same message, a box of its own and one item a
+  line: `Questions?{13}{0D 01 00}{07 58 FF 69}Mission?
+Where To?
+..No Questions`. Translate the items too, and keep
+  each one as wide as the English's longest at most: the list's box is the width its `{07}` code sets, not its text's.
+  (Files exported before 0.2.1 cut these messages at `{0D}`: export again.)
 - Characters: the font has space to `z` (ASCII 0x20-0x7a, without `{` `|` `}` `~`). Accented letters are shown as
   the nearest it has (`é` as `e`, `ç` as `c`, `œ` as `oe`, `« text »` as `"text"`, `¿` `¡` left out; in German
   `ä` `ö` `ü` as `ae` `oe` `ue`) until the font gains them; anything else shows as `?`.
