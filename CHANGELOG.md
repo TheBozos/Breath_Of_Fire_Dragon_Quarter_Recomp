@@ -18,7 +18,7 @@ The first release: *Breath of Fire: Dragon Quarter* (USA, SLUS-20499) as a nativ
   - **Warp**: any area by the game's own name, and the door to arrive by.
   - **Items**: any item, in the count you choose.
   - **Quit Game**.
-- The memory cards kept in `%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp` (mc0, mc1), so a save outlives the session.
+- The memory cards kept in `%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp` (mc0, mc1), so a save outlives the session; saves are dated by your PC's clock.
 - Save states (F5 / F7), full screen (F11, Alt+Enter), screenshots (F12), fast forward (` held), the controls' bindings (F2).
 
 ### Known limits

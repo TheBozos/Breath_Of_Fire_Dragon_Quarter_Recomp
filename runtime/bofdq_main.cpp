@@ -158,13 +158,14 @@ int main(int argc, char **argv)
                      options.iso.c_str());
         return 2;
     }
+    bool played = false; // a game a person plays: a window shown, no pad script, no story bot
 #ifdef BOFDQ_WITH_WINDOW
+    played = window && !windowOptions.hidden && options.padScript.empty() && !std::getenv("BOFDQ_BOT");
     // The memory cards of a played game live in the user folder (%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp: mc0,
-    // mc1), so a save outlives the session without --card-dir (Onimusha's rule). Headless and scripted runs (a pad
-    // script, the story bot, a hidden window's captures) keep fresh cards in memory unless given --card-dir, so a test
-    // never touches the player's saves; BOFDQ_MEMORY_CARDS=1 keeps them in memory for a played game too.
-    if (window && !windowOptions.hidden && options.padScript.empty() && !std::getenv("BOFDQ_BOT") &&
-        options.cardDir.empty() && !std::getenv("BOFDQ_MEMORY_CARDS") && !bozo::app::userDirectory().empty())
+    // mc1), so a save outlives the session without --card-dir. Headless and scripted runs (a pad script, the story bot,
+    // a hidden window's captures) keep fresh cards in memory unless given --card-dir, so a test never touches the
+    // player's saves; BOFDQ_MEMORY_CARDS=1 keeps them in memory for a played game too.
+    if (played && options.cardDir.empty() && !std::getenv("BOFDQ_MEMORY_CARDS") && !bozo::app::userDirectory().empty())
     {
         options.cardDir = bozo::app::userDirectory().string();
         std::printf("[bofdq] memory cards in %s\n", options.cardDir.c_str());
@@ -175,6 +176,14 @@ int main(int argc, char **argv)
     bozo::host::FreeHost host(options);
     bozo::ee::Dispatcher d(host);
     bofdq::installAudio(host.libraries(), d.runtime().memory.ram());
+    // The console's clock (sceCdReadClock): the date a save shows on the LOAD screen (get_data_info, 0x261780) and
+    // make_password (0x262150) are its only readers, nothing random. A played game gets the PC's local time, as a PS2's
+    // clock is the real date; other runs keep the engine's fixed 2001/06/18 12:00, so they stay the same from run to
+    // run. BOFDQ_CLOCK=host / fixed overrides.
+    {
+        const char *clock = std::getenv("BOFDQ_CLOCK");
+        host.libraries().cd.hostClock = clock ? std::string(clock) == "host" : played;
+    }
     // libmpeg for Sony's sample player (runtime/bofdq_movie.cpp): nothing written at Twisted Metal: Black's addresses,
     // the SDK's results; each picture held until its fields are due.
     host.libraries().mpegOptions.referenceLayout = false;

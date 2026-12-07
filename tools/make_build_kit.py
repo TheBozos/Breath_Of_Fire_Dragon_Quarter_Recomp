@@ -814,7 +814,7 @@ FFMPEG_CONFIGURE = [
     '--disable-everything', '--disable-autodetect', '--disable-network',
     '--disable-avdevice', '--disable-avformat', '--disable-avfilter', '--disable-swresample', '--disable-swscale',
     '--enable-avcodec', '--enable-avutil',
-    '--enable-decoder=mpeg2video,ipu', '--enable-parser=mpegvideo,ipu',  # (the IPU: Onimusha's rooms' pictures; the kits are shared)
+    '--enable-decoder=mpeg2video,ipu', '--enable-parser=mpegvideo,ipu',  # (Dragon Quarter's movies are MPEG-2; the IPU decoder stays, the kit's FFmpeg being the same for every port)
     '--enable-w32threads', '--disable-x86asm',
 ]
 # The same FFmpeg for the Linux release's kit (--linux): the same libraries, decoders and parsers, no assembly (the
