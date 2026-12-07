@@ -4,7 +4,7 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
-## [0.1.0] - 2026-12-06
+## [0.1.0] - 2026-12-07
 
 The first release: *Breath of Fire: Dragon Quarter* (USA, SLUS-20499) as a native Windows and Linux program, built on your PC from your own disc by Dragon Quarter Launcher.
 
