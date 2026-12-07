@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-07
+
 ### Added
 - **French, Italian, Spanish and German.** The whole game's text (dialogue, menus, items, skills, battles), chosen in the Options: **Video**, **Language**, then **Apply**. The choice is kept for the next start. Accented letters show without their accents until the game's font has them (German writes ä ö ü as ae oe ue), and words the game draws as pictures (the title's menu, the battle panels) stay in English.
 
