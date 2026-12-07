@@ -1,11 +1,16 @@
-# Translations (prototype)
+# Translations
 
 The game's text can be shown in another language from translation files: UTF-8 JSON in BozoEngine's
 `bozo-translation-1` format (`BozoEngine/runtime/include/bozo/text/translation.h`). The port reads them from
-`translations/` beside the game and then from `translations/` in the user folder
-(`%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp`), a later file's messages replacing an earlier one's. For now the
-language is chosen with `BOFDQ_LANGUAGE=<key>` (`fr`, ...; unset or `en`: the game's English); a row in the game's
-Options is still to come.
+`translations/` beside the game (the build copies the repository's there, the player's build too) and then from
+`translations/` in the user folder (`%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp`), a later file's messages
+replacing an earlier one's.
+
+The language is chosen in the game's Options, on the Video page's **Language** row (English, then each translation
+found), and takes effect with **Apply**: from the next text the game asks for (text already on screen stays until
+it is drawn again). The choice is kept in the user folder's `language.ini` (`language = fr`) and read when a played
+game starts; runs with a pad script, the story bot or a hidden window show the English.
+`BOFDQ_LANGUAGE=<key>` (`fr`, `it`, `es`, `de`, `en`) overrides both, in any run.
 
 ## The translations
 

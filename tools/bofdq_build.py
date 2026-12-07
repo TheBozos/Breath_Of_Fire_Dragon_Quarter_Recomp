@@ -667,6 +667,16 @@ class Build:
                 staged.append(dll)
         # The prepared ELF (tools/bofdq_prepare.py: the resident image the runner loads; made from the player's disc).
         shutil.copy2(os.path.join(self.cmake_build, 'bofdq_prep', 'bofdq.elf'), os.path.join(self.game, 'bofdq.elf'))
+        # The translations (translations/*.json: the Options' Video page, Language), the source's own: one an older
+        # release had and this one has not is removed.
+        tr_src, tr_dest = os.path.join(ROOT, 'translations'), os.path.join(self.game, 'translations')
+        os.makedirs(tr_dest, exist_ok=True)
+        shipped = sorted(n for n in os.listdir(tr_src) if n.endswith('.json')) if os.path.isdir(tr_src) else []
+        for n in os.listdir(tr_dest):
+            if n.endswith('.json') and n not in shipped:
+                os.remove(os.path.join(tr_dest, n))
+        for n in shipped:
+            shutil.copy2(os.path.join(tr_src, n), os.path.join(tr_dest, n))
         # Remove obsolete dynamic compiler runtimes from a previous build.
         for old in ('libstdc++-6.dll', 'libgcc_s_seh-1.dll', 'libwinpthread-1.dll'):
             p = os.path.join(self.game, old)

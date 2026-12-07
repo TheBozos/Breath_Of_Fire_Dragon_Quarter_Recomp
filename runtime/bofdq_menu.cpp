@@ -58,10 +58,12 @@ namespace bofdq::menu
         const char *const kTabs[PageCount] = {"Options", "Video", "Cheats", "Warp", "Items", "Quit"};
         const char *const kTitles[PageCount] = {"Options", "Video", "Cheats", "Warp", "Items", "Quit"};
 
-        enum VideoRow { Display, Resolution, RenderScale, AntiAliasing, TextureFilter, FrameRate, Widescreen, Apply,
-                        VideoRows };
+        // (Language: the game's text, here as the tabs have no room for another page; it too waits for Apply.)
+        enum VideoRow { Display, Resolution, RenderScale, AntiAliasing, TextureFilter, FrameRate, Widescreen, Language,
+                        Apply, VideoRows };
         const char *const kVideoLabels[VideoRows] = {"Display",        "Resolution", "Render Scale", "Anti-Aliasing",
-                                                     "Texture Filter", "Frame Rate", "Widescreen",   "Apply"};
+                                                     "Texture Filter", "Frame Rate", "Widescreen",   "Language",
+                                                     "Apply"};
         constexpr float kScales[] = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
         constexpr int kSamples[] = {0, 2, 4, 8};
         constexpr int kSmoothing[] = {0, 1, 2, 4, 8, 16};
@@ -108,6 +110,7 @@ namespace bofdq::menu
             "Smooths the textures seen at an angle.",
             "Above 60, frames drawn in between.",
             "16:9, the 3D widened at the sides.",
+            "The game's text: English or a translation.",
             "Apply and keep the settings above.",
             "Applied and kept.",
             "Video settings need the game's window.",
@@ -135,6 +138,7 @@ namespace bofdq::menu
             int page = Options;
             int cursor[PageCount] = {};
             video::Settings video; // the Video page's choices until Apply
+            std::string language;  // the Language row's choice until Apply (bofdq::text's key)
             bool applied = false;  // Apply pressed since the last change
             size_t area = 0, entrance = 0; // Warp: the destination area (an index of g_areas), its entrance
             bool areaPicked = false;       // the area chosen since the page opened (else the one the game is in)
@@ -274,6 +278,11 @@ namespace bofdq::menu
                 return g.frameRate == 0 ? "60" : g.frameRate < 0 ? format("%d Hz", shared.monitorRefresh) : format("%d", g.frameRate);
             case Widescreen:
                 return g.widescreen ? "On" : "Off";
+            case Language:
+                for (const bofdq::text::Language &l : bofdq::text::languages())
+                    if (l.key == g_menu.language)
+                        return l.name;
+                return g_menu.language;
             }
             return "";
         }
@@ -328,6 +337,21 @@ namespace bofdq::menu
             case Widescreen:
                 g.widescreen = !g.widescreen;
                 break;
+            case Language:
+            {
+                const std::vector<bofdq::text::Language> all = bofdq::text::languages();
+                const int n = static_cast<int>(all.size());
+                int at = 0;
+                for (int i = 0; i < n; ++i)
+                    if (all[i].key == g_menu.language)
+                        at = i;
+                const std::string next = all[((at + way) % n + n) % n].key;
+                if (next == g_menu.language)
+                    return false;
+                g_menu.language = next;
+                g_menu.applied = false;
+                return true;
+            }
             default:
                 return false;
             }
@@ -421,6 +445,7 @@ namespace bofdq::menu
             if (page == Video && videoOpen())
             {
                 g_menu.video = g_access.videoShared().applied;
+                g_menu.language = bofdq::text::language();
                 g_menu.applied = false;
             }
             if (page == Warp)
@@ -472,6 +497,8 @@ namespace bofdq::menu
                     if (next.mode == video::WindowMode::Borderless)
                         next.width = shared.applied.width, next.height = shared.applied.height;
                     g_access.videoPost(next, true);
+                    if (g_menu.language != bofdq::text::language())
+                        bofdq::text::setLanguage(g_menu.language, true);
                     g_menu.video = next;
                     g_menu.applied = true;
                     return kSeDecide;

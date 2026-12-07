@@ -185,6 +185,9 @@ namespace bofdq::text
         };
         std::map<std::string, std::map<std::string, Slot>> g_slots; // file -> id -> its place and bytes
         bool g_on = false;
+        std::vector<bozo::text::Translation> g_all; // every translation found
+        std::string g_language = "en";
+        std::filesystem::path g_settings; // where the chosen language is kept (none: not kept)
 
         // ---- The export -----------------------------------------------------------------------------------------
         std::filesystem::path g_export;
@@ -396,7 +399,48 @@ namespace bofdq::text
         return out;
     }
 
-    void configure(const std::vector<std::filesystem::path> &folders, const std::string &language)
+    namespace
+    {
+        // The language kept in the settings file ("language = fr"; none: "").
+        std::string savedLanguage(const std::filesystem::path &settings)
+        {
+            std::ifstream in(settings);
+            std::string line;
+            while (std::getline(in, line))
+            {
+                const size_t eq = line.find('=');
+                if (eq == std::string::npos)
+                    continue;
+                auto trim = [](std::string s) {
+                    const size_t a = s.find_first_not_of(" \t\r"), b = s.find_last_not_of(" \t\r");
+                    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+                };
+                if (trim(line.substr(0, eq)) == "language")
+                    return trim(line.substr(eq + 1));
+            }
+            return "";
+        }
+        void saveLanguage(const std::filesystem::path &settings, const std::string &key)
+        {
+            std::error_code ec;
+            std::filesystem::create_directories(settings.parent_path(), ec);
+            std::ofstream out(settings, std::ios::binary | std::ios::trunc);
+            out << "# The game's text: en (English) or a translation's language (translations/*.json)\n"
+                << "language = " << key << "\n";
+        }
+        // A name as the game's font draws it ("Français" as "Francais").
+        std::string asShown(const std::string &name)
+        {
+            std::string out;
+            for (const uint8_t b : fromText(name))
+                if (b >= 0x20)
+                    out += static_cast<char>(b);
+            return out;
+        }
+    } // namespace
+
+    void configure(const std::vector<std::filesystem::path> &folders, const std::string &language,
+                   const std::filesystem::path &settings)
     {
         if (const char *dir = std::getenv("BOFDQ_TEXT_EXPORT"); dir && *dir)
         {
@@ -405,24 +449,50 @@ namespace bofdq::text
             std::filesystem::create_directories(g_export, ec);
             std::printf("[bofdq:text] the game's text written to %s as it is read\n", g_export.string().c_str());
         }
+        std::vector<std::string> errors;
+        g_all = bozo::text::loadAll(folders, "SLUS-20499", errors);
+        for (const std::string &e : errors)
+            std::printf("[bofdq:text] %s\n", e.c_str());
+        g_settings = settings;
         std::string wanted = language;
         if (const char *env = std::getenv("BOFDQ_LANGUAGE"))
             wanted = env;
-        if (wanted.empty() || wanted == "en")
-            return;
-        std::vector<std::string> errors;
-        const std::vector<bozo::text::Translation> all = bozo::text::loadAll(folders, "SLUS-20499", errors);
-        for (const std::string &e : errors)
-            std::printf("[bofdq:text] %s\n", e.c_str());
-        const auto it = std::find_if(all.begin(), all.end(), [&](const auto &t) { return t.language == wanted; });
-        if (it == all.end())
-        {
+        else if (!settings.empty())
+            wanted = savedLanguage(settings);
+        if (!setLanguage(wanted, false))
             std::printf("[bofdq:text] no translation \"%s\" in the translation folders: the game's English\n",
                         wanted.c_str());
-            return;
-        }
+    }
+
+    std::vector<Language> languages()
+    {
+        std::vector<Language> out{{"en", "English"}};
+        for (const bozo::text::Translation &t : g_all)
+            if (t.language != "en" &&
+                std::none_of(out.begin(), out.end(), [&](const Language &l) { return l.key == t.language; }))
+                out.push_back({t.language, asShown(t.name.empty() ? t.language : t.name)});
+        return out;
+    }
+
+    std::string language() { return g_language; }
+
+    bool setLanguage(const std::string &key, bool keep)
+    {
+        const std::string wanted = key.empty() ? "en" : key;
+        const auto it = std::find_if(g_all.begin(), g_all.end(), [&](const auto &t) { return t.language == wanted; });
+        if (wanted != "en" && it == g_all.end())
+            return false;
+        g_slots.clear();
+        g_on = false;
+        g_umlautsAsE = false;
+        g_language = wanted;
+        if (keep && !g_settings.empty())
+            saveLanguage(g_settings, wanted);
+        if (it == g_all.end())
+            return true; // the game's English
         // Each message its own place, in the files' and ids' order: the same place in every run (a save state made
-        // with the translation holds the same text where the game's pointers are).
+        // with the translation holds the same text where the game's pointers are). Text the game keeps a pointer to
+        // when the language changes stays as it was until the game asks for it again.
         g_umlautsAsE = it->language == "de";
         uint32_t at = kArena;
         size_t placed = 0, left = 0;
@@ -445,6 +515,7 @@ namespace bofdq::text
         g_on = placed > 0;
         std::printf("[bofdq:text] %s (%s): %zu messages, %u bytes of RAM%s\n", it->name.c_str(), it->language.c_str(),
                     placed, at - kArena, left ? (", " + std::to_string(left) + " left out: no room").c_str() : "");
+        return true;
     }
 
     uint32_t translate(uint8_t *ram, uint16_t id, uint32_t english)

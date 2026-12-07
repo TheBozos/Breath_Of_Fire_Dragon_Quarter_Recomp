@@ -10,9 +10,22 @@
 
 namespace bofdq::text
 {
-    // The folders translation files are read from (in order: a later file's messages replace an earlier one's) and the
-    // language to show (BOFDQ_LANGUAGE overrides it; "" or "en": the game's own English). Called once at start.
-    void configure(const std::vector<std::filesystem::path> &folders, const std::string &language);
+    // The folders translation files are read from (in order: a later file's messages replace an earlier one's), the
+    // language to show ("" or "en": the game's own English) and the file the language chosen in the game is kept in
+    // (none: not kept; else its language replaces `language`). BOFDQ_LANGUAGE overrides both. Called once at start.
+    void configure(const std::vector<std::filesystem::path> &folders, const std::string &language,
+                   const std::filesystem::path &settings = {});
+
+    // The languages to choose from: English, then each translation found (its name as the game's font draws it).
+    struct Language
+    {
+        std::string key, name;
+    };
+    std::vector<Language> languages();
+    std::string language(); // the one shown ("en": the game's English)
+    // Shows `key`'s text from the next message the game asks for (keep: also in the settings file). False when there
+    // is no such translation (nothing changes).
+    bool setLanguage(const std::string &key, bool keep);
 
     // A message's address in RAM, the game's (`english`, Mess_adrs_get's answer) or its translation's. With
     // BOFDQ_TEXT_EXPORT=<folder>, the game's text is also written there as translation files (en).

@@ -208,6 +208,12 @@ if(BOFDQ_WINDOW)
     endif()
   endif()
   target_compile_definitions(bofdq PRIVATE BOFDQ_WITH_WINDOW BOFDQ_DEFAULT_ELF="${bofdq_prep}/bofdq.elf" BOFDQ_DEFAULT_ISO="${BOFDQ_ISO}")
+  # The translations beside the game (bofdq_main.cpp reads <the exe's folder>/translations; the player's build stages
+  # them the same way, tools/bofdq_build.py).
+  add_custom_target(bofdq_translations
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/translations $<TARGET_FILE_DIR:bofdq>/translations
+    COMMENT "Translations beside the game")
+  add_dependencies(bofdq bofdq_translations)
   if(MINGW)
     get_filename_component(bofdq_toolchain_bin "${CMAKE_CXX_COMPILER}" DIRECTORY)
     add_custom_command(TARGET bofdq POST_BUILD

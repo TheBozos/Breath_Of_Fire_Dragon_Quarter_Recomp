@@ -173,14 +173,20 @@ int main(int argc, char **argv)
     }
 #endif
     // Translations (runtime/bofdq_text.cpp): the files in the game's folder (translations/), then the user folder's,
-    // which replace their messages; the language is BOFDQ_LANGUAGE's for now ("" or "en": the game's English).
+    // which replace their messages. The language is the one chosen in the game's Options (Video: Language), kept in
+    // the user folder's language.ini, for a played game; other runs show the game's English (BOFDQ_LANGUAGE: any run).
     {
         std::vector<std::filesystem::path> folders{executableFolder() / "translations"};
+        std::filesystem::path settings;
 #ifdef BOFDQ_WITH_WINDOW
         if (!bozo::app::userDirectory().empty())
+        {
             folders.push_back(bozo::app::userDirectory() / "translations");
+            if (played)
+                settings = bozo::app::userDirectory() / "language.ini";
+        }
 #endif
-        bofdq::text::configure(folders, "");
+        bofdq::text::configure(folders, "", settings);
     }
     options.realTime = window;
     options.gameTag = "SLUS-20499"; // a save state loads only into Dragon Quarter
