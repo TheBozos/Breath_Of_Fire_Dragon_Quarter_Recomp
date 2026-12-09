@@ -53,17 +53,19 @@ namespace bofdq::menu
         constexpr int32_t kLayer = 0xfff9, kTextAttr = 0x53, kTextFont = 6; // the rows' text (dark, as Options')
         constexpr int32_t kTitleAttr = 3, kIconAttr = 0x23; // white (the Information line's); the button icons' (Controls')
         constexpr int32_t kRowsTop = 0x1c, kRowPitch = 0xf; // the rows' panels below the first (title) panel
+        // More than nine rows (Video's ten) closer together: at 0xf the last ran into the Information line.
+        constexpr int32_t kTightPitch = 0xd;
 
         enum Page { Options, Video, Cheats, Warp, Items, Quit, PageCount };
         const char *const kTabs[PageCount] = {"Options", "Video", "Cheats", "Warp", "Items", "Quit"};
         const char *const kTitles[PageCount] = {"Options", "Video", "Cheats", "Warp", "Items", "Quit"};
 
         // (Language: the game's text, here as the tabs have no room for another page; it too waits for Apply.)
-        enum VideoRow { Display, Resolution, RenderScale, AntiAliasing, TextureFilter, FrameRate, Widescreen, Language,
-                        Apply, VideoRows };
-        const char *const kVideoLabels[VideoRows] = {"Display",        "Resolution", "Render Scale", "Anti-Aliasing",
-                                                     "Texture Filter", "Frame Rate", "Widescreen",   "Language",
-                                                     "Apply"};
+        enum VideoRow { Display, Resolution, RenderScale, AntiAliasing, TextureFilter, SharpPixels, FrameRate, Widescreen,
+                        Language, Apply, VideoRows };
+        const char *const kVideoLabels[VideoRows] = {"Display",        "Resolution",   "Render Scale", "Anti-Aliasing",
+                                                     "Texture Filter", "Sharp Pixels", "Frame Rate",   "Widescreen",
+                                                     "Language",       "Apply"};
         constexpr float kScales[] = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
         constexpr int kSamples[] = {0, 2, 4, 8};
         constexpr int kSmoothing[] = {0, 1, 2, 4, 8, 16};
@@ -108,6 +110,7 @@ namespace bofdq::menu
             "The 3D's resolution against the window.",
             "Smooths the 3D's edges.",
             "Smooths the textures seen at an angle.",
+            "The HUD's and menus' pixels all one size.",
             "Above 60, frames drawn in between.",
             "16:9, the 3D widened at the sides.",
             "The game's text: English or a translation.",
@@ -274,6 +277,8 @@ namespace bofdq::menu
                 return g.antiAliasing ? format("%dx", g.antiAliasing) : "Off";
             case TextureFilter:
                 return g.textureSmoothing == 0 ? "Off" : g.textureSmoothing == 1 ? "Trilinear" : format("%dx", g.textureSmoothing);
+            case SharpPixels:
+                return g.sharpPixels ? "On" : "Off";
             case FrameRate:
                 return g.frameRate == 0 ? "60" : g.frameRate < 0 ? format("%d Hz", shared.monitorRefresh) : format("%d", g.frameRate);
             case Widescreen:
@@ -334,6 +339,9 @@ namespace bofdq::menu
                 g.frameRate = rates[((at + way) % n + n) % n];
                 break;
             }
+            case SharpPixels:
+                g.sharpPixels = !g.sharpPixels;
+                break;
             case Widescreen:
                 g.widescreen = !g.widescreen;
                 break;
@@ -358,7 +366,7 @@ namespace bofdq::menu
             const bool changed = g.mode != before.mode || g.width != before.width || g.height != before.height ||
                                  g.renderScale != before.renderScale || g.antiAliasing != before.antiAliasing ||
                                  g.textureSmoothing != before.textureSmoothing || g.frameRate != before.frameRate ||
-                                 g.widescreen != before.widescreen;
+                                 g.widescreen != before.widescreen || g.sharpPixels != before.sharpPixels;
             if (changed)
                 g_menu.applied = false;
             return changed;
@@ -693,7 +701,8 @@ namespace bofdq::menu
             {
                 return call(Waku_csr_disp_0x144b30, ram, ctx, rt, back, {px, py, fw, 8, kLayer, 0});
             }
-            int32_t rowY(int row) const { return y + kRowsTop + row * kRowPitch + 4; } // a row's text
+            static int32_t pitch() { return rowCount(g_menu.page) > 9 ? kTightPitch : kRowPitch; }
+            int32_t rowY(int row) const { return y + kRowsTop + row * pitch() + (pitch() - 7) / 2; } // a row's text
             // The tabs' centres and widths: their words at their widths in the game's font, the space left shared
             // between them evenly (six words: even slots would run them together). False when guest code left.
             int32_t tabCentre[PageCount] = {}, tabWidth[PageCount] = {};
@@ -760,7 +769,7 @@ namespace bofdq::menu
                 if (!panel(4, y + 8, 0x14))
                     return false;
                 for (int i = 0; i < rowCount(page); ++i)
-                    if (!panel(2, y + kRowsTop + i * kRowPitch, kRowPitch))
+                    if (!panel(2, y + kRowsTop + i * pitch(), pitch()))
                         return false;
                 if (!call(Window_title_sheet_0x133a20, ram, ctx, rt, back, {x + w / 2 - 0x27, y + 8, 0x4e, kLayer, 2, 5}))
                     return false;

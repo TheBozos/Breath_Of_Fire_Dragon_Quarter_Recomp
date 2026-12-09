@@ -390,6 +390,15 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   pairing moves pairs by up to 1.6 either way). The title is
   then about 2 levels over PCSX2's in the logo: the GS reads every other row of its texture, the port all of them.
   Only the title's 4 logo draws blend in the shader (none in the name entry or Ranger HQ's frames).
+- **BozoEngine 0.7.51 and Sharp Pixels** (2026-12-09; issue 7). The pin moved from 0.7.32 to 0.7.51, the release with
+  the engine's Sharp pixels option (BozoEngine #291: `Material::nearest` draws sampled area-weighted, an alpha test
+  applied texel by texel). Video's page has its row (Sharp Pixels, after Texture Filter); ten rows at the pitch of 0xf
+  ran into the Information line, so a page of more than nine rows is drawn at 0xd. Against the 0.7.32 build (eight
+  saves, two frames each, the camp menu in English, French and German): the same pixels but in three frames. r7_attack's
+  D-Counter cube is darker (the hexagon's 30x30, mean 15.7 -> 9.8 at 345150; every frame from 345130 to 345210 too):
+  draw 341, the previous picture blended at FIX 0x70 over the cube in six overlapping triangles, now blends each
+  triangle over the ones before it (0.7.34, "over-one GS blends per primitive"), as the GS does. Without draw 341 the
+  two are the same (54.5). The other two: 11 and 6 pixels.
 - **Digits drawn as quads** (2026-12-09: lines through the HP box's 171). The HUD's and the camp
   menu's digits are each a quad of two triangles (path 2), not a sprite, so neither `holdToSprite` nor the pixel corner
   (`cornerTexels`) applied: the window's last column of a digit read the font's next column (the 7's cell, u 64.5..72.5,

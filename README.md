@@ -38,7 +38,7 @@ Windows SmartScreen. Game files and generated game code are never distributed.
 
 The game's own **Options** (on the title screen, or START then Options in the camp menu) turn with **L1 / R1** to the
 port's pages, drawn like the game's and driven by the pad: **Video** (display mode, widescreen, frame rate, render
-scale, anti-aliasing), **Cheats** (infinite HP / AP, one-hit kills, the D-Counter frozen or reset), **Warp** (any area
+scale, anti-aliasing, sharp pixels for the HUD and menus), **Cheats** (infinite HP / AP, one-hit kills, the D-Counter frozen or reset), **Warp** (any area
 by the game's name), **Items** and **Quit Game**. On the keyboard: F5 / F7 save and load a save state, F11 full screen,
 F12 a screenshot, ` (held) fast forward, F2 the controls' bindings. The memory cards, settings and save states are kept
 in `%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp` and survive launcher updates. See [CHANGELOG.md](CHANGELOG.md)

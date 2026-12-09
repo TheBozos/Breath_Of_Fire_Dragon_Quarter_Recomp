@@ -4,6 +4,12 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- **Sharp Pixels** (Options, **Video**, then **Apply**; issue 7). The HUD, the menus and their numbers were magnified unevenly at most window sizes: 960x720 stretches the console's picture 1.875 times across and 3.2 times down, so some of their pixels came out wider than others. With Sharp Pixels on, every pixel is the same size and its edges are blended over one screen pixel. It is off by default. Where two shapes of the same outline sit on each other (the HP and AP bars over their gauges), a faint dark line shows along their edges.
+
+### Changed
+- **BozoEngine 0.7.51** (from 0.7.32). Overlapping shapes drawn with the game's blends now blend one over the other, as on the console: the D-Counter's cube glows a little less.
+
 ### Fixed
 - **Flickering models and shadows.** The characters' feet and shadows flickered every frame, and specks came and went on their bodies (a collar, an arm against the chest), even standing still. In some areas the whole picture and the minimap shook by half a line. The game moved some of its drawing half a line on every other frame for a TV's interlace, and the port gave its depth less precision than its 16-bit Z buffer has. Both are fixed.
 - **Lines through the HUD's numbers.** A dotted line ran down the HP and AP numbers (between the 7 and the 1 of 171) and other digits: each digit took one column from the next character of the font. The digits now show only their own pixels, as on the console.
