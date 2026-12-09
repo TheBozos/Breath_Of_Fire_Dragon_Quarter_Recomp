@@ -858,10 +858,59 @@ namespace bofdq::gs
             }
         }
 
+        bool holdToSprite(const GsVertex &a, const GsVertex &b);
+
+        // Half of a rectangle drawn as two triangles (the HUD's digits, a glyph a quad of path 2): its sides along the
+        // axes, U by X alone and V by Y alone, one Q. tl and br: the rectangle's corners, both halves giving the same.
+        bool rectangleHalf(const GsVertex &a, const GsVertex &b, const GsVertex &c, GsVertex &tl, GsVertex &br)
+        {
+            const GsVertex *p[3] = {&a, &b, &c};
+            const float x0 = std::min({a.x, b.x, c.x}), x1 = std::max({a.x, b.x, c.x});
+            const float y0 = std::min({a.y, b.y, c.y}), y1 = std::max({a.y, b.y, c.y});
+            if (x0 == x1 || y0 == y1 || a.q != b.q || a.q != c.q)
+                return false;
+            const GsVertex *left = nullptr, *right = nullptr, *top = nullptr, *bottom = nullptr;
+            for (const GsVertex *v : p)
+            {
+                if (v->x != x0 && v->x != x1) // (a third X: not a rectangle's)
+                    return false;
+                if (v->y != y0 && v->y != y1)
+                    return false;
+                const GsVertex *&side = v->x == x0 ? left : right;
+                if (side && (side->u != v->u || side->s != v->s))
+                    return false;
+                side = v;
+                const GsVertex *&edge = v->y == y0 ? top : bottom;
+                if (edge && (edge->v != v->v || edge->t != v->t))
+                    return false;
+                edge = v;
+            }
+            if (!left || !right || !top || !bottom)
+                return false;
+            tl = *left;
+            tl.x = x0, tl.y = y0, tl.v = top->v, tl.t = top->t;
+            br = *right;
+            br.x = x1, br.y = y1, br.v = bottom->v, br.t = bottom->t;
+            return true;
+        }
+
         void triangle(GsVertex a, GsVertex b, GsVertex c)
         {
             openBatch();
             Gs &gs = g_gs;
+            // A glyph drawn as a quad of triangles is read as a sprite is: at the GS's pixel corner (cornerTexels: the two
+            // halves share one gradient) and held to its texels (holdToSprite). The window's last column of a digit read
+            // the font's next column, the next glyph's edge (a dotted line down the 7 of 171, from the 8), and its first
+            // column half the glyph's first.
+            GsVertex tl, br;
+            if (!gs.inSprite && gs.path == 2 && gs.material.textured && rectangleHalf(a, b, c, tl, br) && holdToSprite(tl, br))
+            {
+                cornerTexels(a, b, c);
+                for (const GsVertex *g : {&a, &b, &c})
+                    g_gs.batch.push_back(toVertex(*g));
+                ++g_gs.triangles;
+                return;
+            }
             // Sprites only: a model's triangles each have their own gradients, so the shift differed on the two sides of
             // a shared edge and the edge read texels from outside its patch of the texture (thin lines along the
             // characters' necks and hair, dark gaps close up). A model's texture half a pixel off is not seen.
@@ -893,7 +942,7 @@ namespace bofdq::gs
         // right ends, 207.5..167.5) floor(u1 + 0.5) to floor(u0). Held to those texels' centres, filtered or not (not to the texels
         // the GS reads at the frame's pixels alone: the text, two texel rows to a line, would lose its last row). Each
         // held sprite is a batch of its own.
-        void holdToSprite(const GsVertex &a, const GsVertex &b)
+        bool holdToSprite(const GsVertex &a, const GsVertex &b)
         {
             Gs &gs = g_gs;
             openBatch();
@@ -901,7 +950,7 @@ namespace bofdq::gs
             const int c = context();
             const uint32_t wms = gs.clamp[c] & 3u, wmt = (gs.clamp[c] >> 2) & 3u;
             if (!pixelCorner() || !m.textured || m.fromFrame || m.sampleTarget || !gs.texture || wms == 2 || wmt == 2)
-                return; // (REGION_CLAMP: its own bounds)
+                return false; // (REGION_CLAMP: its own bounds)
             const Vertex va = toVertex(a), vb = toVertex(b);
             const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
             const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
@@ -931,7 +980,7 @@ namespace bofdq::gs
             rectangle(leftA ? va.u : vb.u, leftA ? vb.u : va.u, tw, std::fabs(b.x - a.x), wms == 3, bounds[0], bounds[2]);
             rectangle(topA ? va.v : vb.v, topA ? vb.v : va.v, th, std::fabs(b.y - a.y), wmt == 3, bounds[1], bounds[3]);
             if (gs.spriteHeld && std::equal(bounds, bounds + 4, m.uvBounds))
-                return;
+                return true;
             if (!gs.batch.empty())
             {
                 flush();
@@ -939,6 +988,7 @@ namespace bofdq::gs
             }
             std::copy(bounds, bounds + 4, m.uvBounds);
             gs.spriteHeld = true;
+            return true;
         }
 
         // A line (PRIM 1, 2): the GS lights one pixel per step along its longer axis, from the first end to the second (the

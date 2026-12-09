@@ -390,6 +390,14 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   pairing moves pairs by up to 1.6 either way). The title is
   then about 2 levels over PCSX2's in the logo: the GS reads every other row of its texture, the port all of them.
   Only the title's 4 logo draws blend in the shader (none in the name entry or Ranger HQ's frames).
+- **Digits drawn as quads** (2026-12-09: lines through the HP box's 171). The HUD's and the camp
+  menu's digits are each a quad of two triangles (path 2), not a sprite, so neither `holdToSprite` nor the pixel corner
+  (`cornerTexels`) applied: the window's last column of a digit read the font's next column (the 7's cell, u 64.5..72.5,
+  read texel 72, the 8's left edge: a dotted line by the 7), and its first column half the glyph's first. `triangle()`
+  now takes a textured path-2 triangle that is half of an axis-aligned rectangle (`rectangleHalf`: U by X alone, V by Y
+  alone, one Q) as a sprite: held to its texels and read at the corner. The Data panel's 0 fills its 8-texel cell, so
+  two zeros touch, as PCSX2 shows them (pcsx2_btl/pcsx2_001032, the LOAD screen's 300); the port's gap between them was
+  the next cell's empty column. Four scenes against before: only the digits change.
 - **Models and shadows that flickered** (2026-12-09; issue 8: the soldier by the door at T008, Ryu at some distances).
   Twelve frames of that standing soldier: a line of pixels at both characters' feet changed every frame and back, and
   specks on their bodies (an arm against the chest, a collar) came and went. Two causes:
