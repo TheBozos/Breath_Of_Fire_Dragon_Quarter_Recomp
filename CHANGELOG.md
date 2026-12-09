@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-09
+
 ### Added
 - **Official translations from a European disc.** With a copy of the European release (SLES-51496), the launcher's **Maintenance** tab, **Official translations**, adds Capcom's own French, German, Spanish and Italian text: they replace the port's translations, from the next start, in every menu and every scene. It works before or after the game is prepared, with nothing rebuilt. Without that disc, the port's own translations stay.
 - **Accented letters.** The translations show é, à, ç, ñ, ä, ß, ¿, ¡ and the other accented letters, which used to be shown as plain ones (e, a, c, ae...). The game's font had them all along: the American release never used them.
