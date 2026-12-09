@@ -52,6 +52,14 @@ same banks, the same slots. `tools/bofdq_text_scenes.json` gives each area archi
 its English block on the USA disc). The characters are Latin-1, 0xb1 the French `œ` (the USA font has no `œ`: shown
 as `oe`). A few words are as the disc has them: the Spanish camp menu's `Opcion"`, for one.
 
+The import also brings the captions the game draws as pictures, in each language (`official_<language>.pictures`,
+`tools/bofdq_text_pictures.py`): the opening's narration ("This is a tiny tale of time..", T007E000), "I'll choose
+you!" (T005, T006) and Chetyre's last words (T022). The European disc lays its narration out its own way (a longer
+line on two rows, an eleventh row in a second picture), so each language's lines are laid again into the USA's rows,
+each where the English is drawn: a line split at a space across the two rows the program gives it, or made smaller
+when wider than the program draws (German's longest lines). The port uploads the language's picture in place of the
+English (`Sce_pixel_trans`), matched by the English pixels' CRC-32; the game's own pictures stay as they are.
+
 ## Getting the English text
 
 `python tools/bofdq_text_export.py game <folder>` writes the whole English text from the extracted disc
@@ -119,8 +127,10 @@ screen.
 ## What it does not reach yet
 
 - Words drawn as pictures: the battle's command panels (Party, COMBO, Cancel, LV1 attack), Magic / Trap, the title
-  and main menu's options, the HUD's labels.
-- The same word under several ids (a skill's name in the menu and in the battle's list): each id is its own message.
+  and main menu's options, the HUD's labels; the endings' subtitles (`SUBTITLE.EMI`, which the loader puts in video
+  memory itself). The story's other captions drawn as pictures come with the official translations (above).
+- The enemies' names: they are kept with each enemy's data (0x116a000, 0x1fe1000), not in the text; the European
+  disc has them translated there.
 - Text the port draws itself (the Video / Cheats / Warp / Items pages and their help lines) is English only.
 
 ## How it works
@@ -129,3 +139,8 @@ screen.
 gives its answer to `bofdq::text::translate` (`runtime/bofdq_text.cpp`), which hands back the translation's text
 instead, each message in its own place in RAM nothing uses (0x20000-0xeffff), the same place in every run. Without
 a translation nothing changes: the game's RAM and the story bot's runs stay the same.
+
+Names are the exception: `Get_name_str2` (0x167850: an item's, a weapon's, ..., a skill's name, a level after it)
+reads the common text's table itself. Its override lets the game make its copy and puts the translation's name in
+its place: the battle's lists (Ryu's skills, Nina's magic, the items) showed English under every translation
+before 0.2.5.

@@ -11,7 +11,9 @@ gives it (tools/bofdq_text_scenes.json: the CRC-32 of its English block, by area
 The characters are Latin-1 (0xe9 e acute, 0xdf sharp s, 0xa1 and 0xbf Spanish's opening marks, 0xb0 degree), but for
 0xb1, the French oe. The codes are the USA's.
 
-Writes official_<language>.json in the out dir. The port reads the user folder's translations after its own, so these
+Also the captions the game draws as pictures (the opening's narration, two scenes' words): bofdq_text_pictures.py.
+
+Writes official_<language>.json and official_<language>.pictures in the out dir. The port reads the user folder's translations after its own, so these
 replace the port's own translations message by message (docs/TRANSLATIONS.md). Everything written is the game's text:
 never committed, never shipped; the launcher writes it from the player's disc (Maintenance, Official translations).
 
@@ -27,6 +29,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import bofdq_text_export as text  # noqa: E402  (the block layout and the message reader)
+import bofdq_text_pictures as pictures  # noqa: E402  (the captions drawn as pictures)
 
 SERIAL = 'SLES_514.96'
 LANGUAGES = {0x300: ('de', 'Deutsch'), 0x400: ('fr', 'Français'), 0x600: ('es', 'Español'),
@@ -146,12 +149,24 @@ def translations(source):
     return out
 
 
+def captions(source):
+    """{language key: [(CRC-32, pixels)]}: the captions drawn as pictures (bofdq_text_pictures.py)."""
+    upper = {n.upper(): n for n in source.names()}
+    try:
+        return pictures.pictures(lambda name: source.read(upper[name]), archive,
+                                 {flag: key for flag, (key, _) in LANGUAGES.items()})
+    except (KeyError, ValueError, IndexError, struct.error) as e:  # the text still comes
+        print('the pictures left out: %r' % (e,), file=sys.stderr)
+        return {}
+
+
 def main(disc, out):
     out = Path(out)
     try:
         source = Source(disc)
         try:
             docs = translations(source)
+            shown = captions(source)
         finally:
             source.close()
     except ImportError_ as e:
@@ -164,7 +179,11 @@ def main(disc, out):
             json.dump(doc, f, ensure_ascii=False, indent=1)
             f.write('\n')
         os.replace(tmp, out / ('official_%s.json' % key))
-    print('OK ' + ' '.join('%s %d' % (k, sum(len(m) for m in d['files'].values())) for k, d in docs.items()))
+        tmp = out / ('official_%s.pictures.part' % key)
+        pictures.write(tmp, key, shown.get(key, []))
+        os.replace(tmp, out / ('official_%s.pictures' % key))
+    print('OK ' + ' '.join('%s %d' % (k, sum(len(m) for m in d['files'].values())) for k, d in docs.items()) +
+          ', pictures ' + ' '.join('%s %d' % (k, len(shown.get(k, []))) for k in docs))
     return 0
 
 

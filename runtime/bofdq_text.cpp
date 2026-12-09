@@ -19,6 +19,12 @@
 // character the font lacks is written as the nearest it has ("œ" as "oe"). The font also has Latin-1's letters
 // (0xa1 ¡, 0xbf ¿, 0xc0-0xff À to ÿ: the USA game never prints them), drawn as their bytes; Get_font_width's override
 // (bofdq_menu.cpp) gives each its plain letter's width (widthOf).
+//
+// Pictures: a few story captions are pictures of text (the opening's narration, "I'll choose you!", Chetyre's last
+// words), uploaded from RAM by Sce_pixel_trans (0x226200). The official translations bring each in their language
+// (tools/bofdq_text_pictures.py: official_<language>.pictures, the English picture's CRC-32 and the language's pixels
+// in the same layout); Sce_pixel_trans's override (bofdq_menu.cpp) asks picture() and uploads the language's copy, put
+// in the same spare RAM as the messages, after them. The game's own pictures stay as they are.
 #include "bofdq_text.h"
 
 #include "bofdq_cheats.h"
@@ -26,6 +32,7 @@
 #include "bozo/text/translation.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -188,6 +195,80 @@ namespace bofdq::text
         std::map<std::string, std::map<std::string, Slot>> g_slots; // file -> id -> its place and bytes
         bool g_on = false;
         std::vector<bozo::text::Translation> g_all; // every translation found
+
+        // ---- The pictures -----------------------------------------------------------------------------------------
+        struct PictureFile
+        {
+            std::string language;
+            std::vector<std::pair<uint32_t, std::vector<uint8_t>>> pictures; // the English pixels' CRC-32, the language's
+        };
+        std::vector<PictureFile> g_pictureFiles; // every *.pictures file found, in the folders' order
+        struct Picture
+        {
+            uint32_t at = 0;
+            const std::vector<uint8_t> *bytes = nullptr;
+        };
+        std::map<uint32_t, Picture> g_pictures; // the language shown's: the English picture's CRC-32 -> its copy
+        std::set<uint32_t> g_pictureSizes;
+
+        void loadPictures(const std::vector<std::filesystem::path> &folders)
+        {
+            for (const std::filesystem::path &folder : folders)
+            {
+                std::error_code ec;
+                std::vector<std::filesystem::path> files;
+                for (const auto &e : std::filesystem::directory_iterator(folder, ec))
+                    if (e.path().extension() == ".pictures")
+                        files.push_back(e.path());
+                std::sort(files.begin(), files.end());
+                for (const std::filesystem::path &path : files)
+                {
+                    std::ifstream in(path, std::ios::binary);
+                    std::vector<uint8_t> b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    if (b.size() < 20 || std::memcmp(b.data(), "BOFDQPX1", 8) != 0)
+                    {
+                        std::printf("[bofdq:text] %s: not a pictures file\n", path.string().c_str());
+                        continue;
+                    }
+                    PictureFile f;
+                    for (size_t i = 8; i < 16 && b[i] != 0; ++i)
+                        f.language += static_cast<char>(b[i]);
+                    uint32_t count, crc, size;
+                    std::memcpy(&count, b.data() + 16, 4);
+                    size_t at = 20;
+                    for (uint32_t i = 0; i < count && at + 8 <= b.size(); ++i)
+                    {
+                        std::memcpy(&crc, b.data() + at, 4);
+                        std::memcpy(&size, b.data() + at + 4, 4);
+                        at += 8;
+                        if (size > b.size() - at)
+                            break;
+                        f.pictures.emplace_back(crc, std::vector<uint8_t>(b.begin() + at, b.begin() + at + size));
+                        at += size;
+                    }
+                    g_pictureFiles.push_back(std::move(f));
+                }
+            }
+        }
+
+        uint32_t crc32Fast(const uint8_t *p, size_t n)
+        {
+            static const auto table = [] {
+                std::array<uint32_t, 256> t{};
+                for (uint32_t i = 0; i < 256; ++i)
+                {
+                    uint32_t c = i;
+                    for (int k = 0; k < 8; ++k)
+                        c = c >> 1 ^ (0xedb88320u & (0u - (c & 1u)));
+                    t[i] = c;
+                }
+                return t;
+            }();
+            uint32_t c = ~0u;
+            for (size_t i = 0; i < n; ++i)
+                c = table[(c ^ p[i]) & 0xffu] ^ c >> 8;
+            return ~c;
+        }
         std::string g_language = "en";
         std::filesystem::path g_settings; // where the chosen language is kept (none: not kept)
 
@@ -440,6 +521,7 @@ namespace bofdq::text
         }
         std::vector<std::string> errors;
         g_all = bozo::text::loadAll(folders, "SLUS-20499", errors);
+        loadPictures(folders);
         for (const std::string &e : errors)
             std::printf("[bofdq:text] %s\n", e.c_str());
         g_settings = settings;
@@ -472,6 +554,8 @@ namespace bofdq::text
         if (wanted != "en" && it == g_all.end())
             return false;
         g_slots.clear();
+        g_pictures.clear();
+        g_pictureSizes.clear();
         g_on = false;
         g_language = wanted;
         if (keep && !g_settings.empty())
@@ -502,6 +586,26 @@ namespace bofdq::text
         g_on = placed > 0;
         std::printf("[bofdq:text] %s (%s): %zu messages, %u bytes of RAM%s\n", it->name.c_str(), it->language.c_str(),
                     placed, at - kArena, left ? (", " + std::to_string(left) + " left out: no room").c_str() : "");
+        // The pictures after the messages (a later file's replacing an earlier one's), each on a 128-byte line (the
+        // upload's DMA reads whole quadwords).
+        std::map<uint32_t, const std::vector<uint8_t> *> chosen;
+        for (const PictureFile &f : g_pictureFiles)
+            if (f.language == wanted)
+                for (const auto &[crc, bytes] : f.pictures)
+                    chosen[crc] = &bytes;
+        size_t shown = 0;
+        for (const auto &[crc, bytes] : chosen)
+        {
+            at = (at + 0x7fu) & ~0x7fu;
+            if (at + bytes->size() > kArenaEnd)
+                continue;
+            g_pictures[crc] = {at, bytes};
+            g_pictureSizes.insert(static_cast<uint32_t>(bytes->size()));
+            at += static_cast<uint32_t>(bytes->size());
+            ++shown;
+        }
+        if (shown)
+            std::printf("[bofdq:text] %zu pictures in the language, to 0x%x\n", shown, at);
         return true;
     }
 
@@ -530,5 +634,17 @@ namespace bofdq::text
             return english;
         std::memcpy(ram + slot->second.at, slot->second.bytes.data(), slot->second.bytes.size());
         return slot->second.at;
+    }
+
+    uint32_t picture(uint8_t *ram, uint32_t source, uint32_t size)
+    {
+        const uint32_t at = source & 0x1ffffffu;
+        if (g_pictures.empty() || !g_pictureSizes.count(size) || at > kRam - size)
+            return source;
+        const auto it = g_pictures.find(crc32Fast(ram + at, size));
+        if (it == g_pictures.end() || it->second.bytes->size() != size)
+            return source;
+        std::memcpy(ram + it->second.at, it->second.bytes->data(), size);
+        return it->second.at;
     }
 } // namespace bofdq::text

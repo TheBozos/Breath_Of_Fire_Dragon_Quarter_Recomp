@@ -92,9 +92,12 @@ foreach(i RANGE ${last})
     list(APPEND bofdq_sources ${bofdq_gen}/bofdq_0${i}.cpp)
   endif()
 endforeach()
+# --overrides-take-jumps: a jump to an override's address (a function ending in a jump to another, Get_name_str into
+# Get_name_str2) goes through the override too, not straight to the game's code. The overlays reach the program's
+# functions through the dispatcher already.
 add_custom_command(OUTPUT ${bofdq_sources}
   COMMAND bozo-recomp ${bofdq_prep}/bofdq.elf ${bofdq_gen} --prefix bofdq --files ${bofdq_chunks}
-          --no-comments --externals ${bofdq_externals} --report ${bofdq_prep}/bofdq_report.txt
+          --no-comments --overrides-take-jumps --externals ${bofdq_externals} --report ${bofdq_prep}/bofdq_report.txt
   DEPENDS bozo-recomp ${bofdq_prep}/bofdq.elf ${bofdq_externals}
   COMMENT "Recompiling SLUS_204.99")
 

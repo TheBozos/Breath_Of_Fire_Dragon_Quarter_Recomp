@@ -861,13 +861,24 @@ LINUX_PACKAGES = {
 }
 
 
-def linux_family():
+# SteamOS (the Steam Deck) is Arch underneath, but its packages come without their development files (headers,
+# pkg-config files), its system is read-only and an update puts it back: pacman there cannot give the build what it
+# needs. A distrobox container (part of SteamOS since 3.5) is an ordinary Arch where it can (issue 12).
+STEAMOS_STEPS = ('On SteamOS (Steam Deck) the system\'s packages come without their development files, so build in a '
+                 'distrobox container instead: distrobox create -n bofdq -i archlinux:latest, then distrobox enter '
+                 'bofdq, install them there with: %s, and start dragon-quarter-launcher from inside the container to '
+                 'prepare and to play.')
+
+
+def linux_family(os_release='/etc/os-release'):
     try:
-        with open('/etc/os-release', encoding='utf-8') as f:
+        with open(os_release, encoding='utf-8') as f:
             fields = dict(line.rstrip('\n').split('=', 1) for line in f if '=' in line)
     except OSError:
         return None
-    ids = ' '.join(fields.get(k, '').strip('"') for k in ('ID', 'ID_LIKE')).split()
+    if fields.get('ID', '').strip('"') == 'steamos':
+        return 'steamos'
+    ids =' '.join(fields.get(k, '').strip('"') for k in ('ID', 'ID_LIKE')).split()
     for family, names in (('debian', ('debian', 'ubuntu')), ('fedora', ('fedora', 'rhel', 'centos')),
                           ('arch', ('arch', 'archlinux')), ('suse', ('suse', 'opensuse'))):
         if any(i in names or i.startswith('opensuse') and family == 'suse' for i in ids):
@@ -896,7 +907,12 @@ def linux_missing(toolchain=None):
 
 
 def linux_missing_message(missing):
-    install = LINUX_PACKAGES.get(linux_family())
+    family = linux_family()
+    if family == 'steamos':
+        # -Syu: a new container's package lists may not be there yet.
+        install = LINUX_PACKAGES['arch'].replace('pacman -S ', 'pacman -Syu ', 1)
+        return 'the build needs %s. %s' % (', '.join(missing), STEAMOS_STEPS % install)
+    install = LINUX_PACKAGES.get(family)
     return ('the build needs %s. %s' % (', '.join(missing),
             'Install them with: %s' % install if install else
             'Install your distribution\'s packages for them (GCC, CMake, Ninja, pkg-config, the X11, Wayland, OpenGL '

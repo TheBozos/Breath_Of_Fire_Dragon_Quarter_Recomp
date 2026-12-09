@@ -31,6 +31,10 @@ namespace bofdq::text
     // BOFDQ_TEXT_EXPORT=<folder>, the game's text is also written there as translation files (en).
     uint32_t translate(uint8_t *ram, uint16_t id, uint32_t english);
 
+    // A picture's pixels to upload (Sce_pixel_trans: `size` bytes at `source`): the language's copy of a caption drawn
+    // as a picture (the official translations' *.pictures, matched by the English pixels' CRC-32), else `source`.
+    uint32_t picture(uint8_t *ram, uint32_t source, uint32_t size);
+
     // The game's bytes as a translation file writes them, and back (bofdq_text.cpp: "\n", "{XX ..}" codes).
     std::string toText(const uint8_t *bytes, size_t size);
     std::vector<uint8_t> fromText(const std::string &text);

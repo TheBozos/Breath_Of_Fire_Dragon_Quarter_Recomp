@@ -663,6 +663,60 @@ namespace bofdq::menu
             ctx->r[2].ud[0] = bofdq::text::translate(ram, static_cast<uint16_t>(id), ctx->r[2].uw[0]);
         }
 
+        // Get_name_str2 (0x167850): an item's, a weapon's, an armor's, a shield's, a key item's or a skill's name (a0 & 7:
+        // the kind, 0-5; a1: its number) copied to the frame's strings (gp - 0x6e14, from 0x550fc0 each frame), a level
+        // after it (a2: Mess_adrs_get(0x8120 + a2)), or the unidentified's name (Mikantei_check: Mess_adrs_get(0xb0ef)).
+        // It reads the name from the common text's table itself (bank kind + 2), not through Mess_adrs_get: the battle's
+        // lists (Ryu's skills, Nina's magic, the items) stayed English under a translation. The override lets the game
+        // make its copy, then puts the translation's name in the English one's place, the level kept after it, and
+        // moves the strings' end by the difference. Returns v0, the copy.
+        void getNameStr2(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            constexpr uint32_t kCommon = 0x1150000, kRam = 0x2000000;
+            const uint32_t kind = ctx->r[4].uw[0] & 7u, number = ctx->r[5].uw[0] & 0xffu;
+            const uint32_t strings = ctx->r[28].uw[0] - 0x6e14u;
+            Get_name_str2_0x167850(ram, ctx, rt);
+            if (kind >= 6 || ctx->leaving)
+                return;
+            auto u16 = [&](uint32_t a) { uint16_t v; std::memcpy(&v, ram + a, 2); return v; };
+            const uint32_t table = kCommon + (u16(kCommon + 8 + 4 * kind) & ~1u);
+            const uint32_t english = table + u16(table + 2 * number);
+            const uint32_t text = bofdq::text::translate(ram, static_cast<uint16_t>((kind + 2) << 12 | number), english);
+            const uint32_t copy = ctx->r[2].uw[0] & 0x1ffffffu;
+            if (text == english || english >= kRam || text >= kRam || copy >= kRam - 0x200)
+                return;
+            auto length = [&](uint32_t a, size_t most) {
+                size_t k = 0;
+                while (k < most && ram[a + k] != 0)
+                    ++k;
+                return k;
+            };
+            const size_t n = length(english, 0x100), made = length(copy, 0x200);
+            if (made < n || std::memcmp(ram + copy, ram + english, n) != 0)
+                return; // not the name (the unidentified's)
+            uint32_t end;
+            std::memcpy(&end, ram + strings, 4);
+            const std::string level(reinterpret_cast<const char *>(ram + copy + n), made - n);
+            const std::string mine = reinterpret_cast<const char *>(ram + text) + level;
+            if (mine.size() >= 0x200 || (end & 0x1ffffffu) < copy + made)
+                return;
+            std::memcpy(ram + copy, mine.c_str(), mine.size() + 1);
+            end += static_cast<uint32_t>(mine.size()) - static_cast<uint32_t>(made);
+            std::memcpy(ram + strings, &end, 4);
+        }
+
+        // Sce_pixel_trans (0x226200): a picture's upload from RAM (a1 its pixels, a2 x a3 of them, t0 the format: 0x13
+        // 8 bits, 0x14 4 bits). A caption drawn as a picture is uploaded in the translation's language when it has it
+        // (bofdq_text.cpp: picture()): a1 points at the language's copy, the game's own left as it is.
+        void scePixelTrans(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            const uint32_t w = ctx->r[6].uw[0], h = ctx->r[7].uw[0], psm = ctx->r[8].uw[0];
+            const uint32_t size = psm == 0x13 ? w * h : psm == 0x14 ? w * h / 2 : 0;
+            if (size != 0 && w <= 1024 && h <= 1024)
+                ctx->r[5].ud[0] = bofdq::text::picture(ram, ctx->r[5].uw[0], size);
+            Sce_pixel_trans_0x226200(ram, ctx, rt);
+        }
+
         // Get_font_width (0x138f30): a character's width from the game's table (0x28bd90 + c) for 0x20-0x7a, a whole
         // cell (16) for any other. The font also has Latin-1's letters, which the translations print (bofdq_text.cpp):
         // each takes its plain letter's width ("é" as "e"). A leaf: it returns here, v0 the width.
@@ -946,6 +1000,8 @@ namespace bofdq::menu
         r.registerFunction(0x1c7350, campConfigTrans);  // win04_config_trans0
         r.registerFunction(0x147d20, messAdrsGet);      // Mess_adrs_get
         r.registerFunction(0x138f30, getFontWidth);     // Get_font_width
+        r.registerFunction(0x167850, getNameStr2);      // Get_name_str2
+        r.registerFunction(0x226200, scePixelTrans);    // Sce_pixel_trans
     }
 
     void frame() { g_frame.fetch_add(1, std::memory_order_relaxed); }

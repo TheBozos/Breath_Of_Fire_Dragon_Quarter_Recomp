@@ -360,10 +360,25 @@ class LinuxBuildTests(unittest.TestCase):
             self.assertIn('sudo dnf install', bofdq_build.linux_missing_message(missing))
         with patch.object(bofdq_build, 'linux_family', lambda: None):
             self.assertIn('sudo apt install', bofdq_build.linux_missing_message(missing))
+        # SteamOS: its pacman cannot give the development files, a distrobox container can (issue 12).
+        with patch.object(bofdq_build, 'linux_family', lambda: 'steamos'):
+            message = bofdq_build.linux_missing_message(missing)
+        self.assertIn('distrobox create', message)
+        self.assertIn(bofdq_build.LINUX_PACKAGES['arch'].replace('pacman -S ', 'pacman -Syu '), message)
         # The kit brings FFmpeg: no distribution's FFmpeg package is asked for.
         for command in bofdq_build.LINUX_PACKAGES.values():
             self.assertNotIn('ffmpeg', command)
             self.assertNotIn('libav', command)
+
+    def test_steamos_is_told_apart_from_arch(self):
+        with tempfile.TemporaryDirectory() as folder:
+            release = Path(folder) / 'os-release'
+            release.write_text('NAME="SteamOS"\nID=steamos\nID_LIKE=arch\n', encoding='utf-8')
+            self.assertEqual(bofdq_build.linux_family(str(release)), 'steamos')
+            release.write_text('NAME="Arch Linux"\nID=arch\n', encoding='utf-8')
+            self.assertEqual(bofdq_build.linux_family(str(release)), 'arch')
+            release.write_text('ID=ubuntu\nID_LIKE=debian\n', encoding='utf-8')
+            self.assertEqual(bofdq_build.linux_family(str(release)), 'debian')
 
     def test_a_linux_kit_gives_the_libraries_sources_and_ffmpeg_and_keeps_the_system_toolchain(self):
         with tempfile.TemporaryDirectory() as folder:

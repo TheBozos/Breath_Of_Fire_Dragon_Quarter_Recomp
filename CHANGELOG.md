@@ -4,6 +4,11 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- **Names in battle under a translation.** The battle's lists (Ryu's skills, Nina's magic, the items) and the names the game builds the same way showed English under every translation: they now show the translation's (issue 9).
+- **Building on a Steam Deck.** On SteamOS the build asked for an Arch command that cannot work there (SteamOS's packages come without their development files): it now gives the steps for a distrobox container instead (issue 12).
+- **The story's captions in the official translations.** The opening's narration, "I'll choose you!" and Chetyre's last words are pictures of text, and stayed English: the official translations now bring them in their language (issue 9). To get them, read the European disc again: the launcher's **Maintenance** tab, **Official translations**. The endings' subtitles and the enemies' names are still English.
+
 ## [0.2.4] - 2026-12-09
 
 ### Added

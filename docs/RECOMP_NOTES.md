@@ -408,6 +408,22 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   extra 599, the slots the USA has empty in every language; 136 scene archives, 74 scenes, two of them `Dummy` /
   `Maniquí`): `tools/bofdq_text_import.py` writes them from the player's disc. Its picture packs (0x401 entries, one
   a language, 8 images of 256 x 256 where the USA has one 512 x 256) are not used.
+- **Names and captions under a translation** (2026-12-09; issue 9). Get_name_str2 (0x167850; a0 & 7 the kind 0-5,
+  banks 2-7; a1 the number; a2 a level, Mess_adrs_get(0x8120 + a2) after the name) reads the common block's table
+  itself (u16 at 0x1150008 + 4 * kind) and copies to the frame's strings (gp - 0x6e14, 0x550fc0 from Ot_clear): the
+  override puts the translation's name in the copy and moves the strings' end. Get_name_str (0x167840) sets a2 = 0
+  and jumps into it, and the battle's lists ask there: bozo-recomp emits a jump as a direct call to the generated
+  function, past the override, unless `--overrides-take-jumps` (CMakeLists.txt, the program only: 10 sites change, two
+  live, Get_name_str and pixcel_trans 0x11ba80 into Sce_pixel_trans; the rest follow a return). Story captions drawn as pictures, uploaded by
+  Sce_pixel_trans (0x226200; a1 the pixels, a2 x a3, t0 0x13 PSMT8 / 0x14 PSMT4) from the overlays' telop_disp: the
+  opening's narration (T007E000 entry 2 at 0x1e2d400, 256 x 256 PSMT8, a CT16 palette at 0x1e3d400; its 24-pixel rows
+  drawn one a call at fixed x and widths), "I'll choose you!" (T005, T006) and Chetyre's words (T022), both 256 x 256
+  PSMT4 at 0x1dad000, the palette at 0x1db5000. The European disc's English pixels and palettes are the USA's (CRC-32
+  97d4039d, 66d75811, d4f2f26d), each language its own entry (its narration in two pictures, 11 rows); the import lays
+  each language's lines into the USA's rows (`tools/bofdq_text_pictures.py`), and Sce_pixel_trans's override uploads
+  the copy (after the messages in 0x20000-0xeffff) when the English pixels' CRC-32 matches. The endings' SUBTITLE.EMI
+  (movies 0x109 / 0x10a; 5 language entries on the European disc) goes to video memory through the loader, and the
+  enemies' names are in their records (0x116a000 + n * 0xf8, 0x1fe1000 + n * 0xf8): both still English.
 - **BozoEngine 0.7.51 and Sharp Pixels** (2026-12-09; issue 7). The pin moved from 0.7.32 to 0.7.51, the release with
   the engine's Sharp pixels option (BozoEngine #291: `Material::nearest` draws sampled area-weighted, an alpha test
   applied texel by texel). Video's page has its row (Sharp Pixels, after Texture Filter); ten rows at the pitch of 0xf

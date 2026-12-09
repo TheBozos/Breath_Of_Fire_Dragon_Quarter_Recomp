@@ -60,7 +60,10 @@ sudo apt install build-essential cmake ninja-build pkg-config python3 libx11-dev
   libegl-dev libgl-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev
 ```
 
-On Fedora, Arch or openSUSE, **Prepare the game** names the packages when one is missing. Then `tar xzf` it anywhere
+On Fedora, Arch or openSUSE, **Prepare the game** names the packages when one is missing. On a Steam Deck (SteamOS),
+whose packages come without their development files, build and play inside a distrobox container
+(`distrobox create -n bofdq -i archlinux:latest`, `distrobox enter bofdq`, then the Arch packages there): **Prepare
+the game** says so too. Then `tar xzf` it anywhere
 with about 10 GB free, run `Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo/dragon-quarter-launcher`, select your disc
 image, **Prepare the game** and **Play**. Saves and settings are in `~/.local/share/bofdq-recomp`; the Update button
 installs the next Linux release.
