@@ -9,9 +9,9 @@
  "files": {
   "extra": {
    "B000": "Menü",
-   "B001": "Gegenstand",
+   "B001": "Inventar",
    "B002": "Falle",
-   "B003": "Ausrüsten",
+   "B003": "Anlegen",
    "B004": "Skill",
    "B005": "Party",
    "B006": "Optionen",

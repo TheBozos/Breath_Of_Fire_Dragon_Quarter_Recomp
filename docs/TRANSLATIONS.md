@@ -71,6 +71,9 @@ message's key is the game's id for it in 4 hex digits. A message left out stays 
 What a message holds:
 
 - `\n`: the line's end (the game's 0x01). Lines are not wrapped: a line wider than its box runs out of it.
+- Menu labels drawn in fixed slots: keep them as short as the slots. The camp menu's Command list (`B001`-`B007`:
+  Item, Trap, Equip, Skill, Party, Options, Quit) holds 8 letters; past that the word runs out of the panel and its
+  end is drawn twice.
 - `{..}`: the game's codes in hex, a code with its parameters together. Keep them where the English has them (their
   meanings as far as seen in play, not all confirmed):
   `{07 ss xx zz}` opens a box (below), `{13}` pauses, `{02}` turns to the next box, `{06 xx}` waits, `{0F xx}`
