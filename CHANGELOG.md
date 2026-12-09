@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-09
+
 ### Added
 - **Sharp Pixels** (Options, **Video**, then **Apply**; issue 7). The HUD, the menus and their numbers were magnified unevenly at most window sizes: 960x720 stretches the console's picture 1.875 times across and 3.2 times down, so some of their pixels came out wider than others. With Sharp Pixels on, every pixel is the same size and its edges are blended over one screen pixel. It is off by default. Where two shapes of the same outline sit on each other (the HP and AP bars over their gauges), a faint dark line shows along their edges.
 
