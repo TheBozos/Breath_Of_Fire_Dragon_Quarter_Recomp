@@ -16,7 +16,9 @@
 // end; the other bytes below 0x20 are codes, some followed by parameters (any byte, a zero too: 0x11 x 0), e.g. 0x03 a
 // colour, 0x07 a speaker's settings, 0x13 a pause, 0x02 the next box. A file writes the line's end as "\n" and every
 // other byte outside the characters in braces, in hex, a code with its parameters together: "{07 06 3F 7D}". A
-// character the font lacks (accents) is written as the nearest it has ("é" as "e") until the font has them.
+// character the font lacks is written as the nearest it has ("œ" as "oe"). The font also has Latin-1's letters
+// (0xa1 ¡, 0xbf ¿, 0xc0-0xff À to ÿ: the USA game never prints them), drawn as their bytes; Get_font_width's override
+// (bofdq_menu.cpp) gives each its plain letter's width (widthOf).
 #include "bofdq_text.h"
 
 #include "bofdq_cheats.h"
@@ -269,46 +271,19 @@ namespace bofdq::text
             g_changed.clear();
         }
 
-        bool g_umlautsAsE = false; // German writes ä ö ü as ae oe ue without them; other languages drop the dots
+        // A Latin-1 character the font draws (its byte is its cell).
+        bool inFont(char32_t c) { return c == 0xa1 || c == 0xbf || (c >= 0xc0 && c <= 0xff); }
 
         // The nearest character the font has for one it lacks.
         const char *nearest(char32_t c)
         {
-            if (g_umlautsAsE)
-                switch (c)
-                {
-                case U'ä': return "ae";
-                case U'ö': return "oe";
-                case U'ü': return "ue";
-                case U'Ä': return "Ae";
-                case U'Ö': return "Oe";
-                case U'Ü': return "Ue";
-                default: break;
-                }
             switch (c)
             {
-            case U'à': case U'â': case U'ä': case U'á': return "a";
-            case U'À': case U'Â': case U'Ä': case U'Á': return "A";
-            case U'é': case U'è': case U'ê': case U'ë': return "e";
-            case U'É': case U'È': case U'Ê': case U'Ë': return "E";
-            case U'î': case U'ï': case U'í': case U'ì': return "i";
-            case U'Î': case U'Ï': case U'Í': case U'Ì': return "I";
-            case U'ô': case U'ö': case U'ó': case U'ò': return "o";
-            case U'Ô': case U'Ö': case U'Ó': case U'Ò': return "O";
-            case U'ù': case U'û': case U'ü': case U'ú': return "u";
-            case U'Ù': case U'Û': case U'Ü': case U'Ú': return "U";
-            case U'ç': return "c";
-            case U'Ç': return "C";
-            case U'ñ': return "n";
-            case U'Ñ': return "N";
             case U'œ': return "oe";
             case U'Œ': return "OE";
-            case U'æ': return "ae";
-            case U'Æ': return "AE";
-            case U'ß': return "ss";
             case U'’': case U'‘': case U'‚': return "'";
             case U'“': case U'”': case U'«': case U'»': case U'„': return "\"";
-            case U'¿': case U'¡': return ""; // Spanish's opening marks: the font has neither
+            case U'°': return "o"; // the European text's "N°1"
             case U'…': return "...";
             case U'–': case U'—': return "-";
             case U' ': case U' ': return " ";
@@ -359,6 +334,18 @@ namespace bofdq::text
         return out;
     }
 
+    uint8_t widthOf(uint8_t c)
+    {
+        // The font's cells 0xc0-0xff in order (À Á Â Ã Ä Å Æ Ç, È É Ê Ë Ì Í Î Ï, Ð Ñ Ò Ó Ô Õ Ö ×, Ø Ù Ú Û Ü Ý Þ ß, then
+        // the same in lower case, ÷ for ×): each one's plain letter, Æ and æ as wide as M and m.
+        static const char kPlain[] = "AAAAAAMCEEEEIIIIDNOOOOOxOUUUUYPBaaaaaamceeeeiiiidnooooo+ouuuuypy";
+        if (c == 0xa1)
+            return '!';
+        if (c == 0xbf)
+            return '?';
+        return c >= 0xc0 ? static_cast<uint8_t>(kPlain[c - 0xc0]) : 0;
+    }
+
     std::vector<uint8_t> fromText(const std::string &text)
     {
         std::vector<uint8_t> out;
@@ -389,6 +376,8 @@ namespace bofdq::text
                 }
             }
             else if (c < 0x80 && character(static_cast<uint8_t>(c)))
+                out.push_back(static_cast<uint8_t>(c));
+            else if (inFont(c))
                 out.push_back(static_cast<uint8_t>(c));
             else
                 for (const char *s = nearest(c); *s; ++s)
@@ -484,7 +473,6 @@ namespace bofdq::text
             return false;
         g_slots.clear();
         g_on = false;
-        g_umlautsAsE = false;
         g_language = wanted;
         if (keep && !g_settings.empty())
             saveLanguage(g_settings, wanted);
@@ -493,7 +481,6 @@ namespace bofdq::text
         // Each message its own place, in the files' and ids' order: the same place in every run (a save state made
         // with the translation holds the same text where the game's pointers are). Text the game keeps a pointer to
         // when the language changes stays as it was until the game asks for it again.
-        g_umlautsAsE = it->language == "de";
         uint32_t at = kArena;
         size_t placed = 0, left = 0;
         for (const auto &[file, messages] : it->files)

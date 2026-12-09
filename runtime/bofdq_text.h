@@ -34,4 +34,9 @@ namespace bofdq::text
     // The game's bytes as a translation file writes them, and back (bofdq_text.cpp: "\n", "{XX ..}" codes).
     std::string toText(const uint8_t *bytes, size_t size);
     std::vector<uint8_t> fromText(const std::string &text);
+
+    // The font's Latin-1 letters (0xa1 and 0xbf, Spanish's opening marks; 0xc0-0xff, the accented letters, from À to
+    // ÿ): the USA game never prints them and Get_font_width has no width for them (a whole cell, 16). The plain
+    // character whose width one takes (É: E, ß: B), 0 for any other byte.
+    uint8_t widthOf(uint8_t c);
 } // namespace bofdq::text

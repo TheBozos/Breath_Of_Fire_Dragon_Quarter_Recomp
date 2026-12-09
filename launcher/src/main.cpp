@@ -351,6 +351,7 @@ struct Paths
     std::string release, source, kit, python, script, buildOut, buildLogs, game, gameExe, elf, iso;
     std::string releaseIni, builtFrom; // the source's release stamp, and the one of the code the game was built from
     std::string user, launcherIni, videoIni, logs, crashes;
+    std::string importer, translations; // the official text's reader, and the user folder's translations it fills
 };
 
 struct App
@@ -367,6 +368,13 @@ struct App
     plat::Process checker;
     bool checking = false;
     std::string checkingPath, discError, discErrorDetail;
+
+    // The official translations (tools/bofdq_text_import.py): the player's European disc's French, German, Spanish
+    // and Italian, written to the user folder's translations, which the game reads after its own.
+    plat::Process importer;
+    bool importing = false;
+    std::string importNote;
+    unsigned importColor = ui::color::good;
 
     // The build.
     plat::Process builder;
@@ -456,6 +464,8 @@ struct App
         p.videoIni = plat::str(u / L"video.ini");
         p.logs = plat::str(u / L"logs");
         p.crashes = plat::str(u / L"crashes");
+        p.importer = plat::str(r / L"source" / L"tools" / L"bofdq_text_import.py");
+        p.translations = plat::str(u / L"translations");
 
         cfg.load(p.launcherIni);
         g_fr = (cfg.language.empty() ? plat::systemLanguage() : cfg.language) == "fr";
@@ -733,6 +743,61 @@ struct App
             discError = L("This file is no longer there.", "Ce fichier n'existe plus.");
         else
             discError = L("This file is not a PS2 disc image.", "Ce fichier n'est pas une image disque PS2.");
+    }
+
+    // -- the official translations
+
+    bool officialText() const { return exists(plat::str(plat::path(p.translations) / L"official_fr.json")); }
+
+    void pickEuropeanDisc()
+    {
+        if (importing)
+            return;
+        const std::string file = plat::pickDiscImage(win::nativeHandle(), L("Select your European Dragon Quarter disc image",
+                                                                        "Choisir l'image disque européenne de Dragon Quarter"),
+                                                     L("Disc images", "Images disque"), L("All files", "Tous les fichiers"));
+        if (file.empty())
+            return;
+        std::string error;
+        importNote.clear();
+        if (!importer.start(p.python, {"-I", "-X", "utf8", p.importer, file, p.translations}, p.source, true, error))
+        {
+            importNote = L("The disc could not be read: ", "Le disque n'a pas pu être lu : ") + error;
+            importColor = ui::color::early;
+            return;
+        }
+        importing = true;
+    }
+
+    void pollImport()
+    {
+        if (!importing || importer.running())
+            return;
+        importer.drain(1000);
+        std::string ok, err;
+        for (const std::string &line : importer.takeLines())
+        {
+            if (line.rfind("OK", 0) == 0)
+                ok = line;
+            else if (line.rfind("ERROR import ", 0) == 0)
+                err = line.substr(13);
+            else if (err.empty() && !line.empty())
+                err = line;
+        }
+        importing = false;
+        if (!ok.empty() && importer.exitCode() == 0)
+        {
+            importNote = L("Added. Choose the language in the game's Options (Video, Language).",
+                           "Ajoutées. Choisissez la langue dans les Options du jeu (Vidéo, Langue).");
+            importColor = ui::color::good;
+        }
+        else
+        {
+            importNote = err.find("SLES-51496") != std::string::npos
+                             ? L("This is not the European disc (SLES-51496).", "Ce n'est pas le disque européen (SLES-51496).")
+                             : std::string(L("The disc could not be read: ", "Le disque n'a pas pu être lu : ")) + err;
+            importColor = ui::color::early;
+        }
     }
 
     // -- the build
@@ -1440,7 +1505,7 @@ static void drawMaintenance(App &app, float inner)
     const float bw = S(270);
     auto row = [&](const char *label, const char *what, bool enabled, ui::Kind kind = ui::Kind::Normal)
     {
-        // Fixed rows (the button's height and a small gap, more only when the text wraps): six rows fit the card at
+        // Fixed rows (the button's height and a small gap, more only when the text wraps): seven rows fit the card at
         // the window's smallest size.
         const float y0 = ImGui::GetCursorPosY();
         const bool pressed = ui::button(label, ImVec2(bw, S(42)), kind, enabled, 18);
@@ -1471,6 +1536,18 @@ static void drawMaintenance(App &app, float inner)
     if (row(L("Open build logs", "Journaux de préparation"), L("One file per step of preparing the game.", "Un fichier par étape de la préparation."),
             exists(app.p.buildLogs)))
         plat::open(app.p.buildLogs);
+    // The European disc's official French, German, Spanish and Italian (tools/bofdq_text_import.py), before or after
+    // the game is prepared: nothing is rebuilt, the game reads them at its next start.
+    std::string official = !app.importNote.empty() ? app.importNote
+                           : app.officialText()
+                               ? L("Added from your European disc: French, German, Spanish and Italian.",
+                                   "Ajoutées depuis votre disque européen : français, allemand, espagnol et italien.")
+                               : L("From a European disc (SLES-51496): its French, German, Spanish and Italian.",
+                                   "Depuis un disque européen (SLES-51496) : son français, allemand, espagnol et italien.");
+    if (row(app.importing ? L("Reading the disc\xE2\x80\xA6##official", "Lecture du disque\xE2\x80\xA6##official")
+                          : L("Official translations##official", "Traductions officielles##official"),
+            official.c_str(), !app.importing))
+        app.pickEuropeanDisc();
     std::string version, page, error;
     bool byHand = false;
     const UpdateCheck::State st = app.updates.get(&version, &page, &error, &byHand);
@@ -2249,6 +2326,7 @@ int main(int argc, char **argv)
         }
         app.time = plat::now() - t0;
         app.pollCheck();
+        app.pollImport();
         app.pollBuild();
         app.pollUpdate();
         if (updateNow && app.updateStep == App::UpdateStep::Idle)

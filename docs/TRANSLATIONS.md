@@ -33,6 +33,25 @@ Choices worth knowing when correcting them:
 - Proper names stay (EndSector, BioCorp, Kokon-Horay, Telecorder, the ants' names, Origin as Elyon's title in
   Italian and German).
 
+## The official translations (a European disc)
+
+The European release (SLES-51496) has Capcom's own French, German, Spanish and Italian. With a copy of that disc, the
+launcher's **Maintenance** tab, **Official translations**, reads them into the user folder's `translations/`
+(`official_fr.json`, `official_de.json`, `official_es.json`, `official_it.json`): they replace the port's own
+translations message by message, the next time the game starts. Nothing is rebuilt, so it works before or after the
+game is prepared. They are the game's text: never in this repository or its downloads, only read from the player's
+disc. By hand:
+
+```
+python tools/bofdq_text_import.py <the European disc's image, or its extracted folder> <user folder>/translations
+```
+
+The European disc keeps each block of text five times, in the USA's archives (an EMI entry's sector count's high half
+is its language: 0x200 English, 0x300 German, 0x400 French, 0x600 Spanish, 0x700 Italian), with the USA's ids: the
+same banks, the same slots. `tools/bofdq_text_scenes.json` gives each area archive's scene its name (the CRC-32 of
+its English block on the USA disc). The characters are Latin-1, 0xb1 the French `œ` (the USA font has no `œ`: shown
+as `oe`). A few words are as the disc has them: the Spanish camp menu's `Opcion"`, for one.
+
 ## Getting the English text
 
 `python tools/bofdq_text_export.py game <folder>` writes the whole English text from the extracted disc
@@ -84,9 +103,10 @@ Where To?
 ..No Questions`. Translate the items too, and keep
   each one as wide as the English's longest at most: the list's box is the width its `{07}` code sets, not its text's.
   (Files exported before 0.2.1 cut these messages at `{0D}`: export again.)
-- Characters: the font has space to `z` (ASCII 0x20-0x7a, without `{` `|` `}` `~`). Accented letters are shown as
-  the nearest it has (`é` as `e`, `ç` as `c`, `œ` as `oe`, `« text »` as `"text"`, `¿` `¡` left out; in German
-  `ä` `ö` `ü` as `ae` `oe` `ue`) until the font gains them; anything else shows as `?`.
+- Characters: the font has space to `z` (ASCII 0x20-0x7a, without `{` `|` `}` `~`) and Latin-1's letters: `¡`, `¿`
+  and every accented letter from `À` to `ÿ` (`é`, `ç`, `ñ`, `ä`, `ß`...; the USA game never prints them, the port
+  gives each its plain letter's width). Others are shown as the nearest it has (`œ` as `oe`, `« text »` as `"text"`,
+  `°` as `o`); anything else shows as `?`.
 
 A box's size is not the text's: it is its style `ss`, from a table (`default_kaiwa_init`, 0x28bfe0): widths 336,
 272, 208 and 144 (`ss` & 3 = 0..3) in heights 40, 30 and 20 (`ss` 0x00-0x03, 0x04-0x07, 0x08-0x0b; other families

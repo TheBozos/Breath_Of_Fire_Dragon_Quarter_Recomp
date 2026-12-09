@@ -661,6 +661,18 @@ namespace bofdq::menu
             ctx->r[2].ud[0] = bofdq::text::translate(ram, static_cast<uint16_t>(id), ctx->r[2].uw[0]);
         }
 
+        // Get_font_width (0x138f30): a character's width from the game's table (0x28bd90 + c) for 0x20-0x7a, a whole
+        // cell (16) for any other. The font also has Latin-1's letters, which the translations print (bofdq_text.cpp):
+        // each takes its plain letter's width ("é" as "e"). A leaf: it returns here, v0 the width.
+        void getFontWidth(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            const uint64_t c = ctx->r[4].ud[0];
+            if (const uint8_t plain = bofdq::text::widthOf(static_cast<uint8_t>(c)))
+                ctx->r[4].ud[0] = plain;
+            Get_font_width_0x138f30(ram, ctx, rt);
+            ctx->r[4].ud[0] = c;
+        }
+
         // A page drawn as the game draws Options. Returns false when guest code left (the override returns at once).
         struct Drawing
         {
@@ -931,6 +943,7 @@ namespace bofdq::menu
         r.registerFunction(0x1b5900, titleConfigTrans); // win02_config_trans0
         r.registerFunction(0x1c7350, campConfigTrans);  // win04_config_trans0
         r.registerFunction(0x147d20, messAdrsGet);      // Mess_adrs_get
+        r.registerFunction(0x138f30, getFontWidth);     // Get_font_width
     }
 
     void frame() { g_frame.fetch_add(1, std::memory_order_relaxed); }

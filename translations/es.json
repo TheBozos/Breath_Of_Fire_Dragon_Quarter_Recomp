@@ -5,7 +5,7 @@
  "name": "Español",
  "base": "en",
  "author": "Breath_Of_Fire_Dragon_Quarter_Recomp",
- "notes": "The whole game's text, translated for the PC port. Accented letters show as plain ones until the font has them.",
+ "notes": "The whole game's text, translated for the PC port.",
  "files": {
   "extra": {
    "B000": "Submenú",
@@ -2133,7 +2133,7 @@
   "scene/6441B28F": {
    "0000": "{07 06 FF 7D}Je, je.. No me\nhas visto, ¿eh?",
    "0001": "{07 06 FF 7D}Je, je.. No me\nhas visto, ¿eh?",
-   "0002": "{07 06 FF 7D}¿Siempre tienes que\nser tan grosero?",
+   "0002": "{07 06 FF 7D}¿Siempre has de\nser tan grosero?",
    "0003": "{07 0B FF 7D}¡Vaya genio!",
    "0004": "{07 06 FF 7D}Iba a\npreguntarte..",
    "0005": "{07 01 FF 7D}Dijiste que el\nmomento de tu visión\nno había llegado.",
@@ -2155,7 +2155,7 @@
    "0000": "{07 02 FF 7D}Evento 012\nPuerto Elev.\nEndSector",
    "0001": "{07 02 FF 7D}Evento 012\nPuerto Elev.\nEndSector",
    "0006": "{07 07 4F 69}{13}Tranquilo,\nya lo tengo.{13}",
-   "0007": "{07 0A 51 68}{13}¿Puedes levantarte?{13}",
+   "0007": "{07 0A 51 68}{13}¿Te levantas?{13}",
    "0008": "{07 0A 44 5E}{13}Soy {16 00}.{13}{02}{13}¿Cómo te llamas?{13}",
    "0009": "{07 0B 1C 02}{13}N.{13}.{02}{06 1E}.{13}.Ni{13}{06 1E}..{06 1E}{13}na.{13}",
    "000A": "{07 0A 7D 73}{13}¿Ni..na?{13}{02}{13}Tu voz,{13}{02}{13}¿no puedes.{13}.?{06 1E}",
@@ -2281,8 +2281,8 @@
    "0001": "02ff7d{1A}ORRo[FNTVI"
   },
   "scene/75AB7F6B": {
-   "0000": "{07 02 20 08}{13}¿Esto es el cuartel\nde Trinity?{13}{06 1E}\n{13}¿Dónde están todos?{13}{0F 5A}",
-   "0001": "{07 02 20 08}{13}¿Esto es el cuartel\nde Trinity?{13}{06 1E}\n{13}¿Dónde están todos?{13}{0F 5A}",
+   "0000": "{07 02 20 08}{13}¿Esto es el cuartel\nde Trinity?{13}{06 1E}\n{13}¿Y los demás?{13}{0F 5A}",
+   "0001": "{07 02 20 08}{13}¿Esto es el cuartel\nde Trinity?{13}{06 1E}\n{13}¿Y los demás?{13}{0F 5A}",
    "0002": "{07 02 4E 68}{13}Bueno, debemos\nmantener cierto\nnivel de secreto..{13}{0F 78}",
    "0003": "{07 0B 18 02}   {13}¡Nina{08}{0A}{02}!{13}{09}{0F 3E}",
    "0004": "{07 07 3C 56}{13}¡Alguien!\n¡Ayuda{08}{0A}{02}!{13}{09}{0F 5A}",
@@ -2406,7 +2406,7 @@
    "000B": "{03 00}Odjn.{04}",
    "000C": "{07 07 2C 16}{13}¿¡Qué{13}{06 3C}\n{13}eres!?{13}{0F 3C}",
    "000D": "{03 00}El destructor de mil años.{04}",
-   "000E": "{07 06 2C 16}{13}¿Odjn..?{06 1E}{13}\n{13}¿¡Qué está pasando!?{13}{0F 3C}",
+   "000E": "{07 06 2C 16}{13}¿Odjn..?{06 1E}{13}\n{13}¿¡Qué pasa aquí!?{13}{0F 3C}",
    "000F": "{03 00}Has sido elegido.{04}",
    "0010": "{07 0B 4F 68}{13}¿Elegido..?{13}{02}{13}¿Yo..?{13}",
    "0011": "{07 06 26 0F}{13}¿Qué quieres\nde mí?{13}",
@@ -2595,7 +2595,7 @@
    "000B": "{07 07 FF 7D}{13}Corre{13}..{06 1E}\n{13}{16 00}..{13}{0F 3C}",
    "000C": "{07 0B FF 7D}{13}¡¡Bosch{08}{0A}{02}!!{09}{13}{0F 3C}",
    "000E": "{03 00}Por lejano que sea, es tu destino..{04}",
-   "000F": "{07 0A FF 7D}{13}¿Quién {06 1E}ha dicho eso?{13}{0F 3C}",
+   "000F": "{07 0A FF 7D}{13}¿Quién {06 1E}dijo eso?{13}{0F 3C}",
    "0010": "{03 00}Pero la muerte solo precede al renacer..{04}",
    "0011": "{03 00}Tu vida será mi fuego{04}\n{03 00}Y mi fuego, tu fuerza.{04}",
    "0012": "{03 00}Elige cuándo hallar tu destino..{04}",
@@ -3010,7 +3010,7 @@
    "0049": "{07 06 FF 7E}¿Sí? Bueno,{06 1E}\nsuerte, entonces.",
    "004A": "{07 01 FF 7E}¿Cómo esperan que viva\ncon este racionamiento\ndel gobierno?{02}¡Malditos rangers!\n¡No son más que\nperros del gobierno!",
    "004B": "{07 00 FF 7E}Atrapé a un tipo intentando \natacar el elevador fuera \nde las zonas residenciales..{02}\nLos Low-D están locos.",
-   "004C": "{07 01 FF 7E}Vigilando el elevador, ¿eh?{02}En BioCorp hacen todo\ntipo de experimentos\nraros.{02}Seguro que la carga\nestá llena de cosas\nviscosas y asquerosas.."
+   "004C": "{07 01 FF 7E}Vigilas el elevador, ¿eh?{02}En BioCorp hacen todo\ntipo de experimentos\nraros.{02}Seguro que la carga\nestá llena de cosas\nviscosas y asquerosas.."
   },
   "scene/B8606E74": {
    "0001": "{07 0A 38 2D}{08}{0A}{02}¡¡Vamos!!{09}{0F 30}",
@@ -3206,7 +3206,7 @@
    "0004": "{07 06 4B 65}{13}Y el destino\nque nos espere.{13}",
    "0005": "{07 0A 3F 7D}{13}¡Ahí estás!{13}{0F 3C}",
    "0006": "{07 0B 5B 74}{13}Compañero..{13}{0F 3C}",
-   "0007": "{07 0A 4B 62}{13}¡La puerta principal!{13}{02}{13}La escalera.{13}.{02}{13}al cielo..{13}",
+   "0007": "{07 0A 4B 62}{13}¡La puerta grande!{13}{02}{13}La escalera.{13}.{02}{13}al cielo..{13}",
    "0008": "{07 06 FF 63}{13}..ese mundo{13}{06 1E}{13} que{13}\n{13}ves.{13}.",
    "0009": "{07 0A 4C 65}{13}Yo también{13}{06 1E}{13} lo veo.{13}",
    "000A": "{03 00}¡Odjn!{04}",
@@ -3392,7 +3392,7 @@
    "000B": "{07 05 FF 66}{13}{16 00}, con\ntu D-Ratio de 1/{05 00},{13}{02}{13}nunca pasarás\nde raso.{13}.",
    "000C": "{07 06 4F 65}{13}¡Pero en cuanto\nesté arriba,{13}{02}{13}podré\nayudarte!{13}",
    "000D": "{07 07 FF 0D}{13}¡Vamos,\n{16 00}!{13}{02}{13}¿Qué me\ndices?{13}",
-   "0011": "{07 06 26 0D}{13}¿Un genic de guerra?{13}{06 1E}\n{13}¡Trinity!{13}",
+   "0011": "{07 06 26 0D}{13}¿Genic de guerra?{13}{06 1E}\n{13}¡Trinity!{13}",
    "0012": "{07 0A 4F 68}{13}¿Se ha rendido?{13}{06 1E}",
    "0013": "{07 06 4B 62}{13}¡Maldita sea! {06 1E}Parece\nque harán{13}{02}{13}lo que sea para\nparar el elevador.{13}"
   },

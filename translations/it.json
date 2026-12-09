@@ -5,7 +5,7 @@
  "name": "Italiano",
  "base": "en",
  "author": "Breath_Of_Fire_Dragon_Quarter_Recomp",
- "notes": "The whole game's text, translated for the PC port. Accented letters show as plain ones until the font has them.",
+ "notes": "The whole game's text, translated for the PC port.",
  "files": {
   "extra": {
    "B000": "Sottomenu",

@@ -390,6 +390,18 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   pairing moves pairs by up to 1.6 either way). The title is
   then about 2 levels over PCSX2's in the logo: the GS reads every other row of its texture, the port all of them.
   Only the title's 4 logo draws blend in the shader (none in the name entry or Ranger HQ's frames).
+- **Accented letters, and the European disc's text** (2026-12-09). The USA font (a 256 x 256 PSMT4 in INIT.EMI's
+  picture pack, 16 x 16 cells, a byte's cell `c - 0x20`) has Latin-1's letters too: 0xa1 `¡`, 0xbf `¿`, 0xc0-0xff
+  `À` to `ÿ`, never printed by the USA game (no `œ`, no `°`: their cells are blank). Get_font_width (0x138f30) has
+  widths for 0x20-0x7a only (one byte a character at 0x28bd90 + c; get_font_offset's table is all zero), a whole cell
+  (16) for the rest: the port overrides it (bofdq_menu.cpp) to give each Latin-1 letter its plain letter's width, and
+  `fromText` keeps those letters as their bytes. `obi_disp` reads 0x28bd90 too, but its own 8 four-byte records
+  below the widths (`c << 2`, c < 8). English is the same to the pixel (the camp menu). The European disc (SLES-51496)
+  keeps its text five times in the same archives, the language in an EMI entry's flags (0x200 English, 0x300 German,
+  0x400 French, 0x600 Spanish, 0x700 Italian), the USA's ids in every table (its common block 1682 messages, the
+  extra 599, the slots the USA has empty in every language; 136 scene archives, 74 scenes, two of them `Dummy` /
+  `Maniquí`): `tools/bofdq_text_import.py` writes them from the player's disc. Its picture packs (0x401 entries, one
+  a language, 8 images of 256 x 256 where the USA has one 512 x 256) are not used.
 - **BozoEngine 0.7.51 and Sharp Pixels** (2026-12-09; issue 7). The pin moved from 0.7.32 to 0.7.51, the release with
   the engine's Sharp pixels option (BozoEngine #291: `Material::nearest` draws sampled area-weighted, an alpha test
   applied texel by texel). Video's page has its row (Sharp Pixels, after Texture Filter); ten rows at the pitch of 0xf
