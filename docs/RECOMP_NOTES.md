@@ -390,6 +390,28 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   pairing moves pairs by up to 1.6 either way). The title is
   then about 2 levels over PCSX2's in the logo: the GS reads every other row of its texture, the port all of them.
   Only the title's 4 logo draws blend in the shader (none in the name entry or Ranger HQ's frames).
+- **Models and shadows that flickered** (2026-12-09; issue 8: the soldier by the door at T008, Ryu at some distances).
+  Twelve frames of that standing soldier: a line of pixels at both characters' feet changed every frame and back, and
+  specks on their bodies (an arm against the chest, a collar) came and went. Two causes:
+  - **The interlace's half line.** The main loop keeps sceGsSyncV's answer, the field's parity (gp - 0x6d74 =
+    0x2bb1fc, from the call at 0x124940), and makes the next frame's half line from it: 0x96dde8 = parity ^ 1 ^
+    0x96dde6. On an odd field the game moves some of its drawing half a line down, as a TV shows an odd field a line
+    lower: the characters' shadows (0x13d39c: their pass's XYZ get + 8, its UVs not), the projection's centre
+    (0x13f130: 2048.5 instead of 2048), the draw environment's XYOFFSET (0x1f0f10), a few 2D sprites (0x130e10,
+    0x1315cc, 0x22ba78). The port shows whole frames, so that half line was a jitter: the shadows' edge moved a line
+    and back at 60 Hz; in the theatre and at r7 the whole picture moved (26,000 pixels from one frame to the next,
+    200 two frames apart), the minimap with it. `syncV` now answers that call (its return address 0x124948) with the
+    field that has no half line (1 ^ 0x96dde6). The game's memory after 600 frames of r7 with its wanderers is the
+    same as before but for that parity, the flag and a few bytes of the frame's packets.
+  - **The depth's range.** ZBUF_1 is 0x3a0000a8: PSM 0xa, PSMZ16S. The game's Z stays within 0..65535 (the field,
+    the towns, the dungeons, the ending: never more over twelve saves). Over the renderer's 24-bit default
+    (`Screen::depthMax` 16777215) the whole scene took 1/256 of the depth's range, so one GS Z was one step of the
+    GPU's depth and of its float's precision near window depth 1; where a model's parts come within a Z or two,
+    which one was in front changed with the idle's movements of a fraction of a pixel. `screen()` sets `depthMax`
+    65535. With the outlines left out the specks stayed; with Z × 256 they went (28 → 2 pixels on the soldier, 66 → 3
+    on Ryu over 12 frames).
+
+  Both: 61 → 2 flickering pixels on the soldier, 104 → 3 on Ryu.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).

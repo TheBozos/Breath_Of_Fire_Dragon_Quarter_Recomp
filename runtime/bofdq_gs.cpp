@@ -361,6 +361,13 @@ namespace bofdq::gs
         s.originY = static_cast<float>((kFrameXyoffset >> 32) & 0xffff) / 16.0f;
         s.width = 512.0f;
         s.height = 224.0f;
+        // The Z buffer is 16-bit (ZBUF's PSM 0xa, PSMZ16S, as the game's packets set ZBUF_1: 0x3a0000a8) and its Z
+        // stays within 0..65535 (twelve saves: the towns, the dungeons, the ending). Over the renderer's 24-bit default the
+        // whole scene took 1/256 of the depth's range, a GS Z a step of the GPU's depth and of its float's precision
+        // (window depth near 1): where a model's parts come within a Z or two (an arm against the chest, a collar),
+        // which one was in front changed from frame to frame as the characters' idle moved them a fraction of a pixel,
+        // and their pixels flickered (issue 8).
+        s.depthMax = 65535.0f;
         return s;
     }
 
@@ -1392,8 +1399,16 @@ namespace bofdq::gs
 
         // sceGsSyncV(mode): the frame the game sent is published, then the frame ends (BozoEngine's sceGsSyncV gives the
         // field's parity).
-        void syncV(uint8_t *, R5900Context *ctx, Runtime *rt)
+        // The main loop's call (0x124940) keeps the parity (gp - 0x6d74), from which the next frame's half line is made:
+        // 0x96dde8 = parity ^ 1 ^ 0x96dde6. On an odd field the game moves some of its drawing half a line down, for the
+        // TV's interlace: the characters' shadows (0x13d39c: their pass's XYZ, not its UVs), a few 2D sprites, the draw
+        // environment's XYOFFSET, the projection's centre (0x13f130: 2048.5). The port shows whole frames, so that half
+        // line was a jitter: every other frame the shadows' edge at the characters' feet moved a line and back (issue 8,
+        // the soldier standing by the door at T008). That call is answered as the field without the half line.
+        constexpr uint32_t kMainSyncVReturn = 0x124948, kHalfLineMode = 0x96dde6;
+        void syncV(uint8_t *ram, R5900Context *ctx, Runtime *rt)
         {
+            const uint32_t ra = ctx->r[31].uw[0];
             if (g_worker)
             {
                 // The frame published on the drawing thread; the game goes on once the one before it is out.
@@ -1416,6 +1431,8 @@ namespace bofdq::gs
                 publishFrame(g_wideCamera.load(std::memory_order_relaxed));
             bozo::port::frameEnd(rt, ctx);
             bozo::port::callLibrary(rt, ctx, kSceGsSyncV);
+            if (ra == kMainSyncVReturn)
+                ctx->r[2].ud[0] = 1u ^ (ram[kHalfLineMode] & 1u);
         }
     } // namespace
 

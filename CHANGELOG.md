@@ -4,6 +4,9 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Fixed
+- **Flickering models and shadows.** The characters' feet and shadows flickered every frame, and specks came and went on their bodies (a collar, an arm against the chest), even standing still. In some areas the whole picture and the minimap shook by half a line. The game moved some of its drawing half a line on every other frame for a TV's interlace, and the port gave its depth less precision than its 16-bit Z buffer has. Both are fixed.
+
 ## [0.2.1] - 2026-12-07
 
 ### Fixed
