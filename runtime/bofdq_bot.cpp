@@ -1967,6 +1967,7 @@ namespace bofdq::bot
             else if (name == "ap") bofdq::cheats::setEnabled(Cheat::InfiniteAp, on);
             else if (name == "kills") bofdq::cheats::setEnabled(Cheat::OneHitKills, on);
             else if (name == "dcounter") bofdq::cheats::setEnabled(Cheat::FreezeDCounter, on);
+            else if (name == "noise") bofdq::cheats::setEnabled(Cheat::NoNoise, on);
             next();
         }
         else if (s.op == "save")

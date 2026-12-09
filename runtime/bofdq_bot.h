@@ -36,7 +36,7 @@
 //   playto NAME [N]    as play (scenes, battles), until a battle with an enemy named NAME starts (N, 60000)
 //   dbreath [N]        the dragon's D-Breath in a battle: R2 held (the special page), CIRCLE, the target, CIRCLE held
 //                      N frames (1800): the last battle (Chetyre)
-//   cheat NAME on|off  hp, ap, kills or dcounter
+//   cheat NAME on|off  hp, ap, kills, dcounter or noise
 //   save PATH          a save state at the next safe point
 //   dumpcard DIR       memory card 1's files written under DIR (relative: under BOFDQ_BOT_STATES)
 //   end                the run stops here

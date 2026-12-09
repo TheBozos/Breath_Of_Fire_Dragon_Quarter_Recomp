@@ -390,6 +390,12 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   pairing moves pairs by up to 1.6 either way). The title is
   then about 2 levels over PCSX2's in the logo: the GS reads every other row of its texture, the port all of them.
   Only the title's 4 logo draws blend in the shader (none in the name entry or Ranger HQ's frames).
+- **The map's IN** (2026-12-09; issue 7). The map's and minimap's IN (a 16 x 16 PSMT4 glyph, alpha 0x80 or 0, drawn
+  16 x 8 into the 512 x 224 frame, MMAG/MMIN linear, alpha test EQUAL 0x80) lost a column of its 2-texel strokes and the
+  rest of its edges: read at the GS's pixel corner, each pixel mixed two texels across and an edge's 0x40 failed the
+  test (PCSX2 with bilinear the same, a thin broken IN). On the console (a recording) and with PCSX2's Nearest it is
+  whole: a filtered 2D draw (path 2) whose alpha test is EQUAL now reads whole texels (Material::nearest). Only the
+  minimap changed in the screens compared (the camp menu, five areas' HUD, to the pixel).
 - **Accented letters, and the European disc's text** (2026-12-09). The USA font (a 256 x 256 PSMT4 in INIT.EMI's
   picture pack, 16 x 16 cells, a byte's cell `c - 0x20`) has Latin-1's letters too: 0xa1 `¡`, 0xbf `¿`, 0xc0-0xff
   `À` to `ÿ`, never printed by the USA game (no `œ`, no `°`: their cells are blank). Get_font_width (0x138f30) has
@@ -509,6 +515,13 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   +0x176; game00's `specal_dragon_dive` (D-Dive) and `Battle021_init` (the station's battle) set both,
   `specal_cool_down` clears them (with 0x4000 set, `btl_loop070_80` adds 2% to the D-Counter a turn, else 0.01%).
   While both say so (in a battle), the unit's `Save_work` record (+0x16c) and the turn's AP are left alone.
+- **No noise** (issue 10; PCSX2's "Disable Noise Effect" patch: `jr ra` at 0x20d9f0): `Warp` calls
+  `Noise_efct_set(area)` (0x20d9f0), which makes two pulse effects (`Pul_efc_w`: 256 slots of 0x230 bytes from 0x7d0fa0,
+  the first byte nonzero while in use) coloured from the area's table (0x29b8e0), their slots kept at 0x7cdd80 and
+  0x7cdd84 (`Noise_efct_init` sets both to 0; `Noise_efct_param_set` and `_dflt_set` do nothing then). With the cheat
+  the override makes none and leaves both at 0, and each frame's end frees an area's existing two (first byte 0) and
+  clears the pointers: gone at once, back with the next area's warp once off. A still frame's pixels then change by
+  0.00 (mean, 0..255) from one frame to the next, against 1.0-1.2 with the noise.
 - **One-hit kills**: `Em_status_w`, 20 enemy records of the same layout: a live one's HP kept at 1. One that no hit
   hurts (Asimov) is put to 0 after 30 s of the party's attacks playing (battle phase 7) with it still at 1: only
   attacks count, an enemy put to 0 that no hit reached is not killed by the game and its battle never ends (Nina's

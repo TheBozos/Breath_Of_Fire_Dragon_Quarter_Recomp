@@ -71,9 +71,10 @@ namespace bofdq::menu
         constexpr int kSmoothing[] = {0, 1, 2, 4, 8, 16};
 
         constexpr cheats::Cheat kCheats[] = {cheats::Cheat::InfiniteHp, cheats::Cheat::InfiniteAp,
-                                             cheats::Cheat::OneHitKills, cheats::Cheat::FreezeDCounter};
-        const char *const kCheatLabels[] = {"Infinite HP", "Infinite AP", "One-Hit Kills", "D-Counter Lock"};
-        constexpr int kCheatToggles = 4, kCheatReset = 4, kCheatRows = 5; // the toggles, then the D-Counter's reset
+                                             cheats::Cheat::OneHitKills, cheats::Cheat::FreezeDCounter,
+                                             cheats::Cheat::NoNoise};
+        const char *const kCheatLabels[] = {"Infinite HP", "Infinite AP", "One-Hit Kills", "D-Counter Lock", "No Noise"};
+        constexpr int kCheatToggles = 5, kCheatReset = 5, kCheatRows = 6; // the toggles, then the D-Counter's reset
         constexpr int32_t kOnX = 0xc0, kOffX = 0x108, kChoiceFrame = 0x22; // as Vibration's On / Off
 
         // Warp and Items: a label, then a value chosen by LEFT / RIGHT between arrows (wider than Video's: the
@@ -121,6 +122,7 @@ namespace bofdq::menu
             "The party's AP kept at its maximum.",
             "Any hit kills an enemy.",
             "The D-Counter does not rise.",
+            "The areas' grainy noise filter left out.",
             "The D-Counter back to 0%.",
             "Back to the Options.",
             "Close the game: unsaved play is lost.",

@@ -1,5 +1,6 @@
 // Breath of Fire: Dragon Quarter's cheats: toggles set in the window's Cheats tab (runtime/app/bofdq_cheats_ui.cpp) or,
-// for runs without a window, from the environment (BOFDQ_CHEAT_HP=1, BOFDQ_CHEAT_AP=1, BOFDQ_CHEAT_KILLS=1, BOFDQ_CHEAT_DCOUNTER=1, BOFDQ_WARP=<area hex>[:<n>],
+// for runs without a window, from the environment (BOFDQ_CHEAT_HP=1, BOFDQ_CHEAT_AP=1, BOFDQ_CHEAT_KILLS=1, BOFDQ_CHEAT_DCOUNTER=1,
+// BOFDQ_CHEAT_NOISE=1, BOFDQ_WARP=<area hex>[:<n>],
 // BOFDQ_WARP_AT=<frame>). Applied on the game's thread: the values at each frame's end, the warp where the player has
 // control (runtime/bofdq_cheats.cpp).
 #pragma once
@@ -19,6 +20,7 @@ namespace bofdq::cheats
         InfiniteAp, // the party's AP kept at its maximum (not Ryu's while he is the dragon)
         OneHitKills, // every enemy's HP kept at 1: the next hit kills it (the game's own death)
         FreezeDCounter, // the D-Counter never rises (Dragon_counter_addition adds nothing positive)
+        NoNoise, // the areas' noise (Noise_efct_set's two effects) not made, and taken off the screen
     };
     bool enabled(Cheat cheat);
     void setEnabled(Cheat cheat, bool on);

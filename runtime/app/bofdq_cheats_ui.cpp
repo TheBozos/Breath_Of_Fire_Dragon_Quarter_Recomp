@@ -37,6 +37,8 @@ namespace bofdq::cheats
             toggle("One-hit kills", Cheat::OneHitKills, "Every enemy dies at the first hit (its HP kept at 1).");
             toggle("Freeze the D-Counter", Cheat::FreezeDCounter,
                    "The D-Counter never rises (dragon powers, time): no game over at 100%.");
+            toggle("No noise", Cheat::NoNoise,
+                   "Leaves out the grainy noise the game lays over its areas: gone at once, back at the next area.");
             ImGui::Text("D-Counter: %.2f%%", dCounter() / 100.0);
             ImGui::SameLine();
             if (ImGui::Button("Reset to 0%"))

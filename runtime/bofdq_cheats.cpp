@@ -27,6 +27,7 @@
 #include "bofdq_cheats.h"
 
 #include "bofdq_bot.h"
+#include "bofdq_functions.h"
 #include "bozo/ee/dispatcher.h"
 
 #include <algorithm>
@@ -62,8 +63,9 @@ namespace bofdq::cheats
             const char *e = std::getenv(name);
             return e && *e && *e != '0';
         }
-        std::atomic<bool> g_on[4] = {fromEnvironment("BOFDQ_CHEAT_HP"), fromEnvironment("BOFDQ_CHEAT_AP"),
-                                     fromEnvironment("BOFDQ_CHEAT_KILLS"), fromEnvironment("BOFDQ_CHEAT_DCOUNTER")};
+        std::atomic<bool> g_on[5] = {fromEnvironment("BOFDQ_CHEAT_HP"), fromEnvironment("BOFDQ_CHEAT_AP"),
+                                     fromEnvironment("BOFDQ_CHEAT_KILLS"), fromEnvironment("BOFDQ_CHEAT_DCOUNTER"),
+                                     fromEnvironment("BOFDQ_CHEAT_NOISE")};
         std::atomic<int32_t> g_dCounter{0}, g_setDCounter{-1};
 
         struct Request
@@ -232,6 +234,36 @@ namespace bofdq::cheats
             const uint32_t list = read32(ram, slot);
             ctx->r[2].ud[0] = list == 0xffffffffu ? slot : list;
             ctx->pc = ctx->r[31].uw[0];
+        }
+        // The areas' noise (issue 10): Warp's Noise_efct_set(area) (0x20d9f0) makes two of the pulse effects (Pul_efc_w:
+        // 256 slots of 0x230 bytes from 0x7d0fa0, the first byte nonzero while in use), its colours from the area's table
+        // (0x29b8e0), the slots' addresses kept at 0x7cdd80 and 0x7cdd84 (0: none, as Noise_efct_init leaves them;
+        // Noise_efct_param_set and _dflt_set then do nothing). With NoNoise it makes none (PCSX2's "Disable Noise
+        // Effect" patch returns at once), and apply() frees the ones an area already has.
+        constexpr uint32_t kNoise[2] = {0x7cdd80, 0x7cdd84};
+        constexpr uint32_t kPulses = 0x7d0fa0, kPulsesEnd = kPulses + 0x230 * 256;
+        void noiseEfctSet(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            if (!enabled(Cheat::NoNoise))
+            {
+                Noise_efct_set_0x20d9f0(ram, ctx, rt); // a leaf: it returns here
+                return;
+            }
+            for (const uint32_t at : kNoise)
+                std::memset(ram + at, 0, 4);
+            ctx->pc = ctx->r[31].uw[0];
+        }
+        void removeNoise(uint8_t *ram)
+        {
+            for (const uint32_t at : kNoise)
+            {
+                const uint32_t slot = read32(ram, at) & 0x1ffffffu;
+                if (slot == 0)
+                    continue;
+                if (slot >= kPulses && slot < kPulsesEnd)
+                    ram[slot] = 0; // free (Pul_efc_w takes a slot whose first byte is 0)
+                std::memset(ram + at, 0, 4);
+            }
         }
     } // namespace
 
@@ -407,6 +439,8 @@ namespace bofdq::cheats
     void apply(uint8_t *ram)
     {
         ++g_frames;
+        if (enabled(Cheat::NoNoise))
+            removeNoise(ram);
         g_area.store(read16(ram, kArea), std::memory_order_relaxed);
         if (const int32_t v = g_setDCounter.exchange(-1, std::memory_order_relaxed); v >= 0)
             std::memcpy(ram + kDCounter, &v, 4);
@@ -476,7 +510,12 @@ namespace bofdq::cheats
             std::fill(std::begin(atOne), std::end(atOne), 0u);
     }
 
-    void install(bozo::port::Registry &registry) { registry.registerFunction(0x15e120, plMapCheck); /* Pl_map_check */ registry.registerFunction(0x1289a0, objSeCtrlTblPtrGet); /* Obj_se_ctrl_tbl_ptr_get */ }
+    void install(bozo::port::Registry &registry)
+    {
+        registry.registerFunction(0x15e120, plMapCheck);         // Pl_map_check
+        registry.registerFunction(0x1289a0, objSeCtrlTblPtrGet); // Obj_se_ctrl_tbl_ptr_get
+        registry.registerFunction(0x20d9f0, noiseEfctSet);       // Noise_efct_set
+    }
 
 #ifndef BOFDQ_WITH_WINDOW
     void registerMenu() {}

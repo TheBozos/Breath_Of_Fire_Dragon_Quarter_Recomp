@@ -38,7 +38,7 @@ Windows SmartScreen. Game files and generated game code are never distributed.
 
 The game's own **Options** (on the title screen, or START then Options in the camp menu) turn with **L1 / R1** to the
 port's pages, drawn like the game's and driven by the pad: **Video** (display mode, widescreen, frame rate, render
-scale, anti-aliasing, sharp pixels for the HUD and menus), **Cheats** (infinite HP / AP, one-hit kills, the D-Counter frozen or reset), **Warp** (any area
+scale, anti-aliasing, sharp pixels for the HUD and menus), **Cheats** (infinite HP / AP, one-hit kills, the D-Counter frozen or reset, no noise), **Warp** (any area
 by the game's name), **Items** and **Quit Game**. With a European disc too, **Maintenance**, **Official translations** adds its French, German, Spanish and Italian text. On the keyboard: F5 / F7 save and load a save state, F11 full screen,
 F12 a screenshot, ` (held) fast forward, F2 the controls' bindings. The memory cards, settings and save states are kept
 in `%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp` and survive launcher updates. See [CHANGELOG.md](CHANGELOG.md)
@@ -296,7 +296,7 @@ picture of both legs as close to PCSX2 or closer.
 | Gameplay | ⏳ |
 | Into gameplay: Ryu under control in Ranger HQ, the first areas (X000..X030) | ✅ |
 | Battles (the first one in Old Waste Shaft 6F: moves, attacks, combos, enemy turns, the kill) | ✅ |
-| Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze, items | ✅ |
+| Cheats (window Cheats tab): warp between and inside areas, infinite HP / AP, one-hit kills, D-Counter freeze, no noise, items | ✅ |
 | In the game's own Options (title and camp menu, L1 / R1): Video settings, Cheats (and the D-Counter's reset), Warp (the game's area names), Items, Quit Game: no window needed | ✅ |
 | The story, played by a scripted bot (pathfinding over the game's walls, doors, menus, battles): Ranger HQ, Zeno's briefing, the lift port, the freight tunnel, BioCorp's lifts and a Danger Room, BioCorp's Genic Processor, the lift train's fall, the Cyclops, Nina and Lin joining, EndSector, Bosch's betrayal and the dragon's awakening, a second Danger Room and the lift up to LowSector, the gas trap, BioCorp Labs, the cold levels, the Storage ambush, Asimov and Zeno, the Industrial Zone and Tantra, MidSector, the Old Trade Sector, Trinity HQ (Mebeth, Nina's ward, the first key), Lifeline and rebuilt Bosch, TopSector, Power One and Deamoned (the second key), Centre, Cupid and Yezuit (the four Regents' keys), the Cemetery's seal, the Geovator, Elyon, Bosch, Chetyre (D-Breath), the ending and the credits: the whole story, as 81 legs in `tools/bot/route/` | ✅ |
 | Save states (engine sections + the port's audio, texture and VU1 state) | ✅ |

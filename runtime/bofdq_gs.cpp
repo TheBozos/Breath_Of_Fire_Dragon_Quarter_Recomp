@@ -733,6 +733,13 @@ namespace bofdq::gs
                 else
                     m.alphaTest = false;
             }
+            // A filtered 2D draw that keeps only alpha EQUAL to its reference (the map's and minimap's IN, its markers:
+            // texels of alpha 0x80 or 0) reads whole texels. Read between texels, as at the GS's pixel corner, every
+            // texel next to a clear one mixes down to 0x40 and fails: the IN lost a column of each 2-texel stroke and
+            // the edges of the rest, thin and broken (PCSX2 the same, with bilinear). On the console its strokes are
+            // whole, as with PCSX2's Nearest (issue 7). Filtering cannot add a pixel to such a draw, only take them.
+            if (gs.path == 2 && tme && m.alphaTest && m.alphaFunc == Material::AlphaFunc::Equal)
+                m.nearest = true;
             const uint32_t fbmsk = static_cast<uint32_t>(gs.frame[c] >> 32);
             m.colourMask = 0;
             for (int k = 0; k < 4; ++k)
