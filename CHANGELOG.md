@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-09
+
 ### Added
 - **No Noise.** A cheat that leaves out the grainy noise the game lays over its areas (issue 10): in the game's Options, L1/R1 to **Cheats**, or the window's Cheats tab. It goes at once and comes back at the next area once turned off. Like the other cheats, it is not kept for the next start.
 
