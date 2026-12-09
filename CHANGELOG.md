@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-09
+
 ### Fixed
 - **Names in battle under a translation.** The battle's lists (Ryu's skills, Nina's magic, the items) and the names the game builds the same way showed English under every translation: they now show the translation's (issue 9).
 - **Building on a Steam Deck.** On SteamOS the build asked for an Arch command that cannot work there (SteamOS's packages come without their development files): it now gives the steps for a distrobox container instead (issue 12).
