@@ -7,6 +7,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 ### Fixed
 - **Quick load of an empty slot.** Loading a save state from a slot with nothing in it (F7) closed the game: it now says the slot is empty, and the game goes on (issue 8).
 - **Specks on Ryu's glove.** The back of his left glove flickered with dark specks at some distances from the camera; Ryu's barcode tattoos in the first cutscene and an officer's hair clip at Zeno's briefing had the same dotted flicker. They are now steady (issue 8).
+- **A crash when closing the game.** Closing the window could end in a crash, now and then, as the last frames were still being drawn: they now finish first.
+- **Rumble that never stopped.** With Vibration on and a controller that rumbles, it started at a battle's first hit and went on until the game was closed: each pulse now stops as the game asks.
 
 ## [0.2.5] - 2026-12-09
 

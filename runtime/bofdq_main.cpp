@@ -38,7 +38,7 @@
 #include "bozo/app/video_settings.h"
 #endif
 
-void bofdqInstallCrashTrace(); // below: a crash's stack on stderr (the headless build)
+void bofdqInstallCrashTrace(); // below: a crash's stack on stderr (both builds, on Windows)
 
 namespace
 {
@@ -334,15 +334,20 @@ int main(int argc, char **argv)
             audio.open();
 #endif
         uint64_t frames = 0;
+        // The run over, the drawing thread finishes the last frames' packets before this returns: the window tears its
+        // GPU down once this thread ends, and a job still drawing then read freed buffers (0xC0000005 in openBatch at
+        // exit, a run in about three under load), or held the atexit wait (the process hung at its end).
         try
         {
             frames = host.run();
         }
         catch (const std::exception &e)
         {
+            bofdq::gs::sync();
             std::fprintf(stderr, "[bofdq] native failure: %s\n", e.what());
             return 1;
         }
+        bofdq::gs::sync();
         if (!dumpRam.empty())
             if (FILE *f = std::fopen(dumpRam.c_str(), "wb"))
             {
@@ -350,6 +355,7 @@ int main(int argc, char **argv)
                 std::fclose(f);
             }
         std::printf("[bofdq] frames=%llu end=%s\n", (unsigned long long)frames, host.endReason().c_str());
+        std::fflush(stdout); // kept if something fails later on the way out (stdout is buffered into a file)
         const auto &stats = host.stats();
         std::printf("[bofdq] compatibility: %llu register accesses, %llu unknown; %llu native VU0 calls\n",
                     (unsigned long long)stats.ioAccesses, (unsigned long long)stats.ioUnknown,
@@ -431,15 +437,12 @@ int main(int argc, char **argv)
     return result;
 }
 
-#if defined(_WIN32) && !defined(BOFDQ_WITH_WINDOW)
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+#if defined(_WIN32)
 #include <atomic>
 
 namespace
 {
-    // The faulting thread's stack, as exe+offset (addr2line -f -C -e bofdq-headless.exe <0x140000000 + offset>).
+    // The faulting thread's stack, as exe+offset (addr2line -f -C -e bofdq.exe or bofdq-headless.exe <0x140000000 + offset>).
     LONG WINAPI crashTrace(EXCEPTION_POINTERS *pointers)
     {
         static std::atomic<bool> s_entered{false};

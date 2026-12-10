@@ -486,9 +486,19 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
     (D:/BozoScratch/bofdq/flicker_baselines/engine-0.7.55).
   - Two runs of 0.7.55 agree: 116 stops of 125 the same, the other 9 within 5 pixels.
   - In every sweep (four, on 0.7.51 and 0.7.55) r55_chetyre crashed (0xC0000005) after its last capture, at its end,
-    its numbers the same each time; run alone it ended cleanly four times out of four, its user folder no different.
-    Once, the short run that reads a state's frame (x010_post) hung twice in a row at its end, then went through in
-    the next sweep. Both are the game's shutdown, not the measure; not yet looked into.
+    and the short run that reads a state's frame hung at its end now and then (x010_post, nina_turn). Both were the
+    drawing thread at exit (below).
+- **The drawing thread at exit** (2026-12-10). The run's end (`host.run()` returning on the game thread) left the
+  drawing thread's queue as it was: the window then stopped, released its GPU objects, destroyed the GL context and quit
+  SDL while a job still drew the last frames into them, and the job read freed memory (`openBatch` reading
+  0xffffffffffffffff, under `kickVertex` / `dmaSend`'s job / `workerLoop`), or sat in the atexit `sync()` with the
+  process hung. Three runs at a time of r55_chetyre's capture: 5 crashes in 12. The run now waits for the queue
+  (`bofdq::gs::sync()`) before it returns, while the window still stands; a job never waits on the window (the publish
+  takes the renderer's mutex only), so the wait ends. Closing the window takes the same way out, so a player could hit
+  it too, silently (the crash at exit came with no report).
+  - The stack came from the port's crash trace (`bofdqInstallCrashTrace`), until then the headless build's only: both
+    builds have it now. `addr2line` gives no lines (no debug info); the nearest symbol in `nm -C` sorted does.
+  - stdout into a file is buffered, so a crash at exit lost the `end=` line printed before it: it is flushed now.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).
