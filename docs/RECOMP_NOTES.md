@@ -239,6 +239,11 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   74, its texture, 480 vertices each at the same x, y, z): a walk through T008 from talk_route/s1_t008.state with a
   stop every 90 frames, 12 frames captured at each, counted 188 pixels going A-B-A on the glove at one stop and 162 at
   another; `BOFDQ_SKIP_DRAWS=73` took the first to 2, and on 0.7.55 they are 3 and 10, the rest of the picture the same.
+  Then a man "transparent and flickering" at the first telecorder (LowSector Junction, T009, back from X010 with Bosch
+  leading: the bald man with pink goggles, person 4 at (150, 218)). Examining the telecorder from (155, 207) brings the
+  camera in behind him; the game draws him see-through there (he is solid with the camera farther back: the game's own
+  fade for someone between the camera and the lead), and on 0.7.51 his coat and shirt went dotted frame to frame:
+  3,809 to 4,772 pixels at each stop of talk_route/s4b_telecorder.state (saved with the message up), 1 to 13 on 0.7.56.
 - **Widescreen** (2026-12-06; the Video tab's option, `BOFDQ_WIDESCREEN=1` for the hidden runs, whose video settings
   are a blank file): the 3D sees 4/3 wider and is shown 16:9, the 2D keeps its shape at the edges it is near. Three native
   sites change the constants PCSX2's widescreen patch (nemesis2000's SLUS-20499_588CC41B.pnach) changes, exactly x 3/4
