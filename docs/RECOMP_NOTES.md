@@ -467,6 +467,28 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
     on Ryu over 12 frames).
 
   Both: 61 → 2 flickering pixels on the soldier, 104 → 3 on Ryu.
+- **The flicker check** (2026-12-10, `tools/bofdq_flicker.py`; after issue 8 came back with the glove). Each saved
+  state is loaded hidden with the bot turning the noise off and nudging the stick four ways (12 frames each), stopping
+  100 frames after each nudge; 12 frames late in each stop are captured and a pixel counts when it differs from the
+  frame before by 40 or more and the frame after is back within 6 (A, B, A). Lamps (bright in any frame) are left out,
+  a mostly black picture is a loading screen (its brackets blink), a camera pan is taken out first (`aligned`).
+  - `BOFDQ_LOCKSTEP=1` (runtime/bofdq_main.cpp) makes it exact: the window presents each game frame once and the game
+    waits at its frame's end until that frame is shown (`WindowOptions::lockstep` / `onPresented` against
+    `Renderer::publishes()`). Without it a hidden run presents at its own pace: 9645 then 9647, the frame between never
+    captured, and the 12 frames were not consecutive.
+  - Against engine 0.7.51 over the 26 saved states, 0.7.55 rose nowhere and fell at 38 stops (the last boss's area
+    1460 → 112, s3_briefed 485 → 9, s29_x02f 357 → 20, s4_t009 104 → 1; not all of it #250, 0.7.52-0.7.54 are in
+    between). What is left over 20 is designed (battle magic, the D-Breath, the HUD's blinking hex, an item's glint,
+    the roof's light strips, an "AP" picked up, the depth counter under an area's name) or parallax in a pan (Zeno's
+    office: a cable and a pillar nearer than the wall, 7903 → 3923 once the pan is taken out).
+  - So the numbers are read against a baseline: `--baseline` an earlier report.json lists the stops that rose and those
+    that fell by more than the threshold (exit 1 on a rise). The baselines live outside the tree
+    (D:/BozoScratch/bofdq/flicker_baselines/engine-0.7.55).
+  - Two runs of 0.7.55 agree: 116 stops of 125 the same, the other 9 within 5 pixels.
+  - In every sweep (four, on 0.7.51 and 0.7.55) r55_chetyre crashed (0xC0000005) after its last capture, at its end,
+    its numbers the same each time; run alone it ended cleanly four times out of four, its user folder no different.
+    Once, the short run that reads a state's frame (x010_post) hung twice in a row at its end, then went through in
+    the next sweep. Both are the game's shutdown, not the measure; not yet looked into.
 - `BOFDQ_GSMEM_AT=<frame>` (+ `BOFDQ_GSMEM_FILE`): the texture store written to a file, for offline decoding.
 - `BOFDQ_RAM_AT=<frame>` (+ `BOFDQ_RAM_FILE`, default `bofdq_ram.bin`): the game's 32 MB of RAM written to a file at
   that frame's end (a screen's state to read offline: the Options' window and task below).

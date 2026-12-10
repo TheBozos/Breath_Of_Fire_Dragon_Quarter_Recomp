@@ -13,7 +13,9 @@
 #include "bofdq_gs.h"
 #include "bofdq_menu.h"
 #include "bofdq_port.h"
+#include "bozo/render/renderer.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +23,7 @@
 #include <exception>
 #include <filesystem>
 #include <string>
+#include <thread>
 #include <vector>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -39,6 +42,9 @@ void bofdqInstallCrashTrace(); // below: a crash's stack on stderr (the headless
 
 namespace
 {
+    // BOFDQ_LOCKSTEP: the publishes the window has presented (WindowOptions::onPresented).
+    std::atomic<uint64_t> g_presented{0};
+
     // The folder of this executable ("" when unknown).
     std::filesystem::path executableFolder()
     {
@@ -232,8 +238,19 @@ int main(int argc, char **argv)
     pacer.setPaced(window);
     // BOFDQ_THREADS_AT=<frame>: every thread's state and pc at that frame (where a loop spins).
     const uint64_t threadsAt = std::getenv("BOFDQ_THREADS_AT") ? std::strtoull(std::getenv("BOFDQ_THREADS_AT"), nullptr, 0) : 0;
+    // BOFDQ_LOCKSTEP=1 (a window): every game frame presented once, in order, the game held at each frame's end until the
+    // window has shown it. The captures by frame (--capture-frame) then get each frame, none skipped: the flicker check
+    // (tools/bofdq_flicker.py) compares frames that follow one another.
+    static const bool lockstep = [] { const char *e = std::getenv("BOFDQ_LOCKSTEP"); return e && *e == '1'; }();
     host.onFrame = [&](uint64_t f, const R5900Context *ctx)
     {
+        if (lockstep && window)
+        {
+            const uint64_t published = bozo::render::Renderer::instance().publishes();
+            const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+            while (g_presented.load(std::memory_order_acquire) < published && std::chrono::steady_clock::now() < limit)
+                std::this_thread::yield();
+        }
         if (threadsAt && f == threadsAt)
             for (const auto &[id, t] : d.kernel().threads())
                 std::printf("[bofdq:threads] %d state=%u wait=%u object=%u entry=%x pc=%x %s\n", id, unsigned(t->state),
@@ -381,6 +398,11 @@ int main(int argc, char **argv)
         if (windowOptions.fullscreen)
             bozo::app::video::edited().mode = bozo::app::video::WindowMode::Borderless;
         windowOptions.videoSettings = true;
+        if (lockstep)
+        {
+            windowOptions.lockstep = true;
+            windowOptions.onPresented = [](uint64_t publishes) { g_presented.store(publishes, std::memory_order_release); };
+        }
         bozo::app::Game game;
         game.run = run;
         game.stop = [&] { host.requestStop(); };

@@ -1,7 +1,12 @@
 # Release checklist
 
 1. Confirm `VERSION`, `CHANGELOG.md`, launcher version and intended `v` tag agree. `cmake/bozo_engine.json` pins a published BozoEngine release (version and SHA-256).
+   Every fix the changelog credits to the engine is in that release: `gh pr list -R TheBozos/BozoEngine --search
+   "head:bofdq/"` lists none still open that this release needs (BozoEngine#250 sat open four days while the notes
+   said it would ship).
 2. Run native regression suites and `python -I tests/test_release_tools.py`. Keep logs outside tracked source.
+   Run the flicker check over the saved states (`tools/bofdq_flicker.py --baseline` the previous release's report,
+   kept outside the tree): no stop may rise by more than its threshold; look at the marked picture of any that does.
 3. Build through the shared bench lock. Run `tools/make_release.py --version VERSION --kit KIT --out OUT --with-sources`.
    This exports committed source and builds the static launcher with the pinned offline kit.
 4. Verify the player ZIP with `--verify-zip`, verify both SHA-256 files, and inspect licences and corresponding sources.
