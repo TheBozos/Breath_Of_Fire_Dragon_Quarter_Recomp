@@ -606,6 +606,33 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   is answered natively so such a slot's sound list reads as empty, but its drawing still fails: warps are safe among
   the areas the story has reached (X000..X030 swept from the first area).
 
+## Motion changes (runtime/bofdq_motion.cpp; issue 13)
+
+- **The game's fade.** `Obj_seq_set` (0x187770, a0 the object, a1 the sequence) changes an object's motion: the
+  motion playing goes to the object's old frame (`Obj_frame_now_to_old`: the keyframe state, frame buffer
+  0x551560 + 0x4980 * slot, +0x1000 into +0x10c0; old sequence and frame at +0xaa / +0xae), the new one to +0xa8 /
+  +0xac, a count of 15 to +0xa6 and the flag 0x10 to +0xa3. Walk and run (sequences 1 and 2) keep their phase: the new
+  frame is the old one scaled by the lengths, and the old one keeps playing in step during the fade. Each frame
+  `obj_motion_matrix` (0x189460, a0 the object) poses the new motion into the scratchpad (0x70000180, 0x24 bytes a
+  bone: rotation, translation, scale; 0x900 bytes, 64 bones) and, while the flag is set, the old one into 0x70000a80;
+  `Obj_blend_matrix` (0x188ef0, a0 the model, a1 the count, its only caller) mixes them, the old weighted by the table
+  at 0x29d080: 0.983, 0.967, 0.933, 0.9, 0.85, 0.8, 0.65, 0.5, 0.35, 0.2, 0.15, 0.1, 0.067, 0.033, 0.017 (count 15 to
+  1, an ease in and out). The count stays while 0x71c300 bit 0 is set (paused).
+- **The pop.** The old pose is the previous motion as keyed, not as shown. A stick tapped for 3 frames: standing to
+  walking (the fade shows about 7% of the walk) then walking to standing, which fades from the walk's own pose at 98%,
+  a full stride: Ryu flashed into mid-stride for 4-6 frames and back. A direction flipped (6 frames each way): a full
+  running stride, legs wide, for 6 frames. The reporter saw the same in PCSX2.
+- **The port's fade.** Overrides of the three: after each `Obj_blend_matrix` the blended pose (0x70000180) is kept for
+  the object being posed, with its model and vblank; an `Obj_seq_set` while that object's fade is under way (flag 0x10,
+  count not 0) holds the kept pose, and its fade puts it in 0x70000a80 in place of the old motion's, held still. A
+  kept pose is used only for the same model and within 8 vblanks; the store is cleared when the vblank count goes back
+  (a state loaded). A change that interrupts nothing is the game's own. Only the drawn bones change: positions, the
+  camera and timing are the game's (the tap run's last frame is identical). `BOFDQ_RAW_MOTION=1` turns it off.
+- **Checked** (s3_briefed, the bot in lockstep, every frame captured; original from the same build with
+  BOFDQ_RAW_MOTION=1): the stick held 40 frames each way and a half tilt, identical; 8-frame taps and flips, the stride
+  and its snap back gone. The flicker check over the 27 states: no stop rose or fell by more than 20, every run to its
+  end.
+
 ## sqrt
 
 The game's `sqrt` (0x207c80) is libm's double one with software doubles: the argument in a0, the result in v0.

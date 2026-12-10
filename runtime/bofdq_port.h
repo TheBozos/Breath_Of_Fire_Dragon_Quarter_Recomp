@@ -21,3 +21,9 @@ namespace bofdq
     // The port's save-state section (runtime/bofdq_state.cpp): the sound modules' IOP host, the texture store, VU1.
     void installState(bozo::state::Sections &sections);
 } // namespace bofdq
+
+namespace bofdq::motion
+{
+    // A motion change that interrupts another's fade fades from the pose on screen (runtime/bofdq_motion.cpp).
+    void install(bozo::port::Registry &registry);
+} // namespace bofdq::motion

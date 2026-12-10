@@ -4,6 +4,9 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Changed
+- **Smoother quick moves.** Tapping the stick or turning back quickly made Ryu flash into a full stride for a few frames and snap back, as it does on the PS2. The game fades one motion into the next, but a change made before the last one had faded in started from the previous motion's full pose instead of what was on screen. It now starts from what was on screen. Everyone in the game moves this way: Ryu, the party, people and enemies (issue 13).
+
 ## [0.2.6] - 2026-12-10
 
 ### Fixed

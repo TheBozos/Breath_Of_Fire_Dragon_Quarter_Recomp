@@ -234,6 +234,7 @@ namespace bofdq
         bofdq::gs::install(r); // the frame's packets read natively, the textures, the frame boundary
         bofdq::scshot::install(r); // the memory card's picture (Mc_scshot_send_to_memory)
         bofdq::menu::install(r); // the port's pages in the game's Options (Video, Cheats, Quit Game)
+        bofdq::motion::install(r); // motion changes kept smooth when one interrupts another's fade
         r.nativeGraphics(&nativeInstruction);
     }
 } // namespace bofdq
