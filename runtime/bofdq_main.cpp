@@ -386,7 +386,19 @@ int main(int argc, char **argv)
         game.stop = [&] { host.requestStop(); };
         game.framesEnded = [&] { return host.framesEnded(); };
         game.saveState = [&](int slot) { host.requestSave(bozo::app::stateSlotPath(slot)); };
-        game.loadState = [&](int slot) { host.requestLoad(bozo::app::stateSlotPath(slot)); };
+        game.loadState = [&](int slot) {
+            // An empty slot: a notice, and the game goes on (BozoEngine up to 0.7.54 ended the run on a missing file; 0.7.55
+            // reports it, but only as "cannot open" with the path).
+            const std::string path = bozo::app::stateSlotPath(slot);
+            std::error_code ec;
+            if (!std::filesystem::is_regular_file(path, ec))
+            {
+                std::fprintf(stderr, "[state] slot %d is empty (%s): nothing to load\n", slot, path.c_str());
+                bozo::app::notify("Slot " + std::to_string(slot) + ": empty, nothing to load");
+            }
+            else
+                host.requestLoad(path);
+        };
         host.onStateMessage = [](bool, const std::string &message) { bozo::app::notify(message); };
         result = bozo::app::runWindow(windowOptions, game, &devices);
     }

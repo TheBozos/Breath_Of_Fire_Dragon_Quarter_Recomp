@@ -233,8 +233,12 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   moved with the camera (ng4.pad frames 6660-6720: 9 of 21 dotted; `BOFDQ_SKIP_DRAWS` on the flat pass, draw 109 at 6678,
   removed the dots; TEX1 0x60, bilinear without levels as the PS2 samples, ruled out filtering). The fix is in the
   engine (BozoEngine PR #250: Q divides S and T per pixel, the clip w stays the matrix's): built on 0.7.26 with it, the
-  21 frames are clean, the officer's hair clip is whole, and the opening's other pictures are the same to the pixel. It
-  reaches the port with the first release that has it (cmake/bozo_engine.json); there is no port-side workaround.
+  21 frames are clean, the officer's hair clip is whole, and the opening's other pictures are the same to the pixel. The
+  PR stayed open (in conflict with later changes) until 0.7.55 (2026-12-10), so the port's releases up to 0.2.5 still
+  had the dots. Issue 8 found them again on the back of Ryu's left glove (draw 73, a flat alpha-only pass writing Z, then
+  74, its texture, 480 vertices each at the same x, y, z): a walk through T008 from talk_route/s1_t008.state with a
+  stop every 90 frames, 12 frames captured at each, counted 188 pixels going A-B-A on the glove at one stop and 162 at
+  another; `BOFDQ_SKIP_DRAWS=73` took the first to 2, and on 0.7.55 they are 3 and 10, the rest of the picture the same.
 - **Widescreen** (2026-12-06; the Video tab's option, `BOFDQ_WIDESCREEN=1` for the hidden runs, whose video settings
   are a blank file): the 3D sees 4/3 wider and is shown 16:9, the 2D keeps its shape at the edges it is near. Three native
   sites change the constants PCSX2's widescreen patch (nemesis2000's SLUS-20499_588CC41B.pnach) changes, exactly x 3/4
