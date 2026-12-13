@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-14
+
 ### Added
 - **A settings window made for a controller.** The settings window (F2) can be driven with a controller, and its Controls tab is split by device.
 - **VSync.** A VSync setting in the settings window's Video tab, kept in `video.ini`. It is on by default, except in a Wayland session on Linux.
