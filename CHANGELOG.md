@@ -4,6 +4,11 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- **A settings window made for a controller.** The settings window (F2) can be driven with a controller, and its Controls tab is split by device.
+- **VSync.** A VSync setting in the settings window's Video tab, kept in `video.ini`. It is on by default, except in a Wayland session on Linux.
+- **Switch controllers.** A Switch Pro controller or a pair of Joy-Cons is recognised, and the Controls tab names its buttons as Nintendo prints them.
+
 ## [0.2.7] - 2026-12-11
 
 ### Changed

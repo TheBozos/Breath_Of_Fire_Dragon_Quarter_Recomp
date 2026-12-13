@@ -1008,3 +1008,12 @@ namespace bofdq::menu
 
     bool takeQuitRequest() { return g_quit.exchange(false, std::memory_order_relaxed); }
 } // namespace bofdq::menu
+
+#ifndef BOFDQ_WITH_WINDOW
+// BozoEngine 0.7.58's video::Settings takes its VSync default from video::defaultVsync(), defined in bozo_app (the
+// window's library), which the headless program does not link: defined here for it. Nothing is presented headless.
+namespace bozo::app::video
+{
+    bool defaultVsync() { return true; }
+} // namespace bozo::app::video
+#endif
