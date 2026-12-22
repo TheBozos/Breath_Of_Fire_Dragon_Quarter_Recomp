@@ -394,13 +394,26 @@ int main(int argc, char **argv)
 #endif
         }
         bozo::app::video::loadAtStartup(windowOptions.width, windowOptions.height);
-        // Widescreen in the Video tab: the 3D views widened, their frames shown 16:9 with the 2D kept 4:3 (bofdq_gs.h).
+        // Widescreen in the Video tab: the 3D views widened to the shape chosen, the 2D kept in its own (bofdq_gs.h).
         bozo::app::video::offerWidescreen(true);
+        bozo::app::video::offerWidescreenUltrawide(true);
         // The Video page in the game's Options (runtime/bofdq_menu.h): the Video tab's settings, from the game's thread.
         bofdq::menu::setAccess({[] { return bozo::app::video::shared(); },
                                 [](const bozo::app::video::Settings &s, bool save) { bozo::app::video::post(s, save); }});
-        bofdq::gs::widescreenWanted = [] { return bozo::app::video::shared().applied.widescreen; };
-        bofdq::gs::widescreenShown = [](bool wide) { bozo::app::setPictureAspect(wide ? 16.0f / 9.0f : 0.0f); };
+        bofdq::gs::widescreenWanted = []
+        {
+            const bozo::app::video::Shared shared = bozo::app::video::shared();
+            const float aspect = bozo::app::video::widescreenAspect(shared.applied);
+            // Monitors sold as 21:9 are 64:27 (2560 x 1080), 43:18 (3440 x 1440) or 12:5 (3840 x 1600): on one, its own
+            // shape, so that no bar is left at the sides.
+            if (shared.applied.widescreenUltrawide == 1 && aspect > 0.0f && shared.monitor.second > 0)
+                if (const float own = static_cast<float>(shared.monitor.first) / static_cast<float>(shared.monitor.second);
+                    own > 2.3f && own < 2.45f)
+                    return own;
+            return aspect;
+        };
+        bofdq::gs::widescreenHudCentred = [] { return bozo::app::video::shared().applied.widescreenHud16x9; };
+        bofdq::gs::widescreenShown = [](float aspect) { bozo::app::setPictureAspect(aspect); };
         if (windowOptions.fullscreen)
             bozo::app::video::edited().mode = bozo::app::video::WindowMode::Borderless;
         windowOptions.videoSettings = true;

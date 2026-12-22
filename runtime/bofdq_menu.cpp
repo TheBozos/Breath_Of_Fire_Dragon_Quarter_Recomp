@@ -25,6 +25,8 @@
 #include "bofdq_functions.h"
 #include "bofdq_text.h"
 
+#include "bozo/render/renderer.h"
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -53,8 +55,8 @@ namespace bofdq::menu
         constexpr int32_t kLayer = 0xfff9, kTextAttr = 0x53, kTextFont = 6; // the rows' text (dark, as Options')
         constexpr int32_t kTitleAttr = 3, kIconAttr = 0x23; // white (the Information line's); the button icons' (Controls')
         constexpr int32_t kRowsTop = 0x1c, kRowPitch = 0xf; // the rows' panels below the first (title) panel
-        // More than nine rows (Video's ten) closer together: at 0xf the last ran into the Information line.
-        constexpr int32_t kTightPitch = 0xd;
+        // More than nine rows (Video's eleven) closer together: at 0xf the last ran into the Information line.
+        constexpr int32_t kTightPitch = 0xc;
 
         enum Page { Options, Video, Cheats, Warp, Items, Quit, PageCount };
         const char *const kTabs[PageCount] = {"Options", "Video", "Cheats", "Warp", "Items", "Quit"};
@@ -62,10 +64,10 @@ namespace bofdq::menu
 
         // (Language: the game's text, here as the tabs have no room for another page; it too waits for Apply.)
         enum VideoRow { Display, Resolution, RenderScale, AntiAliasing, TextureFilter, SharpPixels, FrameRate, Widescreen,
-                        Language, Apply, VideoRows };
+                        HudPlace, Language, Apply, VideoRows };
         const char *const kVideoLabels[VideoRows] = {"Display",        "Resolution",   "Render Scale", "Anti-Aliasing",
                                                      "Texture Filter", "Sharp Pixels", "Frame Rate",   "Widescreen",
-                                                     "Language",       "Apply"};
+                                                     "HUD Position",   "Language",     "Apply"};
         constexpr float kScales[] = {0.5f, 0.75f, 1.0f, 1.5f, 2.0f};
         constexpr int kSamples[] = {0, 2, 4, 8};
         constexpr int kSmoothing[] = {0, 1, 2, 4, 8, 16};
@@ -113,7 +115,8 @@ namespace bofdq::menu
             "Smooths the textures seen at an angle.",
             "The HUD's and menus' pixels all one size.",
             "Above 60, frames drawn in between.",
-            "16:9, the 3D widened at the sides.",
+            "The screen's shape, the 3D widened to it.",
+            "Above 16:9: at the edges, or nearer in.",
             "The game's text: English or a translation.",
             "Apply and keep the settings above.",
             "Applied and kept.",
@@ -261,6 +264,12 @@ namespace bofdq::menu
             return 0;
         }
 
+        // Widescreen's choices: 0 off, 1 16:9, then the engine's ultrawide shapes (21:9, 32:9, 48:9).
+        // (Named here: video::ultrawideName is in the window's library, which the headless program does not link.)
+        const char *const kShapeNames[] = {"Off", "16:9", "21:9", "32:9", "48:9"};
+        constexpr int kShapes = 5;
+        int shapeOf(const video::Settings &g) { return g.widescreen ? 1 + std::clamp(g.widescreenUltrawide, 0, kShapes - 2) : 0; }
+
         std::string videoValue(int row, const video::Settings &g, const video::Shared &shared)
         {
             switch (row)
@@ -282,9 +291,12 @@ namespace bofdq::menu
             case SharpPixels:
                 return g.sharpPixels ? "On" : "Off";
             case FrameRate:
-                return g.frameRate == 0 ? "60" : g.frameRate < 0 ? format("%d Hz", shared.monitorRefresh) : format("%d", g.frameRate);
+                return g.frameRate >= bozo::render::Renderer::kFrameRateUnlimited ? "Unlimited"
+                       : g.frameRate == 0 ? "60" : g.frameRate < 0 ? format("%d Hz", shared.monitorRefresh) : format("%d", g.frameRate);
             case Widescreen:
-                return g.widescreen ? "On" : "Off";
+                return kShapeNames[shapeOf(g)];
+            case HudPlace:
+                return shapeOf(g) < 2 ? "-" : g.widescreenHud16x9 ? "16:9 Area" : "Edges";
             case Language:
                 for (const bofdq::text::Language &l : bofdq::text::languages())
                     if (l.key == g_menu.language)
@@ -345,7 +357,18 @@ namespace bofdq::menu
                 g.sharpPixels = !g.sharpPixels;
                 break;
             case Widescreen:
-                g.widescreen = !g.widescreen;
+            {
+                const int shape = std::clamp(shapeOf(g) + way, 0, kShapes - 1);
+                g.widescreen = shape != 0;
+                g.widescreenUltrawide = std::max(0, shape - 1);
+                if (shape == 1)
+                    g.widescreen16x10 = false;
+                break;
+            }
+            case HudPlace:
+                if (shapeOf(g) < 2)
+                    return false;
+                g.widescreenHud16x9 = !g.widescreenHud16x9;
                 break;
             case Language:
             {
@@ -368,7 +391,8 @@ namespace bofdq::menu
             const bool changed = g.mode != before.mode || g.width != before.width || g.height != before.height ||
                                  g.renderScale != before.renderScale || g.antiAliasing != before.antiAliasing ||
                                  g.textureSmoothing != before.textureSmoothing || g.frameRate != before.frameRate ||
-                                 g.widescreen != before.widescreen || g.sharpPixels != before.sharpPixels;
+                                 shapeOf(g) != shapeOf(before) || g.widescreenHud16x9 != before.widescreenHud16x9 ||
+                                 g.sharpPixels != before.sharpPixels;
             if (changed)
                 g_menu.applied = false;
             return changed;
@@ -867,7 +891,8 @@ namespace bofdq::menu
                             return false;
                     }
                     const int c = g_menu.cursor[Video];
-                    const bool steps = open && c != Apply && !(c == Resolution && g_menu.video.mode == video::WindowMode::Borderless);
+                    const bool steps = open && c != Apply && !(c == Resolution && g_menu.video.mode == video::WindowMode::Borderless) &&
+                                       !(c == HudPlace && shapeOf(g_menu.video) < 2);
                     if (steps && (!print(x + 0xa8, rowY(c), "<") || !print(x + 0x132, rowY(c), ">")))
                         return false;
                     break;
@@ -1008,12 +1033,3 @@ namespace bofdq::menu
 
     bool takeQuitRequest() { return g_quit.exchange(false, std::memory_order_relaxed); }
 } // namespace bofdq::menu
-
-#ifndef BOFDQ_WITH_WINDOW
-// BozoEngine 0.7.58's video::Settings takes its VSync default from video::defaultVsync(), defined in bozo_app (the
-// window's library), which the headless program does not link: defined here for it. Nothing is presented headless.
-namespace bozo::app::video
-{
-    bool defaultVsync() { return true; }
-} // namespace bozo::app::video
-#endif

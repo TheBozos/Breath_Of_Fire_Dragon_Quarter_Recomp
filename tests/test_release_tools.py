@@ -558,7 +558,7 @@ class RecompLauncherTests(unittest.TestCase):
         if not engine.is_file():
             self.skipTest('BozoEngine not fetched (cmake -P cmake/bozo_engine_fetch.cmake)')
         # video.ini: BozoEngine's writer, keys in [video] (the in-game Video page writes the same file).
-        written = {'main': set(re.findall(r'<< "([a-z_]+) = "', engine.read_text(encoding='utf-8')))}
+        written = {'main': set(re.findall(r'<< "([a-z_]+) = ', engine.read_text(encoding='utf-8')))}
         self.assertIn('widescreen', written['main'])
         ids = [s['id'] for s in m['settings']]
         self.assertEqual(len(ids), len(set(ids)))

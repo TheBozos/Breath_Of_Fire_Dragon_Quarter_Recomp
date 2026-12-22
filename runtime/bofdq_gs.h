@@ -54,12 +54,34 @@ namespace bofdq::gs
     // A job for the drawing thread, after what is queued (done now when the drawing is on the game thread).
     void post(std::function<void()> job);
 
-    // Widescreen (the Video tab's, or BOFDQ_WIDESCREEN=1): Scr_view_cam_matrix's view widened (bofdq_port.cpp's native
-    // sites), and a frame whose 3D drew with it shown 16:9 with the game's 2D narrowed 3/4 about the screen's centre.
-    extern bool (*widescreenWanted)();          // the player's setting (set by the window build)
-    extern void (*widescreenShown)(bool wide);  // a published frame's shape to the window (set by the window build)
-    bool widescreenOn();
-    void noteCamera(bool wide); // Scr_view_cam_matrix built the view (the game keeps it until the next): widened or not
+    // Widescreen (the Video tab's, or BOFDQ_WIDESCREEN=1 for 16:9, =21:9 or any W:H): Scr_view_cam_matrix's view widened
+    // (bofdq_port.cpp's native sites) to the picture's shape, and a frame whose 3D drew with it shown in that shape with
+    // the game's 2D narrowed back to its own. A shape is width / height; 0 is the game's 4:3.
+    extern float (*widescreenWanted)();            // the player's setting (set by the window build)
+    extern bool (*widescreenHudCentred)();         // the HUD within a 16:9 area in the middle of a wider picture
+    extern void (*widescreenShown)(float aspect);  // a published frame's shape to the window (set by the window build)
+    float widescreenAspect();
+    // Scr_view_cam_matrix builds the view (the game keeps it until the next): the shape it is widened to, kept for the
+    // rest of what is made with it. viewWidth: how much more than 4:3 the view kept sees across (1 not widened).
+    void noteCamera(float aspect);
+    float viewWidth();
+
+    // Widescreen, the 2D whose place its shape does not tell: what the game writes to its packet buffer between
+    // beginPlace and endPlace (native sites in the functions that draw it, runtime/bofdq_port.cpp) keeps this place
+    // in a wide frame (adaptHud). clearPlaces: the buffer at this address starts again (Ot_clear).
+    enum class Place : uint8_t
+    {
+        None,
+        Marker,   // put where a point of the 3D is on the screen (an enemy's HP, a damage number): about that point
+        Centre,   // put by hand over the scene (the speech balloons): about the middle, like the scene
+        Left,     // a line that starts at the left whatever its length (the menus' "Information")
+        Party,    // the party's bars, one piece
+        DCounter, // the D-Counter, one piece
+        Map,      // the map of the areas: one drawing about the middle, its parts off a 4:3 screen shown
+    };
+    void beginPlace(const uint8_t *ram, Place place, int x = 0); // x: a marker's point, 0..511
+    void endPlace(const uint8_t *ram);
+    void clearPlaces(uint32_t buffer);
 } // namespace bofdq::gs
 
 namespace bofdq::scshot

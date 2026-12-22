@@ -31,8 +31,8 @@
 
 namespace bofdq::gs
 {
-    void publishFrame(bool wide = false); // (the frame's draws to the renderer, on whichever thread reads the drawing;
-                                          // wide: its 3D's view was widened)
+    void publishFrame(float view = 0.0f); // (the frame's draws to the renderer, on whichever thread reads the drawing;
+                                          // view: the shape its 3D's view was widened to, 0 for 4:3)
 
     namespace
     {
@@ -174,6 +174,25 @@ namespace bofdq::gs
         // (2048 - 256, 2048 - 112).
         constexpr uint64_t kFrameXyoffset = static_cast<uint64_t>(1792 * 16) | static_cast<uint64_t>(1936 * 16) << 32;
 
+        // A place of the 2D (bofdq_gs.h): Marker's point with it, in the frame's pixels.
+        struct Placed
+        {
+            Place place = Place::None;
+            int16_t x = 0;
+            bool operator==(const Placed &o) const { return place == o.place && x == o.x; }
+        };
+        // The packet buffers' marked parts [start, end), in the order they were written (the game thread's).
+        struct PlaceMark { uint32_t start, end; Placed placed; };
+        std::vector<PlaceMark> g_places;
+        PlaceMark g_openPlace[2] = {}; // by the buffer (kPacketPointers)
+        // The pointer to the packet buffer being written, two buffers in turn: Prim_buff_get's (gp - 0x6d88), and the
+        // one the 3D and the map of the areas write to (gp - 0x6d8c), just before it.
+        constexpr uint32_t kPacketPointers[2] = {0x2c1f70 - 0x6d88, 0x2c1f70 - 0x6d8c};
+        constexpr uint32_t kPacketBuffers = 0x8ada80, kPacketBuffer = 0x18000;
+        constexpr uint32_t kSceneBuffers = 0x7fda80, kSceneBuffer = 0x58000;
+        // A chain's words from here on are this place's.
+        struct PlaceCut { size_t word; Placed placed; };
+
         struct GsVertex
         {
             float x, y, z, s, t, q, u, v, fog;
@@ -218,6 +237,7 @@ namespace bofdq::gs
             // and whether a sprite went into it (widescreen: the game's 2D, narrowed).
             int path = 0, batchPath = 0;
             bool batchSprite = false;
+            Placed place, batchPlace; // the place of the packet being read (widescreen), the open batch's
             // TEST's AFAIL FB_ONLY / RGB_ONLY: the pixels the alpha test fails still write their colour (only Z is kept).
             // A batch that writes Z draws its colour without the test, then its depth alone with the test.
             bool depthPass = false;
@@ -244,6 +264,7 @@ namespace bofdq::gs
             uint64_t frame = 0; // the FRAME register it was drawn with (its buffer: FBP, FBW, PSM, FBMSK)
             int path = 0;       // Gs::batchPath
             bool sprite = false; // Gs::batchSprite
+            Placed place;        // Gs::place
         };
         std::vector<PendingDraw> g_pending;
 
@@ -264,48 +285,95 @@ namespace bofdq::gs
 
     void post(std::function<void()> job) { postJob(std::move(job)); }
 
-    bool (*widescreenWanted)() = nullptr;
-    void (*widescreenShown)(bool) = nullptr;
+    float (*widescreenWanted)() = nullptr;
+    bool (*widescreenHudCentred)() = nullptr;
+    void (*widescreenShown)(float) = nullptr;
 
-    bool widescreenOn()
+    float widescreenAspect()
     {
-        static const bool forced = [] { const char *e = std::getenv("BOFDQ_WIDESCREEN"); return e && *e == '1'; }();
-        return forced || (widescreenWanted && widescreenWanted());
+        // BOFDQ_WIDESCREEN: 1 (16:9) or a shape, W:H (21:9, 43:18).
+        static const float forced = []
+        {
+            const char *e = std::getenv("BOFDQ_WIDESCREEN");
+            float w = 0.0f, h = 0.0f;
+            if (e && std::sscanf(e, "%f:%f", &w, &h) == 2 && h > 0.0f && w / h > 4.0f / 3.0f)
+                return w / h;
+            return e && std::strcmp(e, "1") == 0 ? 16.0f / 9.0f : 0.0f;
+        }();
+        return forced > 0.0f ? forced : widescreenWanted ? widescreenWanted() : 0.0f;
     }
 
     namespace
     {
-        std::atomic<bool> g_wideCamera{false}; // the view Scr_view_cam_matrix last built was widened (the game thread's)
-        bool g_wideShown = false;              // the last published frame's shape, told to the window
+        std::atomic<float> g_camera{0.0f}; // the shape the view Scr_view_cam_matrix last built was widened to (the game thread's)
+        float g_shown = 0.0f;              // the last published frame's shape, told to the window
+
+        bool hudCentred()
+        {
+            static const bool forced = [] { const char *e = std::getenv("BOFDQ_WIDESCREEN_HUD"); return e && std::strcmp(e, "16:9") == 0; }();
+            return forced || (widescreenHudCentred && widescreenHudCentred());
+        }
 
         // A wide frame's 2D: what the GS paths other than VU1's drew (the HUD, menus, text, boxes), short of the whole
         // width (a clear, a fade, a backdrop, the letterbox bars: stretched with the picture) and not reading the frame.
         // The draws are put together into the pieces they make (their extents touching: a panel, its text), and each
-        // piece is narrowed 3/4, which keeps its 4:3 shape in the 16:9 picture, about the edge it is near: a piece left
-        // of the middle keeps its distance from the left edge, one to the right from the right edge, one in the middle
-        // stays there. In a frame without 3D a picture over the whole width (the title's backdrop) keeps its shape
-        // about the middle; a flat fill stretches.
-        void adaptHud(std::vector<PendingDraw> &draws, const bozo::render::Screen &s, bool scene)
+        // piece is narrowed (3/4 in a 16:9 picture, 9/16 in 21:9's 64:27), which keeps its 4:3 shape, about the edge it is
+        // near: a piece left of the middle keeps its distance from the left edge, one to the right from the right edge, one
+        // in the middle stays there. In a picture wider than 16:9 the edges can be those of a 16:9 area in the middle
+        // (hudCentred). In a frame without 3D a picture over the whole width (the title's backdrop) keeps its shape about
+        // the middle; a flat fill stretches.
+        // What a piece's shape does not tell comes with its packets (Place, bofdq_gs.h): the markers over the 3D are
+        // narrowed about the point they mark (which the wide view has already put in its place), the speech balloons
+        // about the middle with what lies on them, the party's bars and the D-Counter each as one piece.
+        // BOFDQ_HUD_TRACE=1: the pieces of each frame.
+        void adaptHud(std::vector<PendingDraw> &draws, const bozo::render::Screen &s, bool scene, float aspect)
         {
             const float left = s.originX, right = s.originX + s.width, w = s.width;
-            struct Box { size_t draw; float x0, y0, x1, y1; };
+            const float narrow = (4.0f / 3.0f) / aspect;
+            const float inset = hudCentred() && aspect > 16.0f / 9.0f ? w * 0.5f * (1.0f - (16.0f / 9.0f) / aspect) : 0.0f;
+            static const bool traced = std::getenv("BOFDQ_HUD_TRACE") != nullptr;
+            struct Box { size_t draw; float x0, y0, x1, y1; Place place; };
             std::vector<Box> boxes;
             for (size_t i = 0; i < draws.size(); ++i)
             {
                 const PendingDraw &d = draws[i];
                 const Material &m = d.material;
-                if (d.path == 1 || d.vertices.empty() || m.fromFrame || m.target || m.source || m.sampleTarget)
+                if ((d.path == 1 && d.place.place != Place::Map) || d.vertices.empty() || m.fromFrame || m.target || m.source || m.sampleTarget)
                     continue;
-                Box b{i, 1e9f, 1e9f, -1e9f, -1e9f};
+                Box b{i, 1e9f, 1e9f, -1e9f, -1e9f, d.place.place};
                 for (const Vertex &v : d.vertices)
                     b.x0 = std::min(b.x0, v.x), b.x1 = std::max(b.x1, v.x), b.y0 = std::min(b.y0, v.y), b.y1 = std::max(b.y1, v.y);
+                if (b.place == Place::Marker)
+                {
+                    const float at = left + d.place.x;
+                    for (Vertex &v : draws[i].vertices)
+                        v.x = at + (v.x - at) * narrow;
+                    if (traced)
+                        std::printf("[bofdq:hud] marker %d: %.0f..%.0f, %.0f..%.0f\n", d.place.x, b.x0 - left, b.x1 - left, b.y0 - s.originY, b.y1 - s.originY);
+                    continue;
+                }
+                if (b.place == Place::Map) // (its areas' outlines come from VU1)
+                {
+                    if (std::fabs(b.x0 - left) <= 1.0f && std::fabs(b.x1 - right) <= 1.0f)
+                        continue; // (the cursor's line across the screen)
+                    const float cx = left + w * 0.5f;
+                    PendingDraw &map = draws[i];
+                    for (Vertex &v : map.vertices)
+                        v.x = cx + (v.x - cx) * narrow;
+                    if (map.clip[0] > left || map.clip[2] < right)
+                    {
+                        map.clip[0] = cx + (map.clip[0] - cx) * narrow;
+                        map.clip[2] = cx + (map.clip[2] - cx) * narrow;
+                    }
+                    continue;
+                }
                 if (b.x0 <= left + 0.5f && b.x1 >= right - 0.5f)
                 {
                     if (!scene && m.textured)
                     {
                         const float cx = left + w * 0.5f;
                         for (Vertex &v : draws[i].vertices)
-                            v.x = cx + (v.x - cx) * 0.75f;
+                            v.x = cx + (v.x - cx) * narrow;
                     }
                     continue;
                 }
@@ -314,29 +382,84 @@ namespace bofdq::gs
             if (boxes.empty())
                 return;
             std::sort(boxes.begin(), boxes.end(), [](const Box &a, const Box &b) { return a.x0 < b.x0; });
+            // The balloons' own extents, joined where they touch, then what lies on one is part of it (its text).
+            std::vector<Box> balloons;
+            for (const Box &b : boxes)
+                if (b.place == Place::Centre)
+                    balloons.push_back(b);
+            for (bool joined = true; joined;)
+            {
+                joined = false;
+                for (size_t i = 0; i < balloons.size(); ++i)
+                    for (size_t j = i + 1; j < balloons.size();)
+                    {
+                        Box &a = balloons[i];
+                        const Box &b = balloons[j];
+                        if (a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1)
+                        {
+                            a = {a.draw, std::min(a.x0, b.x0), std::min(a.y0, b.y0), std::max(a.x1, b.x1), std::max(a.y1, b.y1), a.place};
+                            balloons.erase(balloons.begin() + static_cast<std::ptrdiff_t>(j));
+                            joined = true;
+                        }
+                        else
+                            ++j;
+                    }
+            }
+            for (Box &b : boxes)
+                if (b.place == Place::None)
+                    for (const Box &o : balloons)
+                        if (b.x0 >= o.x0 - 1.0f && b.x1 <= o.x1 + 1.0f && b.y0 >= o.y0 - 1.0f && b.y1 <= o.y1 + 1.0f)
+                        {
+                            b.place = Place::Centre;
+                            break;
+                        }
             std::vector<size_t> parent(boxes.size());
             for (size_t i = 0; i < parent.size(); ++i)
                 parent[i] = i;
             const auto find = [&](size_t i) { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; };
             constexpr float kGapX = 10.0f, kGapY = 2.0f; // (a word space of the menus' font is about 9 pixels)
             for (size_t i = 0; i < boxes.size(); ++i)
-                for (size_t j = i + 1; j < boxes.size() && boxes[j].x0 <= boxes[i].x1 + kGapX; ++j)
-                    if (boxes[j].y0 <= boxes[i].y1 + kGapY && boxes[i].y0 <= boxes[j].y1 + kGapY)
+                for (size_t j = i + 1; j < boxes.size(); ++j)
+                {
+                    if (boxes[i].place != boxes[j].place)
+                        continue;
+                    if (boxes[i].place != Place::None ||
+                        (boxes[j].x0 <= boxes[i].x1 + kGapX && boxes[j].y0 <= boxes[i].y1 + kGapY && boxes[i].y0 <= boxes[j].y1 + kGapY))
                         parent[find(j)] = find(i);
-            std::vector<float> g0(boxes.size(), 1e9f), g1(boxes.size(), -1e9f);
+                }
+            std::vector<float> g0(boxes.size(), 1e9f), g1(boxes.size(), -1e9f), top(boxes.size(), 1e9f);
             for (size_t i = 0; i < boxes.size(); ++i)
             {
                 const size_t r = find(i);
                 g0[r] = std::min(g0[r], boxes[i].x0);
                 g1[r] = std::max(g1[r], boxes[i].x1);
+                top[r] = std::min(top[r], boxes[i].y0);
             }
+            // What the "Information" label (Place::Left) is about: the text after it, at x 96 whatever its length (the
+            // game's text comes later, by itself), its second line under the first.
+            const auto information = [&](size_t r)
+            {
+                for (size_t i = 0; i < boxes.size(); ++i)
+                    if (find(i) == i && boxes[i].place == Place::Left && g0[r] >= g1[i] && g0[r] < g1[i] + 24.0f &&
+                        top[r] >= top[i] - 2.0f && top[r] < top[i] + 30.0f)
+                        return true;
+                return false;
+            };
             for (size_t i = 0; i < boxes.size(); ++i)
             {
                 const size_t r = find(i);
-                const float at = ((g0[r] + g1[r]) * 0.5f - left) / w;
+                const Place place = boxes[i].place;
+                const float at = place == Place::Left || place == Place::Party || (place == Place::None && information(r)) ? 0.0f
+                                 : place == Place::Centre ? 0.5f
+                                                          : ((g0[r] + g1[r]) * 0.5f - left) / w;
                 const float anchor = at < 0.4f ? left : at > 0.6f ? right : left + w * 0.5f;
-                const auto in = [anchor](float x) { return anchor + (x - anchor) * 0.75f; };
+                const float to = at < 0.4f ? left + inset : at > 0.6f ? right - inset : anchor;
+                const auto in = [=](float x) { return to + (x - anchor) * narrow; };
                 PendingDraw &d = draws[boxes[i].draw];
+                if (traced)
+                    std::printf("[bofdq:hud] piece %zu (%.0f..%.0f) place %d at %.2f: %.0f..%.0f, %.0f..%.0f %s %08x\n", r, g0[r] - left, g1[r] - left,
+                                static_cast<int>(place), at, boxes[i].x0 - left, boxes[i].x1 - left, boxes[i].y0 - s.originY, boxes[i].y1 - s.originY,
+                                d.material.textured ? "textured" : "flat", d.vertices[0].rgba);
                 for (Vertex &v : d.vertices)
                     v.x = in(v.x);
                 d.clip[0] = in(d.clip[0]);
@@ -345,7 +468,46 @@ namespace bofdq::gs
         }
     } // namespace
 
-    void noteCamera(bool wide) { g_wideCamera.store(wide, std::memory_order_relaxed); }
+    void beginPlace(const uint8_t *ram, Place place, int x)
+    {
+        g_openPlace[0] = g_openPlace[1] = {};
+        if (widescreenAspect() <= 0.0f)
+            return;
+        for (int k = 0; k < (place == Place::Map ? 2 : 1); ++k) // (the map writes to both buffers)
+        {
+            std::memcpy(&g_openPlace[k].start, ram + kPacketPointers[k], 4);
+            g_openPlace[k].start &= 0x1ffffffu;
+            g_openPlace[k].placed = {place, static_cast<int16_t>(x)};
+        }
+    }
+    void endPlace(const uint8_t *ram)
+    {
+        for (int k = 0; k < 2; ++k)
+        {
+            PlaceMark &m = g_openPlace[k];
+            if (!m.start)
+                continue;
+            std::memcpy(&m.end, ram + kPacketPointers[k], 4);
+            m.end &= 0x1ffffffu;
+            if (m.end > m.start)
+                g_places.push_back(m);
+            m = {};
+        }
+    }
+    void clearPlaces(uint32_t buffer)
+    {
+        buffer &= 0x1ffffffu;
+        const uint32_t scene = kSceneBuffers + (buffer - kPacketBuffers) / kPacketBuffer * kSceneBuffer;
+        std::erase_if(g_places, [=](const PlaceMark &m)
+                      { return (m.start >= buffer && m.start < buffer + kPacketBuffer) || (m.start >= scene && m.start < scene + kSceneBuffer); });
+    }
+
+    void noteCamera(float aspect) { g_camera.store(aspect, std::memory_order_relaxed); }
+    float viewWidth()
+    {
+        const float aspect = g_camera.load(std::memory_order_relaxed);
+        return aspect > 0.0f ? aspect / (4.0f / 3.0f) : 1.0f;
+    }
 
     bozo::render::Screen screen()
     {
@@ -419,7 +581,7 @@ namespace bofdq::gs
             if (gs.batchOpen && !gs.batch.empty() && !gs.skip)
             {
                 PendingDraw d{{gs.clip[0], gs.clip[1], gs.clip[2], gs.clip[3]}, gs.material, std::move(gs.batch), gs.texture,
-                              gs.batchKey[8], gs.batchPath, gs.batchSprite};
+                              gs.batchKey[8], gs.batchPath, gs.batchSprite, gs.batchPlace};
                 if (gs.depthPass)
                 {
                     PendingDraw z = d;
@@ -525,7 +687,7 @@ namespace bofdq::gs
             imageCut(); // (the texels it may read)
             const int c = context();
             const uint64_t attr = attributes();
-            const uint64_t key[11] = {(attr & 0x7f8) | static_cast<uint64_t>(gs.path) << 32 | static_cast<uint64_t>(gs.colclamp) << 40, gs.tex0[c], gs.tex1[c], gs.clamp[c], gs.alpha[c], gs.test[c], gs.zbuf[c],
+            const uint64_t key[11] = {(attr & 0x7f8) | static_cast<uint64_t>(gs.path) << 32 | static_cast<uint64_t>(gs.colclamp) << 40 | static_cast<uint64_t>(gs.place.place) << 48 | static_cast<uint64_t>(gs.place.x & 0xfff) << 52, gs.tex0[c], gs.tex1[c], gs.clamp[c], gs.alpha[c], gs.test[c], gs.zbuf[c],
                                       gs.fogcol, gs.frame[c], gs.scissor[c], gs.xyoffset[c]};
             if (gs.batchOpen && std::equal(key, key + 11, gs.batchKey))
                 return;
@@ -534,6 +696,7 @@ namespace bofdq::gs
             gs.batchOpen = true;
             gs.skip = false;
             gs.batchPath = gs.path;
+            gs.batchPlace = gs.place;
             gs.batchSprite = false;
             Material m;
             const bool tme = (attr >> 4) & 1, fge = (attr >> 5) & 1, abe = (attr >> 6) & 1;
@@ -1317,7 +1480,7 @@ namespace bofdq::gs
             auto data = [&](uint32_t address, uint32_t qwc)
             {
                 for (uint32_t k = 0; k < qwc; ++k)
-                    onData(qwordAt(ram, spr, address + 16 * k));
+                    onData(address + 16 * k, qwordAt(ram, spr, address + 16 * k));
             };
             for (int guard = 0; guard < 1 << 16; ++guard)
             {
@@ -1352,33 +1515,62 @@ namespace bofdq::gs
             }
         }
 
+        // The place (bofdq_gs.h) of a qword of the packets, noted with the words it is copied to (the drawing list refers
+        // to the 2D's packets by address: the qword's own address tells).
+        void cutPlace(uint32_t address, size_t word, std::vector<PlaceCut> &cuts)
+        {
+            Placed placed;
+            const uint32_t at = address & 0x1fffff0u;
+            if (!g_places.empty() && !(address & 0x80000000u) && at >= kSceneBuffers && at < kPacketBuffers + 2 * kPacketBuffer)
+            {
+                for (const PlaceMark &m : g_places)
+                    if (at >= m.start && at < m.end)
+                    {
+                        placed = m.placed;
+                        break;
+                    }
+            }
+            if (!(placed == (cuts.empty() ? Placed{} : cuts.back().placed)))
+                cuts.push_back({word, placed});
+        }
+        // ...and taken up as the words are read (the drawing's): the next cut not yet reached.
+        void takePlace(const std::vector<PlaceCut> &cuts, size_t &next, size_t word)
+        {
+            for (; next < cuts.size() && cuts[next].word <= word; ++next)
+                g_gs.place = cuts[next].placed;
+        }
+
         // A chain to the GIF (PATH3): its data, one GIF stream.
         // Its qwords copied out of EE memory (the game thread's part)...
-        void readGifChain(uint8_t *ram, uint8_t *spr, uint32_t tag, std::vector<uint32_t> &w)
+        void readGifChain(uint8_t *ram, uint8_t *spr, uint32_t tag, std::vector<uint32_t> &w, std::vector<PlaceCut> &cuts)
         {
             walkChain(ram, spr, tag, [](const uint32_t *) {},
-                      [&](const uint8_t *q)
+                      [&](uint32_t address, const uint8_t *q)
                       {
+                          cutPlace(address, w.size(), cuts);
                           const size_t at = w.size();
                           w.resize(at + 4);
                           std::memcpy(w.data() + at, q, 16);
                       });
         }
         // ...and read (the drawing's).
-        void runGifChain(const std::vector<uint32_t> &w)
+        void runGifChain(const std::vector<uint32_t> &w, const std::vector<PlaceCut> &cuts)
         {
+            size_t cut = 0;
             for (size_t i = 0; i + 4 <= w.size(); i += 4)
             {
+                takePlace(cuts, cut, i);
                 uint64_t q[2];
                 std::memcpy(q, w.data() + i, 16);
                 gifQword(g_path3, q);
             }
+            g_gs.place = {};
         }
 
         // A chain to VIF1 (TTE: each tag's upper two words are VIF codes): the codes followed, DIRECT packets drawn.
         // The stream as words, each tag's two VIF words in their place (words 2 and 3 of a qword) so DIRECT's data stays
         // qword-aligned: copied out of EE memory (the game thread's part)...
-        void readVifChain(uint8_t *ram, uint8_t *spr, uint32_t tag, std::vector<uint32_t> &w)
+        void readVifChain(uint8_t *ram, uint8_t *spr, uint32_t tag, std::vector<uint32_t> &w, std::vector<PlaceCut> &cuts)
         {
             walkChain(
                 ram, spr, tag,
@@ -1387,19 +1579,21 @@ namespace bofdq::gs
                     const uint32_t q[4] = {0, 0, t[2], t[3]};
                     w.insert(w.end(), q, q + 4);
                 },
-                [&](const uint8_t *q)
+                [&](uint32_t address, const uint8_t *q)
                 {
+                    cutPlace(address, w.size(), cuts);
                     const size_t at = w.size();
                     w.resize(at + 4);
                     std::memcpy(w.data() + at, q, 16);
                 });
         }
         // ...then followed (the drawing's).
-        void runVifChain(const std::vector<uint32_t> &w)
+        void runVifChain(const std::vector<uint32_t> &w, const std::vector<PlaceCut> &cuts)
         {
-            size_t i = 2; // (the first tag's VIF words)
+            size_t i = 2, cut = 0; // (the first tag's VIF words)
             while (i < w.size())
             {
+                takePlace(cuts, cut, i);
                 const uint32_t code = w[i];
                 const uint32_t cmd = (code >> 24) & 0x7f, imm = code & 0xffff;
                 if (cmd != 0x50 && cmd != 0x51)
@@ -1419,10 +1613,12 @@ namespace bofdq::gs
                 {
                     uint64_t q[2];
                     std::memcpy(q, &w[start + 4 * k], 16);
+                    takePlace(cuts, cut, start + 4 * k);
                     gifQword(g_path2, q);
                 }
                 i += static_cast<size_t>(qwc) * 4;
             }
+            g_gs.place = {};
         }
 
         // sceDmaSend(chan, tag): the chain read natively, then the engine's libdma completes the transfer (its handlers).
@@ -1432,18 +1628,19 @@ namespace bofdq::gs
             if (channel == kVif1Channel || channel == kGifChannel)
             {
                 auto words = std::make_shared<std::vector<uint32_t>>(takeBuffer());
+                std::vector<PlaceCut> cuts;
                 const bool vif = channel == kVif1Channel;
                 if (vif)
-                    readVifChain(ram, bozo::port::scratchpad(rt), tag, *words);
+                    readVifChain(ram, bozo::port::scratchpad(rt), tag, *words, cuts);
                 else
-                    readGifChain(ram, bozo::port::scratchpad(rt), tag, *words);
-                postJob([words, vif]
+                    readGifChain(ram, bozo::port::scratchpad(rt), tag, *words, cuts);
+                postJob([words, vif, cuts = std::move(cuts)]
                      {
                          ++g_gs.sends;
                          if (vif)
-                             runVifChain(*words);
+                             runVifChain(*words, cuts);
                          else
-                             runGifChain(*words);
+                             runGifChain(*words, cuts);
                          giveBuffer(std::move(*words));
                      });
             }
@@ -1474,10 +1671,10 @@ namespace bofdq::gs
                     std::lock_guard<std::mutex> lock(g_worker->m);
                     frame = ++g_worker->posted;
                 }
-                const bool wide = g_wideCamera.load(std::memory_order_relaxed);
-                postJob([wide]
+                const float view = g_camera.load(std::memory_order_relaxed);
+                postJob([view]
                      {
-                         publishFrame(wide);
+                         publishFrame(view);
                          std::lock_guard<std::mutex> lock(g_worker->m);
                          ++g_worker->published;
                      });
@@ -1485,7 +1682,7 @@ namespace bofdq::gs
                 g_worker->done.wait(lock, [&] { return g_worker->published + 1 >= frame; });
             }
             else
-                publishFrame(g_wideCamera.load(std::memory_order_relaxed));
+                publishFrame(g_camera.load(std::memory_order_relaxed));
             bozo::port::frameEnd(rt, ctx);
             bozo::port::callLibrary(rt, ctx, kSceGsSyncV);
             if (ra == kMainSyncVReturn)
@@ -1509,27 +1706,24 @@ namespace bofdq::gs
         publishFrame();
     }
 
-    void publishFrame(bool wide)
+    void publishFrame(float view)
     {
         imageCut(); // (a transfer that ended short: its rows kept by the frame's end)
         flush();
-        // Wide (the option on): every frame but a movie's (the port's own draws, path 0) and one whose 3D drew with a view
-        // not yet widened; its 2D adapted to the wider picture.
+        // Its shape: a movie's (the port's own draws, path 0) 4:3, a frame with 3D its view's (the game keeps a view across
+        // a change of the option, a battle's entry), another the option's; its 2D adapted to a wider picture.
         const auto has = [](auto test) { return std::any_of(g_pending.begin(), g_pending.end(), test); };
         const bool scene = has([](const PendingDraw &d) { return d.path == 1; });
-        if (!widescreenOn() || has([](const PendingDraw &d) { return d.path == 0; }))
-            wide = false;
-        else if (!scene)
-            wide = true;
-        if (wide)
-            adaptHud(g_pending, screen(), scene);
-        if (wide != g_wideShown)
+        const float aspect = has([](const PendingDraw &d) { return d.path == 0; }) ? 0.0f : scene ? view : widescreenAspect();
+        if (aspect > 0.0f)
+            adaptHud(g_pending, screen(), scene, aspect);
+        if (aspect != g_shown)
         {
             if (trace() || std::getenv("BOFDQ_WIDESCREEN"))
-                std::printf("[bofdq:gs] frame %llu: %s\n", (unsigned long long)g_frames, wide ? "wide (16:9)" : "4:3");
+                std::printf("[bofdq:gs] frame %llu: shape %.4f\n", (unsigned long long)g_frames, aspect > 0.0f ? aspect : 4.0f / 3.0f);
             if (widescreenShown)
-                widescreenShown(wide);
-            g_wideShown = wide;
+                widescreenShown(aspect);
+            g_shown = aspect;
         }
         // BOFDQ_GSMEM_AT=<frame>: the texture store at that frame to BOFDQ_GSMEM_FILE (default bofdq_gsmem.bin).
         static const long long gsmemAt = [] { const char *e = std::getenv("BOFDQ_GSMEM_AT"); return e ? std::atoll(e) : -1LL; }();

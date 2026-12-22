@@ -46,12 +46,24 @@
     },
     {
       "id": "widescreen", "label": "Widescreen",
-      "help": "The 3D widened to 16:9 at the sides; the menus and the HUD stay 4:3.",
+      "help": "The 3D widened to your screen's shape; the menus and the HUD keep theirs.",
       "choices": [
         { "label": "Off (4:3)", "set": { "video/widescreen": "off" } },
-        { "label": "On (16:9)", "set": { "video/widescreen": "on" } }
+        { "label": "16:9", "set": { "video/widescreen": "on" } },
+        { "label": "21:9 (ultrawide)", "set": { "video/widescreen": "21:9" } },
+        { "label": "32:9 (super ultrawide)", "set": { "video/widescreen": "32:9" } },
+        { "label": "48:9 (three screens)", "set": { "video/widescreen": "48:9" } }
       ],
       "defaults": { "video/widescreen": "off" }
+    },
+    {
+      "id": "widescreen_hud", "label": "HUD position (ultrawide)",
+      "help": "Above 16:9: the HUD at the screen's edges, or within a 16:9 area in the middle.",
+      "choices": [
+        { "label": "Screen edges", "set": { "video/widescreen_hud": "edges" } },
+        { "label": "16:9 area", "set": { "video/widescreen_hud": "16:9" } }
+      ],
+      "defaults": { "video/widescreen_hud": "edges" }
     },
     {
       "id": "frame_rate", "label": "Frame rate",

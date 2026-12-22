@@ -267,8 +267,25 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   width, the Information line at the left; the title (1250) its backdrop round; Zeno's briefing the letterbox over the
   width, the speech box and the skip mark at the right. Over the opening (9,500 frames) only the two movies are 4:3;
   over route leg 08's three battles every frame is 16:9. With the option off the game's constants are written back
-  unchanged and nothing moves. Left as they are: a 2D marker the game places from a 3D position moves with its piece
-  (none seen yet).
+  unchanged and nothing moves.
+- **Ultrawide** (2026-12-22, issue 14; engine 0.7.93, `video::offerWidescreenUltrawide`): the view's shape is a number
+  (`bofdq::gs::widescreenAspect`, width / height: 16:9, the engine's 21:9 = 64:27, 32:9, 48:9), not on or off; the same
+  native sites scale by it. The engine's 21:9 is 2.370 and a 3440x1440 screen 2.389: when the monitor's own shape is
+  within 2.3 to 2.45, 21:9 takes it (runtime/bofdq_main.cpp), so no bars are left. `BOFDQ_WIDESCREEN=W:H` for hidden
+  runs, `BOFDQ_WIDESCREEN_HUD=16:9` the HUD within 16:9.
+  At 21:9 the pieces' shape alone put some 2D in the wrong place, so the game's drawing functions tell (`Place`,
+  bofdq_gs.h): native sites at their start and end note the packet buffer's pointer (Prim_buff_get's, gp - 0x6d88), the
+  chain's copy looks each qword's address up in those ranges, and adaptHud places the draw. The speech balloons
+  (kaiwa_win_disp, kaiwa_win_disp2, select_win_disp) are placed over the scene by hand: about the middle, with what
+  lies on them (their text is queued and drawn elsewhere). What the game projects itself (Em_hp_win_disp, Bkaiwa_disp2's
+  damage numbers, sprite_disp's marks over heads, mono05_disp / Mono06 over things, pl_rin_target_disp) comes with
+  its x already in the wide view: narrowed about that x. The party's bars (field_plate_disp, battle_plate_disp,
+  win04_plate_trans) and Dcounter_disp touch in battle and made one piece: each is its own. The Information lines
+  (win02 / win04 / win07) are at the left whatever their length. The map of the areas (Zen_map_disp) writes to both
+  packet buffers (also gp - 0x6d8c) and its outlines come through VU1 with their own projection, not widened: the whole
+  drawing is narrowed about the middle, and the areas the game sends past a 4:3 screen's edge show.
+  The marks are kept per packet buffer, dropped when Ot_clear starts it again, and not made at 4:3.
+  `BOFDQ_HUD_TRACE=1` prints each frame's pieces and their places.
 - **The opening's light shafts tested against the room** (2026-12-06; a play test: "a glow" in the first cutscene
   after the name entry, compared with PCSX2's captures of the opening, tools/pcsx2/compare.py: the scene of the fallen
   soldier, "No regrets, right?", ng4.pad 7980 against PCSX2's 7649, the port's mean grey 182/177/158 against 136/126/114).

@@ -80,6 +80,19 @@ namespace bofdq
         }
 
         // A float's bits times k (both positive here: the register's upper half stays zero).
+        int32_t loadWord(const uint8_t *ram, uint32_t address)
+        {
+            int32_t v;
+            std::memcpy(&v, ram + (address & 0x1ffffffu), 4);
+            return v;
+        }
+        // ld ra,offset(sp) at the end of a function whose 2D has a place (bofdq_gs.h).
+        bool placeEnd(const uint8_t *ram, R5900Context *ctx, uint32_t offset)
+        {
+            std::memcpy(&ctx->r[31].ud[0], ram + ((ctx->r[29].uw[0] + offset) & 0x1ffffffu), 8);
+            bofdq::gs::endPlace(ram);
+            return true;
+        }
         uint64_t scaledFloat(uint32_t bits, float k)
         {
             float f;
@@ -132,17 +145,123 @@ namespace bofdq
             // Widescreen (bofdq_gs.h): Scr_view_cam_matrix's two constants, as PCSX2's widescreen patch changes them.
             case 0x0012dd20u: // native site: Scr_view_cam_matrix+0x1b0, ori v0,v0,0xf700: the screen matrix's x scale (179.97)
             {
-                const bool wide = bofdq::gs::widescreenOn();
-                ctx->r[2].ud[0] = wide ? scaledFloat(0x4333f700u, 0.75f) : 0x4333f700u; // (the same view 4/3 wider)
-                bofdq::gs::noteCamera(wide);
+                bofdq::gs::noteCamera(bofdq::gs::widescreenAspect());
+                const float wide = bofdq::gs::viewWidth(); // (16:9: the same view 4/3 wider)
+                ctx->r[2].ud[0] = wide != 1.0f ? scaledFloat(0x4333f700u, 1.0f / wide) : 0x4333f700u;
                 return true;
             }
             case 0x0012de70u: // native site: Scr_view_cam_matrix+0x300, ori v1,v1,0x147b: the clip's horizontal extent (2.845)
-                ctx->r[3].ud[0] = bofdq::gs::widescreenOn() ? scaledFloat(0x4036147bu, 4.0f / 3.0f) : 0x4036147bu;
+            {
+                const float wide = bofdq::gs::viewWidth();
+                ctx->r[3].ud[0] = wide != 1.0f ? scaledFloat(0x4036147bu, wide) : 0x4036147bu;
                 return true;
-            case 0x001b9c3cu: // native site: Particle_trans+0x85c, ori v0,v0,0xf700: its own copy of the x scale
-                ctx->r[2].ud[0] = bofdq::gs::widescreenOn() ? scaledFloat(0x4333f700u, 0.75f) : 0x4333f700u;
+            }
+            case 0x001b9c3cu: // native site: Particle_trans+0x85c, ori v0,v0,0xf700: its own copy of the x scale (the view's)
+            {
+                const float wide = bofdq::gs::viewWidth();
+                ctx->r[2].ud[0] = wide != 1.0f ? scaledFloat(0x4333f700u, 1.0f / wide) : 0x4333f700u;
                 return true;
+            }
+            // Widescreen: the 2D whose place adaptHud (bofdq_gs.cpp) is told: where the functions that draw it start and end.
+            case 0x002696f4u: // native site: Zen_map_disp+0x94, move s2,v0: the map of the areas, after its backdrop
+                ctx->r[18].ud[0] = ctx->r[2].ud[0];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Map);
+                return true;
+            case 0x002698a8u: // native site: Zen_map_disp+0x248, addiu a0,zero,0x10: its end
+                ctx->r[4].ud[0] = 0x10;
+                bofdq::gs::endPlace(ram);
+                return true;
+            case 0x0012712cu: // native site: Ot_clear+0x4c, sw a0,-0x6d88(gp): the packet buffer starts again
+                std::memcpy(ram + 0x2c1f70 - 0x6d88, &ctx->r[4].uw[0], 4);
+                bofdq::gs::clearPlaces(ctx->r[4].uw[0]);
+                return true;
+            case 0x001d927cu: // native site: Em_hp_win_disp+0xac, lbu v1,3(s5): an enemy's name and HP, at the point in +0x14
+                ctx->r[3].ud[0] = ram[(ctx->r[21].uw[0] + 3) & 0x1ffffffu];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Marker, loadWord(ram, ctx->r[21].uw[0] + 0x14));
+                return true;
+            case 0x00144114u: // native site: sprite_disp+0x84, lw v0,0x38(sp): a mark over a character's head, at pos2disp's x
+                ctx->r[2].ud[0] = static_cast<uint64_t>(static_cast<int64_t>(loadWord(ram, ctx->r[29].uw[0] + 0x38)));
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Marker, static_cast<int16_t>(loadWord(ram, ctx->r[29].uw[0] + 0x3c)));
+                return true;
+            case 0x00149be0u: // native site: pl_rin_target_disp+0x230, lhu a2,-0x6d58(gp): Lin's target
+                ctx->r[6].ud[0] = static_cast<uint16_t>(loadWord(ram, 0x2c1f70 - 0x6d58));
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Marker, ctx->r[16].sw[0]);
+                return true;
+            case 0x001e6abcu: // native site: mono05_disp+0xdc, move a1,s1: a mark over a thing (24 wide, s1 its left)
+                ctx->r[5].ud[0] = ctx->r[17].ud[0];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Marker, ctx->r[17].sw[0] + 12);
+                return true;
+            case 0x001e6eccu: // native site: Mono06+0x19c, lbu v0,4(s0): the same
+                ctx->r[2].ud[0] = ram[(ctx->r[16].uw[0] + 4) & 0x1ffffffu];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Marker, ctx->r[17].sw[0] + 12);
+                return true;
+            case 0x001f6590u: // native site: Bkaiwa_disp2+0x10, move s4,a0: a damage number
+                ctx->r[20].ud[0] = ctx->r[4].ud[0];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Marker, ctx->r[4].sw[0]);
+                return true;
+            case 0x0014179cu: // native site: kaiwa_win_disp+0xc, addiu a1,a1,-0x2ad0: a speech balloon
+                ctx->r[5].ud[0] = 0x7cd530u;
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Centre);
+                return true;
+            case 0x0014245cu: // native site: kaiwa_win_disp2+0xc, addiu a1,a1,-0x2ad0: a speech balloon
+                ctx->r[5].ud[0] = 0x7cd530u;
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Centre);
+                return true;
+            case 0x001436ecu: // native site: select_win_disp+0xc, addiu a1,a1,-0x2ad0: a speech balloon (its choices)
+                ctx->r[5].ud[0] = 0x7cd530u;
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Centre);
+                return true;
+            case 0x001bf974u: // native site: win04_info_trans+0x4, lui at,0x76: the menus' Information line
+                ctx->r[1].ud[0] = 0x760000u;
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Left);
+                return true;
+            case 0x001b7324u: // native site: win02_cfinfo_trans+0x4, lui at,0x76: the title's options' the same
+                ctx->r[1].ud[0] = 0x760000u;
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Left);
+                return true;
+            case 0x0021f06cu: // native site: win07_info_trans+0xc, move s1,a0: the save screen's the same
+                ctx->r[17].ud[0] = ctx->r[4].ud[0];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Left);
+                return true;
+            case 0x00175398u: // native site: field_plate_disp+0x18, move s3,a0: the party's bars
+                ctx->r[19].ud[0] = ctx->r[4].ud[0];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Party);
+                return true;
+            case 0x001754f0u: // native site: battle_plate_disp+0x10, move s5,a0: the party's bars
+                ctx->r[21].ud[0] = ctx->r[4].ud[0];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Party);
+                return true;
+            case 0x001bff2cu: // native site: win04_plate_trans+0x2c, lh a1,0x14(s2): the party's bars
+                ctx->r[5].ud[0] = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int16_t>(loadWord(ram, ctx->r[18].uw[0] + 0x14))));
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::Party);
+                return true;
+            case 0x00172eccu: // native site: Dcounter_disp+0x1c, move s3,a0: the D-Counter
+                ctx->r[19].ud[0] = ctx->r[4].ud[0];
+                bofdq::gs::beginPlace(ram, bofdq::gs::Place::DCounter);
+                return true;
+            case 0x001441b0u: // native site: the end of sprite_disp, ld ra,0x10(sp)
+            case 0x001417d4u: // native site: the end of kaiwa_win_disp, ld ra,0x10(sp)
+            case 0x00142494u: // native site: the end of kaiwa_win_disp2, ld ra,0x10(sp)
+            case 0x0014377cu: // native site: the end of select_win_disp, ld ra,0x10(sp)
+            case 0x001bfd44u: // native site: the end of win04_info_trans, ld ra,0x10(sp)
+            case 0x001b75bcu: // native site: the end of win02_cfinfo_trans, ld ra,0x10(sp)
+                return placeEnd(ram, ctx, 0x10);
+            case 0x0021f434u: // native site: the end of win07_info_trans, ld ra,0x20(sp)
+                return placeEnd(ram, ctx, 0x20);
+            case 0x001c0190u: // native site: the end of win04_plate_trans, ld ra,0x30(sp)
+                return placeEnd(ram, ctx, 0x30);
+            case 0x001e6ae4u: // native site: the end of mono05_disp, ld ra,0x40(sp)
+            case 0x001754bcu: // native site: the end of field_plate_disp, ld ra,0x40(sp)
+                return placeEnd(ram, ctx, 0x40);
+            case 0x001e6f28u: // native site: the end of Mono06, ld ra,0x50(sp)
+            case 0x001f6614u: // native site: the end of Bkaiwa_disp2, ld ra,0x50(sp)
+            case 0x00173344u: // native site: the end of Dcounter_disp, ld ra,0x50(sp)
+                return placeEnd(ram, ctx, 0x50);
+            case 0x001755a0u: // native site: the end of battle_plate_disp, ld ra,0x60(sp)
+                return placeEnd(ram, ctx, 0x60);
+            case 0x001d97b4u: // native site: the end of Em_hp_win_disp, ld ra,0x70(sp)
+            case 0x00149c48u: // native site: the end of pl_rin_target_disp, ld ra,0x70(sp)
+                return placeEnd(ram, ctx, 0x70);
             case 0x0012d0f0u: // native site: Ads_play_on_memory+0x10, move s2,a0: the clip's EE address
                 ctx->r[18].ud[0] = ctx->r[4].ud[0];
                 if (std::getenv("BOFDQ_EECOM_TRACE"))
