@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.9] - 2026-12-22
+
 ### Added
 - **Ultrawide.** Widescreen now goes past 16:9: 21:9, 32:9 and 48:9 (three screens), in the game's Options (L1/R1 to **Video**), the settings window (F2) and the launcher. On a 3440x1440 screen, 21:9 fills it exactly. The 3D sees more to the sides, and the menus and the HUD keep their shape at the screen's edges (issue 14).
 - **HUD Position.** On an ultrawide screen the HUD and the menus can stay within a 16:9 area in the middle instead of going to the edges.
