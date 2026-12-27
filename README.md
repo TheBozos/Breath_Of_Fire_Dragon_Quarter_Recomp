@@ -44,6 +44,15 @@ F12 a screenshot, ` (held) fast forward, F2 the controls' bindings. The memory c
 in `%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp` and survive launcher updates. See [CHANGELOG.md](CHANGELOG.md)
 for what each release changes.
 
+**Languages.** The game's text comes in English, French, German, Spanish and Italian: Options, **Video**, **Language**.
+Players' translations work too:
+
+- **Brazilian Portuguese**, the whole game with its pictures and the ending's subtitles, by
+  [DHverso](https://github.com/dhverso): [breath-of-fire-5-ps2-ptbr](https://github.com/dhverso/breath-of-fire-5-ps2-ptbr)
+  (the `BOF5_PTBR_Recomp_PC` download, for 0.2.10 or newer; its page, in Portuguese, has the installation steps).
+
+To make one, see [docs/TRANSLATIONS.md](docs/TRANSLATIONS.md).
+
 **RecompLauncher.** Releases carry a [`recomplauncher.json`](recomplauncher.json), so
 [RecompLauncher](https://recomplauncher.com) can install the port, check your disc, prepare the game with the same
 build, show the video settings on the game's page and back up the memory cards. A game set up there keeps its saves,
