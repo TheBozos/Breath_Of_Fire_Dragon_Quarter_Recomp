@@ -4,6 +4,13 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- **Enemies' names in the translations.** A translation can now name the enemies, and the French, Italian, Spanish and German ones do: in the battle's notices, the enemy panel and the enemies' count. A translation without names works as before (issue 16, [docs/TRANSLATIONS.md](docs/TRANSLATIONS.md)).
+- **More from a European disc.** The launcher's **Official translations** now also brings the enemies' names and the ending movies' subtitles in French, German, Spanish and Italian. If you have already imported them, import them again to get these.
+
+### Fixed
+- **The endings' subtitles.** The two ending movies played without their subtitles: they are now shown (issue 15).
+
 ## [0.2.9] - 2026-12-22
 
 ### Added

@@ -12,10 +12,16 @@ in a second picture), so each language's lines are laid again into the USA's row
 its own, made smaller where it is wider than the English is drawn (the program's widths); a caption's words where
 the English's are, no wider.
 
+The ending movies' subtitles are pictures too (SUBTITLE.EMI, an entry a language, its fourth word the language's
+number: the text's flag's high byte): a 0x100-byte header, then four pages of 512x256 4-bit pixels (twelve lines, 20
+rows each) and a palette. A page is stored as the game sends it, one video memory block (32x16 pixels, 256 bytes) after
+another in the blocks' order; it is written in rows. The lines, their order and their times (the program's table) are
+the USA's, so each language's pages are used whole.
+
 Writes official_<language>.pictures: b"BOFDQPX1", the language (8 bytes, zero padded), a u32 count, then for each
 picture the CRC-32 of the English pixels it replaces (u32), its size (u32) and the language's pixels in the USA's
-layout. The port's Sce_pixel_trans override uploads those in place of the English (runtime/bofdq_text.cpp). Never
-committed, never shipped: the game's pictures, read from the player's disc.
+layout. The port's Sce_pixel_trans override uploads those in place of the English (runtime/bofdq_text.cpp); the
+subtitles' pages have SUBTITLE_KEY + the page in place of the CRC-32 (runtime/bofdq_movie.cpp). Never committed, never shipped: the game's pictures, read from the player's disc.
 """
 import struct
 import zlib
@@ -25,6 +31,12 @@ NARRATION = ('IMAGE/AREA/T/T007E000.EMI', 0x1e3d800, 0x1e4dc00)
 CAPTIONS = (('IMAGE/AREA/T/T005.EMI', 0x1dad000), ('IMAGE/AREA/T/T006.EMI', 0x1dad000),
             ('IMAGE/AREA/T/T022.EMI', 0x1dad000))
 ROW = 24
+SUBTITLES = 'IMAGE/SYSTEM/SUBTITLE.EMI'
+SUBTITLE_KEY, SUBTITLE_PAGES = 0x53554230, 4  # "SUB0"
+PAGE_HEADER, PAGE_BYTES, PAGE_STEP = 0x100, 0x10000, 0x10400  # (a page's pixels, then its 0x400-byte palette)
+# The 32 blocks of a 4-bit video memory page (128x128 pixels: 4 across, 8 down), by place.
+BLOCKS = (0, 2, 8, 10, 1, 3, 9, 11, 4, 6, 12, 14, 5, 7, 13, 15,
+          16, 18, 24, 26, 17, 19, 25, 27, 20, 22, 28, 30, 21, 23, 29, 31)
 
 # The narration's seven lines as the USA's T007 telop_disp draws them: (row, x, width) on the 512-wide screen, a line
 # of two rows side by side (its picture row ends at 256).
@@ -263,6 +275,33 @@ def pictures(read, archive, languages):
             rows = caption(english, Picture(found[(load, flag)]))
             if rows is not None:
                 out[key].append((crc, english.bytes(rows)))
+    return out
+
+
+def in_rows(page):
+    """A 512x256 4-bit picture stored block after block (video memory's order), in rows."""
+    if len(page) != PAGE_BYTES:
+        raise ValueError('a subtitle page of %d bytes' % len(page))
+    out = bytearray(PAGE_BYTES)
+    for i in range(8):  # the video memory pages: 4 across, 2 down
+        for k, b in enumerate(BLOCKS):
+            x, y = (i % 4) * 64 + (k % 4) * 16, (i // 4) * 128 + (k // 4) * 16  # (x in bytes: 2 pixels each)
+            at = (i * 32 + b) * 256
+            for row in range(16):
+                out[(y + row) * 256 + x:(y + row) * 256 + x + 16] = page[at + row * 16:at + row * 16 + 16]
+    return bytes(out)
+
+
+def subtitles(blob, languages):
+    """{language key: [(SUBTITLE_KEY + page, its pixels)]} from SUBTITLE.EMI; languages: {flags: key}."""
+    out = {}
+    count, at = struct.unpack_from('<II', blob, 0)
+    for k in range(count):
+        size, sectors, _, number = struct.unpack_from('<IIII', blob, 16 + 16 * k)
+        if key := languages.get(number << 8):
+            pages = [blob[at:at + size][PAGE_HEADER + PAGE_STEP * p:][:PAGE_BYTES] for p in range(SUBTITLE_PAGES)]
+            out[key] = [(SUBTITLE_KEY + p, in_rows(page)) for p, page in enumerate(pages)]
+        at += (sectors & 0xffff) * 2048
     return out
 
 

@@ -448,8 +448,8 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   97d4039d, 66d75811, d4f2f26d), each language its own entry (its narration in two pictures, 11 rows); the import lays
   each language's lines into the USA's rows (`tools/bofdq_text_pictures.py`), and Sce_pixel_trans's override uploads
   the copy (after the messages in 0x20000-0xeffff) when the English pixels' CRC-32 matches. The endings' SUBTITLE.EMI
-  (movies 0x109 / 0x10a; 5 language entries on the European disc) goes to video memory through the loader, and the
-  enemies' names are in their records (0x116a000 + n * 0xf8, 0x1fe1000 + n * 0xf8): both still English.
+  goes to video memory through the loader (Movies, below), and the enemies' names are in their records (0x116a000 +
+  n * 0xf8, 0x1fe1000 + n * 0xf8; `docs/TRANSLATIONS.md`, How it works): both in the language since issues 15 and 16.
 - **BozoEngine 0.7.51 and Sharp Pixels** (2026-12-09; issue 7). The pin moved from 0.7.32 to 0.7.51, the release with
   the engine's Sharp pixels option (BozoEngine #291: `Material::nearest` draws sampled area-weighted, an alpha test
   applied texel by texel). Video's page has its row (Sharp Pixels, after Texture Filter); ten rows at the pitch of 0xf
@@ -1396,5 +1396,12 @@ ends; the frames go on only in `vblankHandler` (INTC vblank). Natively, as Onimu
   over the frame, the frame published and ended.
 - `start_display` on at once (its `sceGsSyncV` spin would never see the field change), `end_display`, `videoCallback`
   returns 1 (the decoder takes the video from the demux).
+- The endings' subtitles (issue 15): `vblankHandler` ends with `subtitle_disp` (`0x20b790`), which the native one had left
+  out. `ending_00` (`0x123b80`) plays 0x109 (ENDING01.PSS) when the hero is still named Ryu, 0x10a (ENDING00.PSS) when renamed; for both, `Movie_play`
+  loads SUBTITLE.EMI: four pages of twelve lines (512x256 PSMT4, 20 rows a line), sent as single 256-byte blocks, so the
+  file is in the blocks' order; `gp - 0x6c94` = the pages (0: no subtitles), `gp - 0x6c98` = the first's Vram_info. The
+  times: `0x2ac6d0`, s16 first and length in pictures, 41 lines then -1, one table for both movies, 12 pictures early.
+  `drawSubtitle` draws the line of the picture count (`0xca0908`) from the video memory, at the game's place and
+  blend. BOFDQ_MOVIE_TRACE=1 prints each change of line.
 - Per movie, `Movie_play`'s mode picks a skip mask and a pause mask (table `0x2ac6c0`): the boot movies skip with START
   (`gp - 0x6c84`), no pause.

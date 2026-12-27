@@ -6,15 +6,17 @@ The European disc holds every block of text five times, one per language, in the
 0x200 English, 0x300 German, 0x400 French, 0x600 Spanish, 0x700 Italian. Their tables have the USA's ids (the same
 banks, the same messages in the same slots), so each language's messages go under the port's names as they are:
 "system" (INIT.EMI's block at 0x1150000), "extra" (0x1160000) and each scene (0x1ead000) under the name the USA disc
-gives it (tools/bofdq_text_scenes.json: the CRC-32 of its English block, by area archive).
+gives it (tools/bofdq_text_scenes.json: the CRC-32 of its English block, by area archive). The enemies' names (INIT.EMI's
+records at 0x116a000 and 0x1fe1000, in the USA's order) go under "enemies" and "bosses".
 
 The characters are Latin-1 (0xe9 e acute, 0xdf sharp s, 0xa1 and 0xbf Spanish's opening marks, 0xb0 degree), but for
 0xb1, the French oe. The codes are the USA's.
 
-Also the captions the game draws as pictures (the opening's narration, two scenes' words): bofdq_text_pictures.py.
+Also the captions the game draws as pictures (the opening's narration, two scenes' words) and the ending movies'
+subtitles: bofdq_text_pictures.py.
 
-Writes official_<language>.json and official_<language>.pictures in the out dir. The port reads the user folder's translations after its own, so these
-replace the port's own translations message by message (docs/TRANSLATIONS.md). Everything written is the game's text:
+Writes official_<language>.json and official_<language>.pictures in the out dir. The port reads the user folder's
+translations after its own, so these replace the port's own translations message by message (docs/TRANSLATIONS.md). Everything written is the game's text:
 never committed, never shipped; the launcher writes it from the player's disc (Maintenance, Official translations).
 
     python tools/bofdq_text_import.py <image (.iso, .bin, .cue) or extracted folder> <out dir>
@@ -131,6 +133,8 @@ def translations(source):
                 if t := text.u16(b, 4 * k) & ~1:
                     more.update(table(b, t, bank))
             docs[flag]['extra'] = more
+        elif load in text.ENEMIES:
+            docs[flag][text.ENEMIES[load]] = text.names(b, as_text)
     for area, name in sorted(scenes.items()):
         if 'IMAGE/' + area.upper() not in upper:
             raise ImportError_('the disc has no IMAGE/%s' % area)
@@ -150,14 +154,19 @@ def translations(source):
 
 
 def captions(source):
-    """{language key: [(CRC-32, pixels)]}: the captions drawn as pictures (bofdq_text_pictures.py)."""
+    """{language key: [(CRC-32, pixels)]}: the captions drawn as pictures and the endings' subtitles
+    (bofdq_text_pictures.py)."""
     upper = {n.upper(): n for n in source.names()}
-    try:
-        return pictures.pictures(lambda name: source.read(upper[name]), archive,
-                                 {flag: key for flag, (key, _) in LANGUAGES.items()})
-    except (KeyError, ValueError, IndexError, struct.error) as e:  # the text still comes
-        print('the pictures left out: %r' % (e,), file=sys.stderr)
-        return {}
+    languages = {flag: key for flag, (key, _) in LANGUAGES.items()}
+    out = {key: [] for key in languages.values()}
+    for what, found in (('pictures', lambda: pictures.pictures(lambda name: source.read(upper[name]), archive, languages)),
+                        ('subtitles', lambda: pictures.subtitles(source.read(upper[pictures.SUBTITLES]), languages))):
+        try:
+            for key, entries in found().items():
+                out[key] += entries
+        except (KeyError, ValueError, IndexError, struct.error) as e:  # the text still comes
+            print('the %s left out: %r' % (what, e), file=sys.stderr)
+    return out
 
 
 def main(disc, out):

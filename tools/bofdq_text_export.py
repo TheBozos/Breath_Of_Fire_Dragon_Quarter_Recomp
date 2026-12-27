@@ -12,7 +12,10 @@ A table is u16 offsets (the first: the table's size) to messages, each up to its
 runtime/bofdq_text.cpp). Its spare slots all point at the block's end. A scene is named, as the port names it, by
 the CRC-32 of its block up to its table's highest offset.
 
-Writes en_system.json, en_extra.json and en_scene_XXXXXXXX.json, in the form docs/TRANSLATIONS.md describes: ready
+The enemies' names are not messages: each is the first 24 bytes of its enemy's record (0xf8 bytes; INIT.EMI's entries
+at 0x116a000, the enemies, and 0x1fe1000, the bosses), named by the record's number.
+
+Writes en_system.json, en_extra.json, en_enemies.json, en_bosses.json and en_scene_XXXXXXXX.json, in the form docs/TRANSLATIONS.md describes: ready
 to copy and translate. Everything written is the game's text (never committed).
 """
 from pathlib import Path
@@ -25,6 +28,8 @@ PARAMETERS = {0x03: 1, 0x05: 1, 0x06: 1, 0x0a: 1, 0x0f: 1, 0x16: 1, 0x0d: 2, 0x1
               0x07: 3}
 LONGEST = 0x2000
 SCENE, COMMON, EXTRA = 0x1ead000, 0x1150000, 0x1160000
+ENEMIES = {0x116a000: 'enemies', 0x1fe1000: 'bosses'}
+RECORD, NAME = 0xf8, 24
 
 
 def u16(b, at):
@@ -85,6 +90,11 @@ def table(b, t, bank):
     return out
 
 
+def names(b, convert=text):
+    """{record number: name} of a table of enemies' records (convert: a name's bytes as a file writes them)."""
+    return {'%04X' % i: convert(b[i * RECORD:i * RECORD + NAME].split(b'\0')[0]) for i in range(len(b) // RECORD)}
+
+
 def scene_name(b):
     end = max(u16(b, 2 * i) for i in range(u16(b, 0) // 2))
     return 'scene/%08X' % (zlib.crc32(b[:end]) & 0xffffffff)
@@ -103,7 +113,7 @@ def write(path, file, messages, notes=None):
 def main(game, out):
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    scenes, common, extra = {}, None, None
+    scenes, common, extra, enemies = {}, None, None, {}
     for path in sorted(Path(game).rglob('*')):
         if path.suffix.upper() != '.EMI':
             continue
@@ -114,6 +124,8 @@ def main(game, out):
                 common = b
             elif load == EXTRA:
                 extra = b
+            elif load in ENEMIES and path.stem.upper() == 'INIT':
+                enemies[ENEMIES[load]] = names(b)
     if common is None or extra is None:
         sys.exit('no text blocks under %s: the extracted disc (scripts/extract_iso.sh)?' % game)
 
@@ -127,6 +139,8 @@ def main(game, out):
         if t := u16(extra, 4 * k) & ~1:
             more.update(table(extra, t, bank))
     write(out / 'en_extra.json', 'extra', more)
+    for file, found in enemies.items():
+        write(out / ('en_%s.json' % file), file, found)
 
     total = len(system) + len(more)
     for b, areas in sorted(scenes.items(), key=lambda kv: kv[1][0]):
@@ -134,7 +148,8 @@ def main(game, out):
         messages = table(b, 0, 0)
         write(out / ('en_' + name.replace('/', '_') + '.json'), name, messages, 'in ' + ', '.join(areas))
         total += len(messages)
-    print('%d system, %d extra, %d scenes: %d messages' % (len(system), len(more), len(scenes), total))
+    print('%d system, %d extra, %d scenes: %d messages; %d names' %
+          (len(system), len(more), len(scenes), total, sum(len(n) for n in enemies.values())))
 
 
 if __name__ == '__main__':

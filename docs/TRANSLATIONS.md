@@ -21,7 +21,7 @@ weapons, armor, shields, key items, skills, areas, status words), then the text,
 Each message was checked against the English: the same codes in the same order (a message starting with a code
 starts with it too), the same number of boxes (`{02}`), no more lines a box than the English has, and no line wider
 in the font than the widest English line of its kind; a dialogue box its text outgrows takes a bigger style of
-the same look (below).
+the same look (below). The enemies' names are translated too, where they are not proper names.
 
 Choices worth knowing when correcting them:
 
@@ -60,6 +60,10 @@ each where the English is drawn: a line split at a space across the two rows the
 when wider than the program draws (German's longest lines). The port uploads the language's picture in place of the
 English (`Sce_pixel_trans`), matched by the English pixels' CRC-32; the game's own pictures stay as they are.
 
+The enemies' names come with the text. The ending movies' subtitles, pictures too, come in the same `.pictures` file: a
+language's four pages take the English ones' place in video memory when the movie starts (the lines' order and times
+are the same on both discs). An import made with 0.2.9 or before has neither: import again.
+
 ## Getting the English text
 
 `python tools/bofdq_text_export.py game <folder>` writes the whole English text from the extracted disc
@@ -68,6 +72,7 @@ English (`Sce_pixel_trans`), matched by the English pixels' CRC-32; the game's o
 - `en_system.json`: the common text (1,683 messages): menus, items, weapons, armor, shields, key items, skills,
   abilities, battle words, the areas' names.
 - `en_extra.json`: a second block's words (HP, AP, ATK, ..., 593 messages).
+- `en_enemies.json`, `en_bosses.json`: the enemies' names (97 and 40).
 - `en_scene_<CRC>.json`: one story scene's text (dialogue, signs; 74 scenes). Its `notes` name the areas it is
   loaded in.
 
@@ -94,6 +99,19 @@ scenes' `notes` then name the area each was first read in).
 Files are named after the game's blocks of text: `system`, `extra`, and `scene/` plus the CRC-32 of the scene's
 block up to its table's highest offset (where its last message starts; the table's spare slots point there). A
 message's key is the game's id for it in 4 hex digits. A message left out stays in English.
+
+The enemies' names are in two more, optional, files: `enemies` (the ones met in the areas) and `bosses` (the ones of
+the story's battles). A name's key is its enemy's number in the game's table, in 4 hex digits:
+
+```json
+"enemies": { "0003": "Duc", "0013": "Squelette" },
+"bosses": { "0001": "Cyclope" }
+```
+
+A name left out stays in English, and a translation without these files works as before. They are shown by the
+battle's notices ("Extra Turn for ..."), the enemy panel (Profile), the enemies' count and the messages that name one. The
+panel is the narrowest: about 13 letters (the disc's own longest names have 14). Several enemies share a name (two
+Zombies, two Duke Battlers): each has its number.
 
 What a message holds:
 
@@ -127,10 +145,8 @@ screen.
 ## What it does not reach yet
 
 - Words drawn as pictures: the battle's command panels (Party, COMBO, Cancel, LV1 attack), Magic / Trap, the title
-  and main menu's options, the HUD's labels; the endings' subtitles (`SUBTITLE.EMI`, which the loader puts in video
-  memory itself). The story's other captions drawn as pictures come with the official translations (above).
-- The enemies' names: they are kept with each enemy's data (0x116a000, 0x1fe1000), not in the text; the European
-  disc has them translated there.
+  and main menu's options, the HUD's labels. The story's captions drawn as pictures and the ending movies' subtitles
+  are in English unless the official translations are imported (above).
 - Text the port draws itself (the Video / Cheats / Warp / Items pages and their help lines) is English only.
 
 ## How it works
@@ -144,3 +160,8 @@ Names are the exception: `Get_name_str2` (0x167850: an item's, a weapon's, ..., 
 reads the common text's table itself. Its override lets the game make its copy and puts the translation's name in
 its place: the battle's lists (Ryu's skills, Nina's magic, the items) showed English under every translation
 before 0.2.5.
+
+The enemies' names are the start of their records (0x116a000 + n * 0xf8, 0x1fe1000 + n * 0xf8), which stay as they
+are. The three functions that show one are given the translation's instead (`bofdq::text::enemyName`): `Get_iname_str`
+(0x1682b0, the `{17 ..}` code), `Str_n_copy` (0x137360, the `{05 ..}` of a battle's notices) and `Winprint_str`
+(0x1375e0, the enemy panel, which prints the battle's own copy of the name: its unit has the record's number).

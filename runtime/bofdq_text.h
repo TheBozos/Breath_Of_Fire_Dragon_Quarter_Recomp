@@ -35,6 +35,14 @@ namespace bofdq::text
     // as a picture (the official translations' *.pictures, matched by the English pixels' CRC-32), else `source`.
     uint32_t picture(uint8_t *ram, uint32_t source, uint32_t size);
 
+    // A page (0..3) of the ending movies' subtitles in the language shown: 512 x 256 4-bit pixels, rows in order, the low
+    // half first (the official translations' *.pictures); nullptr: the game's English.
+    const std::vector<uint8_t> *subtitles(uint32_t page);
+
+    // An enemy's name (`english`, the start of its record: the enemies' at 0x116a000, the bosses' at 0x1fe1000; or a
+    // battle's copy of it, 0x7cf9c0) or its translation's; any other address as it is. With BOFDQ_TEXT_EXPORT, both tables are also written.
+    uint32_t enemyName(uint8_t *ram, uint32_t english);
+
     // The game's bytes as a translation file writes them, and back (bofdq_text.cpp: "\n", "{XX ..}" codes).
     std::string toText(const uint8_t *bytes, size_t size);
     std::vector<uint8_t> fromText(const std::string &text);

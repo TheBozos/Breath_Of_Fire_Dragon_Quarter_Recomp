@@ -729,6 +729,32 @@ namespace bofdq::menu
             std::memcpy(ram + strings, &end, 4);
         }
 
+        // Get_iname_str (0x1682b0): the name the text's {17 kind number} code and the lists show, by kind (a0: an item's,
+        // ..., an area's, an enemy's or a boss's record) and number (a1). An enemy's is the start of its record, given in
+        // the translation's language when it has it (bofdq_text.cpp: enemyName).
+        void getInameStr(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            Get_iname_str_0x1682b0(ram, ctx, rt);
+            if (!ctx->leaving)
+                ctx->r[2].ud[0] = bofdq::text::enemyName(ram, ctx->r[2].uw[0]);
+        }
+
+        // Winprint_str (0x1375e0): a string (t1) copied into a window's text. The enemy panel (Analyze, a Profile: profile_disp
+        // 0x17cc60) gives it the enemy's status in the battle, whose start is the name: the translation's instead.
+        void winprintStr(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            ctx->r[9].ud[0] = bofdq::text::enemyName(ram, ctx->r[9].uw[0]);
+            Winprint_str_0x1375e0(ram, ctx, rt);
+        }
+
+        // Str_n_copy (0x137360): a string (a2) copied into a message's slot ({05 n}). A battle's notices (btl_caution_disp,
+        // 0x1755d0: "Extra Turn for ...") give it an enemy's record for its name: the translation's instead.
+        void strNCopy(uint8_t *ram, R5900Context *ctx, Runtime *rt)
+        {
+            ctx->r[6].ud[0] = bofdq::text::enemyName(ram, ctx->r[6].uw[0]);
+            Str_n_copy_0x137360(ram, ctx, rt);
+        }
+
         // Sce_pixel_trans (0x226200): a picture's upload from RAM (a1 its pixels, a2 x a3 of them, t0 the format: 0x13
         // 8 bits, 0x14 4 bits). A caption drawn as a picture is uploaded in the translation's language when it has it
         // (bofdq_text.cpp: picture()): a1 points at the language's copy, the game's own left as it is.
@@ -1026,6 +1052,9 @@ namespace bofdq::menu
         r.registerFunction(0x147d20, messAdrsGet);      // Mess_adrs_get
         r.registerFunction(0x138f30, getFontWidth);     // Get_font_width
         r.registerFunction(0x167850, getNameStr2);      // Get_name_str2
+        r.registerFunction(0x1682b0, getInameStr);      // Get_iname_str
+        r.registerFunction(0x1375e0, winprintStr);      // Winprint_str
+        r.registerFunction(0x137360, strNCopy);         // Str_n_copy
         r.registerFunction(0x226200, scePixelTrans);    // Sce_pixel_trans
     }
 

@@ -12,6 +12,12 @@
 // highest offset: the same on every copy of the disc; the export notes the area it was first read in), "system",
 // "extra"; a message's key is its id in 4 hex digits.
 //
+// The enemies' names are not messages: each is the first 24 bytes of the enemy's record (0xf8 bytes; INIT.EMI's 97 at
+// 0x116a000 and the bosses' 40 at 0x1fe1000). The messages and lists ask Get_iname_str (0x1682b0) for its address, a
+// battle's notices copy it from the record into a message's slot (Str_n_copy, 0x137360), and the enemy panel (Analyze)
+// prints the battle's own copy (Winprint_str, 0x1375e0); the three functions' overrides (bofdq_menu.cpp) ask
+// enemyName(). A translation's files "enemies" and "bosses" hold them, by the record's number in 4 hex digits.
+//
 // The text: bytes 0x20-0x7a are the font's characters (Get_font_width has widths for those only); 0x01 is a line's
 // end; the other bytes below 0x20 are codes, some followed by parameters (any byte, a zero too: 0x11 x 0), e.g. 0x03 a
 // colour, 0x07 a speaker's settings, 0x13 a pause, 0x02 the next box. A file writes the line's end as "\n" and every
@@ -24,7 +30,9 @@
 // words), uploaded from RAM by Sce_pixel_trans (0x226200). The official translations bring each in their language
 // (tools/bofdq_text_pictures.py: official_<language>.pictures, the English picture's CRC-32 and the language's pixels
 // in the same layout); Sce_pixel_trans's override (bofdq_menu.cpp) asks picture() and uploads the language's copy, put
-// in the same spare RAM as the messages, after them. The game's own pictures stay as they are.
+// in the same spare RAM as the messages, after them. The game's own pictures stay as they are. The ending movies'
+// subtitles are pictures too, in video memory (bofdq_movie.cpp): their four pages come in the same file, under the
+// numbers kSubtitleKey + 0..3 in place of a CRC-32.
 #include "bofdq_text.h"
 
 #include "bofdq_cheats.h"
@@ -49,6 +57,19 @@ namespace bofdq::text
         constexpr uint32_t kFingerprint = 0x200;                     // a scene's first bytes, to see it change
         constexpr uint32_t kArena = 0x20000, kArenaEnd = 0xf0000;     // RAM nothing uses (zero in the field, battles)
         constexpr uint32_t kRam = 0x2000000, kLongest = 0x2000;
+        constexpr uint32_t kEnemyRecord = 0xf8, kEnemyNameSize = 24;
+        struct EnemyTable
+        {
+            uint32_t at, count;
+            const char *file;
+        };
+        constexpr EnemyTable kEnemyTables[] = {{0x116a000, 97, "enemies"}, {0x1fe1000, 40, "bosses"}};
+        // In a battle each enemy has a copy of its name, at the start of its status (Em_status_w, 0x118 bytes each); its
+        // unit (Bem_w) has the status' address at +0x16c and its record's number at +0x176, in the bosses' table when the
+        // battle is a boss's (Emdat_ptr_get, 0x1058b70).
+        constexpr uint32_t kStatus = 0x7cf9c0, kStatusSize = 0x118, kStatuses = 20, kUnits = 0x54f3a0, kUnitSize = 0x220,
+                           kUnitCount = 10, kUnitStatus = 0x16c, kUnitRecord = 0x176, kBossBattle = 0x550ee8;
+        constexpr uint32_t kSubtitleKey = 0x53554230, kSubtitlePages = 4, kSubtitleBytes = 512 * 256 / 2; // "SUB0"
 
         // The parameters after a code (the rest: none).
         int parameters(uint8_t code)
@@ -210,6 +231,7 @@ namespace bofdq::text
         };
         std::map<uint32_t, Picture> g_pictures; // the language shown's: the English picture's CRC-32 -> its copy
         std::set<uint32_t> g_pictureSizes;
+        const std::vector<uint8_t> *g_subtitles[kSubtitlePages] = {}; // the language shown's (nullptr: the English)
 
         void loadPictures(const std::vector<std::filesystem::path> &folders)
         {
@@ -556,6 +578,7 @@ namespace bofdq::text
         g_slots.clear();
         g_pictures.clear();
         g_pictureSizes.clear();
+        std::fill(std::begin(g_subtitles), std::end(g_subtitles), nullptr);
         g_on = false;
         g_language = wanted;
         if (keep && !g_settings.empty())
@@ -565,11 +588,21 @@ namespace bofdq::text
         // Each message its own place, in the files' and ids' order: the same place in every run (a save state made
         // with the translation holds the same text where the game's pointers are). Text the game keeps a pointer to
         // when the language changes stays as it was until the game asks for it again.
+        // (The enemies' names after the messages: these keep the places they had before the files held names.)
         uint32_t at = kArena;
         size_t placed = 0, left = 0;
-        for (const auto &[file, messages] : it->files)
-            for (const auto &[id, text] : messages)
+        const auto isNames = [](const std::string &file) {
+            return std::any_of(std::begin(kEnemyTables), std::end(kEnemyTables), [&](const EnemyTable &t) { return file == t.file; });
+        };
+        std::vector<const std::pair<const std::string, std::map<std::string, std::string>> *> files;
+        for (const bool names : {false, true})
+            for (const auto &f : it->files)
+                if (isNames(f.first) == names)
+                    files.push_back(&f);
+        for (const auto *f : files)
+            for (const auto &[id, text] : f->second)
             {
+                const std::string &file = f->first;
                 Slot slot;
                 slot.bytes = fromText(text);
                 const uint32_t size = (static_cast<uint32_t>(slot.bytes.size()) + 3u) & ~3u;
@@ -592,7 +625,10 @@ namespace bofdq::text
         for (const PictureFile &f : g_pictureFiles)
             if (f.language == wanted)
                 for (const auto &[crc, bytes] : f.pictures)
-                    chosen[crc] = &bytes;
+                    if (crc >= kSubtitleKey && crc < kSubtitleKey + kSubtitlePages && bytes.size() == kSubtitleBytes)
+                        g_subtitles[crc - kSubtitleKey] = &bytes;
+                    else
+                        chosen[crc] = &bytes;
         size_t shown = 0;
         for (const auto &[crc, bytes] : chosen)
         {
@@ -609,6 +645,22 @@ namespace bofdq::text
         return true;
     }
 
+    namespace
+    {
+        // A message's translation, put at its place in RAM: its address, or `english` when the language has none.
+        uint32_t placed(uint8_t *ram, const Key &key, uint32_t english)
+        {
+            const auto file = g_slots.find(key.file);
+            if (file == g_slots.end())
+                return english;
+            const auto slot = file->second.find(key.id);
+            if (slot == file->second.end())
+                return english;
+            std::memcpy(ram + slot->second.at, slot->second.bytes.data(), slot->second.bytes.size());
+            return slot->second.at;
+        }
+    } // namespace
+
     uint32_t translate(uint8_t *ram, uint16_t id, uint32_t english)
     {
         if (!g_on && g_export.empty())
@@ -624,17 +676,52 @@ namespace bofdq::text
             if (!g_changed.empty())
                 writeExport();
         }
-        if (!g_on)
-            return english;
-        const auto file = g_slots.find(key.file);
-        if (file == g_slots.end())
-            return english;
-        const auto slot = file->second.find(key.id);
-        if (slot == file->second.end())
-            return english;
-        std::memcpy(ram + slot->second.at, slot->second.bytes.data(), slot->second.bytes.size());
-        return slot->second.at;
+        return g_on ? placed(ram, key, english) : english;
     }
+
+    uint32_t enemyName(uint8_t *ram, uint32_t english)
+    {
+        if (!g_on && g_export.empty())
+            return english;
+        uint32_t source = english & 0x1ffffffu;
+        if (const uint32_t of = source - kStatus; of < kStatuses * kStatusSize && of % kStatusSize == 0)
+            for (uint32_t i = 0; i < kUnitCount; ++i)
+            {
+                const uint8_t *unit = ram + kUnits + i * kUnitSize;
+                uint32_t status;
+                std::memcpy(&status, unit + kUnitStatus, 4);
+                if ((status & 0x1ffffffu) != source)
+                    continue;
+                const EnemyTable &t = kEnemyTables[ram[kBossBattle] != 0 ? 1 : 0];
+                const uint32_t record = t.at + unit[kUnitRecord] * kEnemyRecord;
+                // (Only while the copy is that record's name: a unit left from an earlier battle names nothing.)
+                if (unit[kUnitRecord] < t.count && std::memcmp(ram + record, ram + source, kEnemyNameSize) == 0)
+                {
+                    source = record;
+                    break;
+                }
+            }
+        for (const EnemyTable &t : kEnemyTables)
+        {
+            const uint32_t from = source - t.at;
+            if (from >= t.count * kEnemyRecord || from % kEnemyRecord != 0)
+                continue;
+            if (!g_export.empty() && g_dumped.insert(t.file).second)
+            {
+                for (uint32_t i = 0; i < t.count; ++i)
+                {
+                    const char *name = reinterpret_cast<const char *>(ram + t.at + i * kEnemyRecord);
+                    const size_t n = std::find(name, name + kEnemyNameSize, '\0') - name;
+                    record(t.file, hex4(i), toText(reinterpret_cast<const uint8_t *>(name), n));
+                }
+                writeExport();
+            }
+            return placed(ram, {t.file, hex4(from / kEnemyRecord)}, english);
+        }
+        return english;
+    }
+
+    const std::vector<uint8_t> *subtitles(uint32_t page) { return page < kSubtitlePages ? g_subtitles[page] : nullptr; }
 
     uint32_t picture(uint8_t *ram, uint32_t source, uint32_t size)
     {
