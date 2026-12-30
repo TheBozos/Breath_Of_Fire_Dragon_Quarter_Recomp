@@ -1,0 +1,11 @@
+{
+  "name": "Breath_Of_Fire_Dragon_Quarter_Recomp",
+  "title": "Breath of Fire: Dragon Quarter",
+  "launcher": "dragon-quarter-launcher",
+  "play": "game/play_bofdq.sh",
+  "icon": "source/launcher/bofdq.ico",
+  "tool": {
+    "version": "0.7.120",
+    "sha256": "5f2274bbb25c04ee7ec40d34871c5d8e2bcbcb5715b4407588b9a377ddc0962a"
+  }
+}

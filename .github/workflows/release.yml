@@ -3,7 +3,8 @@
 #
 # The linux job makes Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-linux.tar.gz (folder Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo: the Linux launcher, the code,
 # the libraries' sources and the kit's FFmpeg built for Linux; make_release.py --linux) on the oldest supported Ubuntu,
-# so the launcher runs on older glibc. Then the build job makes the Windows zip and attaches both to the draft.
+# so the launcher runs on older glibc, and from it the AppImage, which brings its compiler (BozoEngine's tools/appimage, of
+# the release tools/appimage.json names). Then the build job makes the Windows zip and attaches them all to the draft.
 name: Release
 
 on:
@@ -114,13 +115,89 @@ jobs:
           grep -q "^version $VERSION$" "$t/self-check.txt"
           readelf -d "$app/dragon-quarter-launcher" | grep NEEDED
 
-      - name: Keep the archive (the run's artifact; the build job attaches it to the draft)
+      # The same release with its own compiler, for systems that cannot install one (the Steam Deck).
+      - name: BozoEngine's AppImage tool, of the release tools/appimage.json names
+        run: |
+          set -eu
+          read -r version sha256 <<< "$(python -c 'import json; t = json.load(open("tools/appimage.json"))["tool"]; print(t["version"], t["sha256"])')"
+          mkdir -p "$WORK/engine"
+          curl -fsSL --retry 3 -o "$WORK/engine.tar.gz" \
+            "https://github.com/TheBozos/BozoEngine/releases/download/v$version/BozoEngine-$version.tar.gz"
+          echo "$sha256  $WORK/engine.tar.gz" | sha256sum -c -
+          tar xzf "$WORK/engine.tar.gz" -C "$WORK/engine" --strip-components=1
+          sudo apt-get install -y -q squashfs-tools
+          echo "TOOLSET=$(cat "$WORK"/engine/tools/appimage/{packages.lock,toolset.sh,sources.lock} | sha256sum | cut -c1-20)" >> "$GITHUB_ENV"
+
+      - name: Cache the AppImage's compiler set
+        uses: actions/cache@v4
+        with:
+          path: /var/tmp/bozo-appimage
+          key: bofdq-appimage-toolset-${{ env.TOOLSET }}
+
+      - name: Make the AppImage
+        run: |
+          set -eu
+          rel="$WORK/release"
+          name="Breath_Of_Fire_Dragon_Quarter_Recomp-$VERSION-x86_64.AppImage"
+          bash "$WORK/engine/tools/appimage/toolset.sh" /var/tmp/bozo-appimage
+          # git.kernel.org gives an empty file for this source (2026-12-30): Debian's copy, the same bytes, goes first in
+          # the tool's cache. The tool checks it against its sources.lock, and downloads it itself when it is not that file.
+          sources=/var/tmp/bozo-appimage/downloads/sources
+          mkdir -p "$sources"
+          [ -s "$sources/keyutils-1.6.3.tar.gz" ] || curl -fsSL --retry 3 -o "$sources/keyutils-1.6.3.tar.gz" \
+            https://deb.debian.org/debian/pool/main/k/keyutils/keyutils_1.6.3.orig.tar.gz || true
+          python "$WORK/engine/tools/appimage/appimage.py" --port tools/appimage.json --toolset /var/tmp/bozo-appimage \
+            --release "$rel/Breath_Of_Fire_Dragon_Quarter_Recomp-$VERSION-linux.tar.gz" --out "$rel" --sources
+          (cd "$rel" && sha256sum -c "$name.sha256" "$name-sources.tar.sha256")
+          t="$WORK/smoke/App Jérôme"
+          rm -rf "$t" && mkdir -p "$t/user"
+          cp "$rel/$name" "$t/"
+          export PS2X_USER_DIR="$t/user" APPIMAGE_EXTRACT_AND_RUN=1
+          "$t/$name" --version
+          "$t/$name" --self-check "$WORK/smoke/Jérôme Games/not_a_disc.iso" --report "$t/self-check.txt" || {
+            cat "$t/self-check.txt"; echo "::error::the AppImage's self-check failed"; exit 1; }
+          grep -q "^version $VERSION$" "$t/self-check.txt"
+          # Its compiler, from the unpacked folder and with nothing of the system's: C++, the libraries SDL reads, the
+          # kit's FFmpeg (made on this runner, a newer glibc than the kit's), a program that runs.
+          kit="$t/Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo/kit"
+          tools="$kit/toolchain"
+          mkdir "$t/probe"
+          cat > "$t/probe/p.cpp" <<'EOF'
+          #include <X11/Xlib.h>
+          #include <iostream>
+          extern "C" {
+          #include <libavcodec/avcodec.h>
+          }
+          int main() {
+              std::cout << "compiled " << __VERSION__ << std::endl;
+              return !(avcodec_find_decoder(AV_CODEC_ID_IPU) && avcodec_find_decoder(AV_CODEC_ID_MPEG2VIDEO));
+          }
+          EOF
+          cat > "$t/probe/CMakeLists.txt" <<'EOF'
+          cmake_minimum_required(VERSION 3.21)
+          project(p CXX)
+          find_package(PkgConfig REQUIRED)
+          pkg_check_modules(P REQUIRED x11 wayland-client egl libpipewire-0.3)
+          add_executable(p p.cpp)
+          target_include_directories(p PRIVATE "${KIT}/ffmpeg/include")
+          target_link_libraries(p PRIVATE "${KIT}/ffmpeg/lib/libavcodec.a" "${KIT}/ffmpeg/lib/libavutil.a")
+          EOF
+          env -i PATH="$tools/bin" HOME="$t" "$tools/bin/cmake" -S "$t/probe" -B "$t/probe/b" -G Ninja -DKIT="$kit" \
+            -DCMAKE_TOOLCHAIN_FILE="$tools/bozo_toolchain.cmake" -DCMAKE_MAKE_PROGRAM="$tools/bin/ninja"
+          env -i PATH="$tools/bin" HOME="$t" "$tools/bin/cmake" --build "$t/probe/b"
+          "$t/probe/b/p"
+
+      - name: Keep the archives (the run's artifact; the build job attaches them to the draft)
         uses: actions/upload-artifact@v4
         with:
           name: Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-linux
           path: |
             ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-linux.tar.gz
             ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-linux.tar.gz.sha256
+            ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-x86_64.AppImage
+            ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-x86_64.AppImage.sha256
+            ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-x86_64.AppImage-sources.tar
+            ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-x86_64.AppImage-sources.tar.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -279,6 +356,8 @@ jobs:
             ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-bozo-sources.zip.sha256
             ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-linux.tar.gz
             ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-linux.tar.gz.sha256
+            ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-x86_64.AppImage
+            ${{ runner.temp }}/bofdq/release/Breath_Of_Fire_Dragon_Quarter_Recomp-${{ env.VERSION }}-x86_64.AppImage.sha256
             ${{ runner.temp }}/bofdq/release/RELEASE_NOTES.md
           if-no-files-found: error
           retention-days: 14

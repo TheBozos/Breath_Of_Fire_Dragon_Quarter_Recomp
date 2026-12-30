@@ -7,7 +7,8 @@
 //   Dragon Quarter Launcher.exe (dragon-quarter-launcher on Linux)
 //   source\   the Breath_Of_Fire_Dragon_Quarter_Recomp code (tools\bofdq_build.py, BozoEngine\...)
 //   kit\      the build kit (kit\python\python.exe, the compiler...); on Linux kit_manifest.json, deps\
-//             and ffmpeg\ only, the system's python3 and compiler doing the rest
+//             and ffmpeg\ only, the system's python3 and compiler doing the rest, unless the release came as an
+//             AppImage (kit\toolchain\)
 //   build\    bofdq_build's work folder (made here)
 //   game\     the game folder the build stages (made here): bofdq.exe (bofdq on Linux), bofdq.elf (the prepared ELF), disc.iso
 // The player's settings: launcher.ini in the runner's user folder (%APPDATA%\Breath_Of_Fire_Dragon_Quarter_Recomp,
@@ -447,7 +448,9 @@ struct App
 #ifdef _WIN32
         p.python = plat::str(r / L"kit" / L"python" / L"python.exe");
 #else
-        p.python = plat::findProgram("python3");
+        p.python = plat::str(r / L"kit" / L"toolchain" / L"bin" / L"python3"); // the AppImage's kit has all the build needs
+        if (!exists(p.python))
+            p.python = plat::findProgram("python3");
 #endif
         p.script = plat::str(r / L"source" / L"tools" / L"bofdq_build.py");
         p.buildOut = plat::str(r / L"build");

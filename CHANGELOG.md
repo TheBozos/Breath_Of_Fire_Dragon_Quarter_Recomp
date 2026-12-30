@@ -4,6 +4,12 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+### Added
+- **An AppImage for the Steam Deck** and other Linux systems, `Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-x86_64.AppImage`: the Linux version with the compiler and everything else the build needs inside, so nothing has to be installed. It unpacks beside itself once, then opens the launcher; with `--play` it starts the game, for Steam's Gaming Mode (issue 12). After SylphiaWindy's AppImage of VP2S.
+
+### Changed
+- On SteamOS, the Linux download now points to the AppImage when the build's packages are missing.
+
 ## [0.2.10] - 2026-12-27
 
 ### Added

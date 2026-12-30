@@ -69,13 +69,18 @@ sudo apt install build-essential cmake ninja-build pkg-config python3 libx11-dev
   libegl-dev libgl-dev libpipewire-0.3-dev libpulse-dev libasound2-dev libudev-dev
 ```
 
-On Fedora, Arch or openSUSE, **Prepare the game** names the packages when one is missing. On a Steam Deck (SteamOS),
-whose packages come without their development files, build and play inside a distrobox container
-(`distrobox create -n bofdq -i archlinux:latest`, `distrobox enter bofdq`, then the Arch packages there): **Prepare
-the game** says so too. Then `tar xzf` it anywhere
-with about 10 GB free, run `Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo/dragon-quarter-launcher`, select your disc
+On Fedora, Arch or openSUSE, **Prepare the game** names the packages when one is missing. Then `tar xzf` it anywhere with
+about 10 GB free, run `Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo/dragon-quarter-launcher`, select your disc
 image, **Prepare the game** and **Play**. Saves and settings are in `~/.local/share/bofdq-recomp`; the Update button
 installs the next Linux release.
+
+**Steam Deck, or Linux without installing packages.** Download
+`Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-x86_64.AppImage` instead: the same Linux version with the compiler and
+everything else the build needs inside. Put it in a folder with about 10 GB free (on a Steam Deck, in Desktop Mode),
+make it executable (`chmod +x`, or its Properties) and open it: it unpacks
+`Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo/` beside itself, once, and starts the launcher. For Gaming Mode, add the
+AppImage to Steam as a non-Steam game with `--play` as its launch options. It has not been tried on a real Steam Deck
+yet.
 
 ## Screenshots
 
@@ -349,6 +354,8 @@ See [docs/RECOMP_NOTES.md](docs/RECOMP_NOTES.md) for how the port is made and wh
 
 Made by The Bozos (boubou666, Arzaroth) on [BozoEngine](https://github.com/TheBozos/BozoEngine). *Breath of Fire: Dragon Quarter* belongs to its
 publisher and developer; this project contains none of their files.
+
+The AppImage follows SylphiaWindy's AppImage of VP2S_Recomp (MIT), through BozoEngine's `tools/appimage`.
 
 ## License
 

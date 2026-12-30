@@ -18,7 +18,8 @@ without building.
 The Linux release's kit has deps/ (the libraries' sources) and ffmpeg/ (the same minimal static FFmpeg as Windows')
 only: the compiler, CMake, Ninja and Python are the system's. On Linux the build first checks for GCC, CMake, Ninja,
 pkg-config and the X11 or Wayland, OpenGL and audio development files, and names the packages to install
-(ERROR verify) when one is missing. PROGRESS/PERCENT/SKIP/DONE/ERROR/RESULT lines use the same launcher protocol as TMB;
+(ERROR verify) when one is missing. The AppImage's kit has the compiler and all of these too (toolchain/: BozoEngine's
+tools/appimage), and then nothing of the system's is used. PROGRESS/PERCENT/SKIP/DONE/ERROR/RESULT lines use the same launcher protocol as TMB;
 --progress-lines adds RecompLauncher's "progress <0 to 1> <text>" (recomplauncher.json at the repo's top).
 """
 import argparse
@@ -250,7 +251,18 @@ def runtime_dlls(exe, search_dirs):
 
 # ---- the build ----
 
+def use_linux_kit(env):
+    """The compiler set an AppImage brings (kit/toolchain) finds its own headers and libraries: none of the player's
+    settings may point it at others."""
+    for name in ('CC', 'CXX', 'CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS', 'CPATH', 'C_INCLUDE_PATH', 'CPLUS_INCLUDE_PATH',
+                 'LIBRARY_PATH', 'LD_LIBRARY_PATH', 'LD_PRELOAD', 'GCC_EXEC_PREFIX', 'COMPILER_PATH', 'PKG_CONFIG_PATH',
+                 'PKG_CONFIG_LIBDIR', 'PKG_CONFIG_SYSROOT_DIR', 'CMAKE_PREFIX_PATH', 'CMAKE_TOOLCHAIN_FILE', 'CMAKE_GENERATOR'):
+        env.pop(name, None)
+
+
 class Build:
+    linux_kit = None  # the AppImage's compiler set (kit/toolchain)
+
     def __init__(self, args):
         self.args = args
         self.out = os.path.abspath(args.out)
@@ -274,7 +286,11 @@ class Build:
         self.kit = find_kit(args)
         self.ffmpeg_root = None
         if self.kit:
-            # The kit's parts unless the command line names others. A Linux kit has no compiler (ucrt64/).
+            # The kit's parts unless the command line names others. A Linux kit has no compiler, the AppImage's has one.
+            bundled = os.path.join(self.kit, 'toolchain')
+            if os.name != 'nt' and not args.toolchain and os.path.isfile(os.path.join(bundled, LINUX_KIT_CMAKE)):
+                self.linux_kit = args.toolchain = bundled
+                use_linux_kit(self.env)
             if os.path.isdir(os.path.join(self.kit, 'ucrt64')):
                 args.toolchain = args.toolchain or os.path.join(self.kit, 'ucrt64')
             args.fetch_cache = args.fetch_cache or os.path.join(self.kit, 'deps')
@@ -624,6 +640,8 @@ class Build:
             # The configuration's own flags without -g: the same code (GCC's -g never changes it).
             flags = {'RelWithDebInfo': '-O2 -DNDEBUG', 'Debug': '-O0'}[self.args.build_type]
             cmd += ['-DCMAKE_%s_FLAGS_%s=%s' % (lang, self.args.build_type.upper(), flags) for lang in ('C', 'CXX')]
+        if self.linux_kit:
+            cmd.append('-DCMAKE_TOOLCHAIN_FILE=' + os.path.join(self.linux_kit, LINUX_KIT_CMAKE))
         if self.ffmpeg_root:
             cmd.append('-DBOFDQ_FFMPEG_ROOT=' + fwd(self.ffmpeg_root))
         else:
@@ -768,7 +786,7 @@ class Build:
 
     def main(self):
         if os.name != 'nt':
-            missing = linux_missing(self.args.toolchain)
+            missing = [] if self.linux_kit else linux_missing(self.args.toolchain)
             if missing:
                 emit('ERROR', 'verify', linux_missing_message(missing))
                 return 1
@@ -837,6 +855,7 @@ def find_kit(args):
     return None
 
 
+LINUX_KIT_CMAKE = 'bozo_toolchain.cmake'  # in the AppImage's kit/toolchain (BozoEngine's tools/appimage)
 # What the Linux build needs from the system (the kit brings the libraries' sources and FFmpeg): the tools, and the
 # development files SDL3 needs for a window, OpenGL and sound.
 LINUX_TOOLS = ('gcc', 'g++', 'cmake', 'ninja', 'pkg-config')
@@ -863,11 +882,10 @@ LINUX_PACKAGES = {
 
 # SteamOS (the Steam Deck) is Arch underneath, but its packages come without their development files (headers,
 # pkg-config files), its system is read-only and an update puts it back: pacman there cannot give the build what it
-# needs. A distrobox container (part of SteamOS since 3.5) is an ordinary Arch where it can (issue 12).
-STEAMOS_STEPS = ('On SteamOS (Steam Deck) the system\'s packages come without their development files, so build in a '
-                 'distrobox container instead: distrobox create -n bofdq -i archlinux:latest, then distrobox enter '
-                 'bofdq, install them there with: %s, and start dragon-quarter-launcher from inside the container to '
-                 'prepare and to play.')
+# needs. The release's AppImage brings it all (issue 12).
+STEAMOS_STEPS = ('On SteamOS (Steam Deck) they cannot be installed: use this release\'s AppImage instead '
+                 '(Breath_Of_Fire_Dragon_Quarter_Recomp-<version>-x86_64.AppImage, on the page this download came from). '
+                 'It brings everything the build needs; put it beside this folder and it goes on from here.')
 
 
 def linux_family(os_release='/etc/os-release'):
@@ -909,9 +927,7 @@ def linux_missing(toolchain=None):
 def linux_missing_message(missing):
     family = linux_family()
     if family == 'steamos':
-        # -Syu: a new container's package lists may not be there yet.
-        install = LINUX_PACKAGES['arch'].replace('pacman -S ', 'pacman -Syu ', 1)
-        return 'the build needs %s. %s' % (', '.join(missing), STEAMOS_STEPS % install)
+        return 'the build needs %s. %s' % (', '.join(missing), STEAMOS_STEPS)
     install = LINUX_PACKAGES.get(family)
     return ('the build needs %s. %s' % (', '.join(missing),
             'Install them with: %s' % install if install else

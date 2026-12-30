@@ -26,6 +26,10 @@
    `sha256sum -c`. On Linux (WSL or Docker is enough), extract it, prepare from the disc through
    `dragon-quarter-launcher --selftest` or `python3 source/tools/bofdq_build.py`, and play. A headless boot
    (`game/bofdq --headless --frames 6000 --dump-ram FILE`) gives the same RAM as the Windows build's.
+   The AppImage (`-x86_64.AppImage`, from the same job: BozoEngine's `tools/appimage`, of the release
+   `tools/appimage.json` names) on a system without a compiler: it unpacks, prepares from the disc and plays; `--play`; a
+   newer one updates the folder and keeps the game. Its `-sources.tar` goes on the same release (GCC and glibc are GPL
+   and LGPL).
    Publish after the player checks pass. Download the published artifacts, verify hashes and install outside the checkout.
 9. Confirm installed launcher `--version`, `source/release.ini`, game `built_from.ini` and release version agree.
    Record checked routes and remaining acceptance limits; do not claim a full story playthrough from smoke tests.
