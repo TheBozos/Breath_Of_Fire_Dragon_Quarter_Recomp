@@ -4,6 +4,8 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-30
+
 ### Fixed
 - **RecompLauncher and the AppImage.** RecompLauncher found no game in the AppImage and could not set it up: it now can, with the AppImage's own compiler, so nothing has to be installed on a Steam Deck.
 
