@@ -420,6 +420,21 @@ class LinuxBuildTests(unittest.TestCase):
         self.assertIn("'%s'" % port['play'].split('/')[1], (root / 'tools' / 'bofdq_build.py').read_text(encoding='utf-8'))
         self.assertTrue((root / port['icon'].split('/', 1)[1]).is_file())
 
+    def test_the_recomplauncher_check_starts_the_linux_prepare_step(self):
+        import check_recomplauncher
+        with tempfile.TemporaryDirectory() as folder:
+            app = Path(folder)
+            (app / 'recomplauncher.json').write_bytes((Path(bofdq_build.ROOT) / 'recomplauncher.json').read_bytes())
+            with self.assertRaises(SystemExit):  # no program of prepare's in the folder
+                check_recomplauncher.prepare_command(str(app), 'no.iso')
+            (app / 'kit' / 'python').mkdir(parents=True)
+            (app / 'kit' / 'python' / 'python.exe').write_bytes(b'')
+            (app / 'kit' / 'python3').write_bytes(b'')
+            command = check_recomplauncher.prepare_command(str(app), 'no.iso')
+        self.assertEqual(Path(command[0]), app / 'kit' / 'python3')
+        self.assertIn('--disc=no.iso', command)
+        self.assertNotIn('{', ''.join(command))
+
     def test_the_linux_ffmpeg_is_configured_as_the_windows_one(self):
         win, linux = make_build_kit.FFMPEG_CONFIGURE, make_build_kit.FFMPEG_CONFIGURE_LINUX
         self.assertEqual(set(win) - set(linux), {'--target-os=mingw32', '--windres=windres', '--enable-w32threads'})

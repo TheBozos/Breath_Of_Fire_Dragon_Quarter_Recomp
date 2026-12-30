@@ -140,12 +140,6 @@ jobs:
           rel="$WORK/release"
           name="Breath_Of_Fire_Dragon_Quarter_Recomp-$VERSION-x86_64.AppImage"
           bash "$WORK/engine/tools/appimage/toolset.sh" /var/tmp/bozo-appimage
-          # git.kernel.org gives an empty file for this source (2026-12-30): Debian's copy, the same bytes, goes first in
-          # the tool's cache. The tool checks it against its sources.lock, and downloads it itself when it is not that file.
-          sources=/var/tmp/bozo-appimage/downloads/sources
-          mkdir -p "$sources"
-          [ -s "$sources/keyutils-1.6.3.tar.gz" ] || curl -fsSL --retry 3 -o "$sources/keyutils-1.6.3.tar.gz" \
-            https://deb.debian.org/debian/pool/main/k/keyutils/keyutils_1.6.3.orig.tar.gz || true
           python "$WORK/engine/tools/appimage/appimage.py" --port tools/appimage.json --toolset /var/tmp/bozo-appimage \
             --release "$rel/Breath_Of_Fire_Dragon_Quarter_Recomp-$VERSION-linux.tar.gz" --out "$rel" --sources
           (cd "$rel" && sha256sum -c "$name.sha256" "$name-sources.tar.sha256")
@@ -157,6 +151,12 @@ jobs:
           "$t/$name" --self-check "$WORK/smoke/Jérôme Games/not_a_disc.iso" --report "$t/self-check.txt" || {
             cat "$t/self-check.txt"; echo "::error::the AppImage's self-check failed"; exit 1; }
           grep -q "^version $VERSION$" "$t/self-check.txt"
+          # As RecompLauncher takes it: unpacked, never run, and the recomplauncher.json at its top followed there.
+          r="$WORK/smoke/Recomp Jérôme"
+          rm -rf "$r" && mkdir -p "$r"
+          (cd "$r" && "$t/$name" --appimage-extract > /dev/null && mv squashfs-root dragon-quarter)
+          (cd /tmp && env -u APPIMAGE -u APPIMAGE_EXTRACT_AND_RUN "$r/dragon-quarter/AppRun" --version)
+          python tools/check_recomplauncher.py "$r/dragon-quarter" "$WORK/smoke/Jérôme Games/not_a_disc.iso"
           # Its compiler, from the unpacked folder and with nothing of the system's: C++, the libraries SDL reads, the
           # kit's FFmpeg (made on this runner, a newer glibc than the kit's), a program that runs.
           kit="$t/Breath_Of_Fire_Dragon_Quarter_Recomp_Bozo/kit"

@@ -5,7 +5,7 @@
   "play": "game/play_bofdq.sh",
   "icon": "source/launcher/bofdq.ico",
   "tool": {
-    "version": "0.7.120",
-    "sha256": "5f2274bbb25c04ee7ec40d34871c5d8e2bcbcb5715b4407588b9a377ddc0962a"
+    "version": "0.7.124",
+    "sha256": "b18f28aede0a9ee7bf3bb351c2dc2c46b819092680ea02f164aeb1bc06de87c6"
   }
 }
