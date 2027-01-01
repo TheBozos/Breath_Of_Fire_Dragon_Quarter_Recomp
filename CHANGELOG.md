@@ -4,6 +4,14 @@ All notable changes for players. The format follows [Keep a Changelog](https://k
 
 ## [Unreleased]
 
+## [0.2.13] - 2027-01-01
+
+### Changed
+- **Much faster on modest PCs and handhelds.** The game now draws on two processor cores instead of one and does far less work for each frame: the opening's town, one of its heaviest places, takes about a third of the time it did. The picture is the same. This comes from a Steam Deck player's report; we have no Deck to test on, so please tell us how it runs.
+
+### Fixed
+- **Stuttering music when the game slows down.** When frames come late, the music now keeps its pace, with far fewer gaps.
+
 ## [0.2.12] - 2026-12-30
 
 ### Fixed
