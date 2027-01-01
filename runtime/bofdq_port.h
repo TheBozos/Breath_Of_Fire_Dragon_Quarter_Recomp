@@ -26,4 +26,5 @@ namespace bofdq::motion
 {
     // A motion change that interrupts another's fade fades from the pose on screen (runtime/bofdq_motion.cpp).
     void install(bozo::port::Registry &registry);
+    void frame(); // a game frame ended
 } // namespace bofdq::motion

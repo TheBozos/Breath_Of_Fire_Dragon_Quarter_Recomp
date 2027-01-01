@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <type_traits>
 #include <vector>
 
 namespace bofdq::vu1
@@ -124,14 +125,12 @@ namespace bofdq::vu1
                 if (!nreg)
                     nreg = 16;
                 const uint32_t qwords = flg == 0 ? nloop * nreg : flg == 1 ? (nloop * nreg + 1) / 2 : nloop;
-                g_sink(1, tag);
-                at = (at + 1) & 0x3ffu;
-                for (uint32_t k = 0; k < qwords; ++k)
+                for (uint32_t left = qwords + 1; left;) // (the tag and its data, in runs up to VU1 memory's end)
                 {
-                    uint64_t q[2];
-                    std::memcpy(q, io.mem + at * 16u, 16);
-                    g_sink(1, q);
-                    at = (at + 1) & 0x3ffu;
+                    const uint32_t run = std::min(left, 0x400u - at);
+                    g_sink(io.mem + at * 16u, run);
+                    at = (at + run) & 0x3ffu;
+                    left -= run;
                 }
                 if ((tag[0] >> 15) & 1) // EOP
                     break;
@@ -164,6 +163,28 @@ namespace bofdq::vu1
             g_ctx.vi[0] = 0;
             g_ctx.vu0_vf[0].u[0] = g_ctx.vu0_vf[0].u[1] = g_ctx.vu0_vf[0].u[2] = 0;
             g_ctx.vu0_vf[0].u[3] = 0x3F800000u;
+        }
+
+        // An UNPACK with no mask and no mode, a skipping write (CL >= WL): vectors of `Fields` values of a type, widened
+        // to 32 bits, the fields not given repeated as the general path does (S: one value in all four).
+        template <typename T, uint32_t Fields>
+        void unpackPlain(const uint32_t *data, uint32_t addr, uint32_t n, uint32_t cl, uint32_t wl)
+        {
+            const uint8_t *from = reinterpret_cast<const uint8_t *>(data);
+            uint32_t block = addr, cycle = 0;
+            for (uint32_t k = 0; k < n; ++k, from += Fields * sizeof(T))
+            {
+                T v[Fields];
+                std::memcpy(v, from, sizeof v);
+                const auto wide = [](T x) { return static_cast<int>(static_cast<std::conditional_t<std::is_signed_v<T>, int32_t, uint32_t>>(x)); };
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(g_vu.mem.data() + ((block + cycle) & 0x3ffu) * 16u),
+                                 _mm_set_epi32(wide(v[3 % Fields]), wide(v[2 % Fields]), wide(v[1 % Fields]), wide(v[0])));
+                if (++cycle == wl)
+                {
+                    cycle = 0;
+                    block += cl;
+                }
+            }
         }
 
         // UNPACK (cmd 0x60..0x7f): num vectors written from the data at w[i], CYCLE's skipping / filling write, MODE,
@@ -213,36 +234,23 @@ namespace bofdq::vu1
             }
             if (vl != 3 && !masked && g_vu.mode == 0 && wl <= cl && used <= words)
             {
-                const uint8_t *bytes = reinterpret_cast<const uint8_t *>(data);
-                uint32_t block = 0, cycle = 0; // (k / wl, k % wl)
-                for (uint32_t k = 0; k < n; ++k)
+                const auto run = [&](auto type, auto count) { unpackPlain<decltype(type), decltype(count)::value>(data, addr, n, cl, wl); };
+                const auto byFields = [&](auto type)
                 {
-                    const uint32_t qword = addr + block * cl + cycle;
-                    if (++cycle == wl)
+                    switch (vn)
                     {
-                        cycle = 0;
-                        ++block;
+                    case 0: run(type, std::integral_constant<uint32_t, 1>{}); break;
+                    case 1: run(type, std::integral_constant<uint32_t, 2>{}); break;
+                    case 2: run(type, std::integral_constant<uint32_t, 3>{}); break;
+                    default: run(type, std::integral_constant<uint32_t, 4>{}); break;
                     }
-                    const size_t first = static_cast<size_t>(k) * fields;
-                    uint32_t out[4];
-                    for (uint32_t f = 0; f < 4; ++f)
-                    {
-                        const size_t at = first + (vn == 0 ? 0u : f <= vn ? f : f % fields);
-                        uint32_t v;
-                        if (vl == 0)
-                            std::memcpy(&v, bytes + at * 4, 4);
-                        else if (vl == 1)
-                        {
-                            uint16_t h;
-                            std::memcpy(&h, bytes + at * 2, 2);
-                            v = usn ? h : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int16_t>(h)));
-                        }
-                        else
-                            v = usn ? bytes[at] : static_cast<uint32_t>(static_cast<int32_t>(static_cast<int8_t>(bytes[at])));
-                        out[f] = v;
-                    }
-                    std::memcpy(g_vu.mem.data() + (qword & 0x3ffu) * 16u, out, 16);
-                }
+                };
+                if (vl == 0)
+                    byFields(uint32_t{});
+                else if (vl == 1)
+                    usn ? byFields(uint16_t{}) : byFields(int16_t{});
+                else
+                    usn ? byFields(uint8_t{}) : byFields(int8_t{});
                 return used;
             }
             uint32_t vector = 0;

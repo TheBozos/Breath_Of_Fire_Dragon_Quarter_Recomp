@@ -280,6 +280,75 @@ def translate(mem, entries):
     return pairs
 
 
+def flag_writers(pairs, entries):
+    """The MAC flags are read only by FMAND / FMEQ, as they were after the pair 4 cycles back (a pair a cycle). Walking
+    back from the reads over every way there: the pairs whose flags may be the ones read (they need the exact,
+    flag-setting arithmetic; the rest take the fast path), and the pairs 4 back (the only ones to note the flags).
+    A way that gets to the program's start without such a pair sees another program's flags: refused (none does)."""
+    sets = re.compile(r"\b(add|sub|mul|madd|msub|opmula|opmsub)\(ctx, ")
+    before = {pc: set() for pc in pairs}
+    returns = {pc + 16 for pc, p in pairs.items() if getattr(p, "returns", False)}  # (where a JR goes: vi1, set by BAL)
+    for pc, p in pairs.items():
+        if pc - 8 in pairs and pairs[pc - 8].end:
+            continue  # the program's last pair
+        turn = pairs[pc - 8].branch if pc - 8 in pairs else None  # this pair is its delay slot
+        after = set() if turn and turn[0] == "true" else {pc + 8}
+        if turn:
+            after |= returns if isinstance(turn[1], str) else {turn[1]}
+        for to in after & set(pairs):
+            before[to].add(pc)
+    exact, seen = set(), set()
+    for read in (pc for pc, p in pairs.items() if p.reads_mac):
+        at = {read}
+        for _ in range(4):
+            if at & set(entries):
+                raise ValueError(f"pair 0x{read:x} reads the MAC flags of before the program's start")
+            at = set().union(*(before[pc] for pc in at))
+        seen |= at
+        todo, done = list(at), set()
+        while todo:
+            pc = todo.pop()
+            if pc in done:
+                continue
+            done.add(pc)
+            if any(sets.search(b) for b in pairs[pc].ubody):
+                exact.add(pc)
+            elif pc in entries:
+                raise ValueError(f"pair 0x{read:x} reads the MAC flags of before the program's start")
+            else:
+                todo += before[pc]
+    return exact, seen
+
+
+def in_locals(body):
+    """The program's statements with VU1's registers in locals (bofdq_vu1.h, Reg): (lines, those that read them from the
+    context, those that write them back)."""
+    text = "\n".join(body)
+    text = re.sub(r"for \(int k = 0; k < 4; \+\+k\) if \(fieldOn\((\d+), k\)\) l\.u\[k\] = (.*);", r"fastStore(l, fastBroadcast(\2).m, \1);", text)
+    written = {(k, int(n)) for k, n in re.findall(r"\b(vf|vi)\[(\d+)\] = ", text)}
+    used = {(k, int(n)) for k, n in re.findall(r"\b(vf|vi)\[(\d+)\]", text)}
+    text = re.sub(r"\bvf\[(\d+)\]\.u\[(\d)\]", r"field(v\1, \2)", text)
+    text = re.sub(r"\bvf\[(\d+)\]", r"v\1", text)
+    text = re.sub(r"\bvi\[(\d+)\]", r"i\1", text)
+    text = re.sub(r"\b(vu1(?:Lq|Sq|Ilw|Isw))\(io, ", r"\1(mem, ", text)
+    text = re.sub(r"\bVec ([ula])\b", r"Reg \1", text)
+    text = text.replace("ctx->vu0_i_bits", "iBits").replace("ctx->vu0_clip_flags", "clipFlags")
+    left = re.search(r"\bv[fi]\[|\.u\[|\bVec\b", text)
+    if left:
+        raise ValueError(f"a register not in a local: {text[left.start() - 40:left.end() + 40]!r}")
+    start = ["        uint8_t *const mem = io.mem;", "        Reg acc = reg(ctx->vu0_acc);",
+             "        uint32_t iBits = ctx->vu0_i_bits, clipFlags = ctx->vu0_clip_flags;"]
+    for kind, n in sorted(used):
+        if kind == "vf":
+            start.append(f"        Reg v{n} = reg(ctx->vu0_vf[{n}]);" if n else
+                         "        const Reg v0{_mm_set_ps(1.0f, 0.0f, 0.0f, 0.0f)};")
+        else:
+            start.append(f"        uint32_t i{n} = ctx->vi[{n}];" if n else "        constexpr uint32_t i0 = 0;")
+    end = ["        store(ctx->vu0_acc, acc);", "        ctx->vu0_i_bits = iBits;", "        ctx->vu0_clip_flags = clipFlags;"]
+    end += [f"        store(ctx->vu0_vf[{n}], v{n});" if kind == "vf" else f"        ctx->vi[{n}] = i{n};" for kind, n in sorted(written)]
+    return text.split("\n"), start, end
+
+
 def emit_program(name, mem, labels, lines):
     """One program as straight-line C++: a label per pair, jumps only at branches (after their delay slot), Q's and P's
     latencies checked where they are read. Programs that never read the MAC flags use the flag-free arithmetic
@@ -293,31 +362,31 @@ def emit_program(name, mem, labels, lines):
                  for p in pairs.values())
     dynamic = any(p.branch and isinstance(p.branch[1], str) for p in pairs.values())
     finals = {pc + 8 for pc, p in pairs.items() if p.end}
-    # The MAC flags are read only by FMAND / FMEQ / FMOR, from the pair 4 cycles back: only the pairs up to 5 before a
-    # read need the exact (flag-setting) arithmetic, the rest take the fast path. Where a branch, an entry or a
-    # subroutine's return lands inside such a window, which pair ran 4 cycles back is not known here: the whole
-    # program stays exact. (A JR's target is a subroutine's return, past a BAL / JALR, counted as a target: BoF's
-    # programs jump through vi1 only, set by BAL vi1.)
-    exact = set()
-    if uses_mac:
-        targets = set(entries)
-        for q in pairs.values():
-            if q.branch and isinstance(q.branch[1], int):
-                targets.add(q.branch[1])
-            if getattr(q, "returns", False):
-                targets.add(q.pc + 16)
-        for pc, q in pairs.items():
-            if q.reads_mac:
-                window = {pc - 8 * k for k in range(0, 6)}
-                if (window - {pc - 40}) & targets:
-                    exact = set(pairs)
-                    break
-                exact |= window
     fast = re.compile(r"\b(add|sub|mul|madd|msub)\(ctx, ")
-    convert = re.compile(r"\b(itof|ftoi)\(")  # (bofdq_vu1.h's fast_itof / fast_ftoi)
-    lines += [f"    uint32_t bofdq_vu1_{name}(R5900Context *ctx, Vu1Io &io, uint32_t pc)", "    {",
-              "        Vec *vf = ctx->vu0_vf;", "        Vec &acc = ctx->vu0_acc;", "        uint32_t *vi = ctx->vi;",
-              "        uint32_t q = ctx->vu0_q_bits, qPending = 0, qReadyAt = 0;", "        bool qWaiting = false;",
+    exact, seen = flag_writers(pairs, entries) if uses_mac else (set(), set())
+    # (bofdq_vu1.h's fast_itof / fast_ftoi, and the broadcast operand as a host vector)
+    convert = re.compile(r"\b(itof|ftoi)\(")
+    operand = re.compile(r"\b(bc|broadcast)\(")
+    # The same results (and flags) four fields at once, anywhere: MAX, MINI, MOVE, DIV, CLIP, OPMULA, OPMSUB.
+    same = re.compile(r"\b(max|mini|move|div|opmula|opmsub)\((?=[ul], |ctx, )")
+    clip = re.compile(r"uint32_t clipNext; \{ const uint32_t w = (vf\[\d+\]\.u\[3\]) .*?const uint32_t v = (vf\[\d+\])\.u\[k\];.*\}$")
+
+    def vectors(b, whole):
+        """A pair's statement with bofdq_vu1.h's operations on host vectors; whole: nothing reads its flags."""
+        found = clip.match(b)
+        if found:
+            return f"const uint32_t clipNext = ((ctx->vu0_clip_flags << 6) | fastClip({found[2]}, {found[1]})) & 0xFFFFFFu;"
+        if same.search(b):
+            b = same.sub(lambda m: f"fast_{m.group(1)}(", b)
+            if whole:  # (OPMULA / OPMSUB without the flags)
+                b = re.sub(r"\bfast_(opmula|opmsub)\(ctx, ", r"fast_\1(", b)
+        elif whole:
+            b = fast.sub(lambda m: f"fast_{m.group(1)}(", b)
+        b = convert.sub(lambda m: f"fast_{m.group(1)}(", b)
+        return operand.sub(lambda m: "fastBc(" if m.group(1) == "bc" else "fastBroadcast(", b)
+    lines += [f"    uint32_t bofdq_vu1_{name}(R5900Context *ctx, Vu1Io &io, uint32_t pc)", "    {"]
+    program, lines = lines, []  # (the registers' locals go before what follows)
+    lines += ["        uint32_t q = ctx->vu0_q_bits, qPending = 0, qReadyAt = 0;", "        bool qWaiting = false;",
               "        uint32_t cycle = 0, branchTo = 0, next = 0;", "        bool branchSet = false;"]
     if uses_p:
         lines += ["        uint32_t pBits = ctx->vu0_p_bits, pPending = 0, pReadyAt = 0;", "        bool pWaiting = false;"]
@@ -350,13 +419,11 @@ def emit_program(name, mem, labels, lines):
         if p.reads_mac:
             lines.append("        const uint32_t macSeen = macPipe[cycle & 3] & 0xFFFFu;")
         for b in p.lbody:
-            lines.append("        " + b)
+            lines.append("        " + vectors(b, False))
         if p.ubody:
             lines.append("        {")
             for b in p.ubody:
-                if pc not in exact:
-                    b = convert.sub(lambda m: f"fast_{m.group(1)}(", fast.sub(lambda m: f"fast_{m.group(1)}(", b))
-                lines.append("            " + b)
+                lines.append("            " + vectors(b, pc not in exact))
             for c in p.commit:
                 if commit_in_upper(c):
                     lines.append("            " + c)
@@ -368,7 +435,7 @@ def emit_program(name, mem, labels, lines):
             lines.append(f"        qPending = qNext; qWaiting = true; qReadyAt = cycle + {p.q_issue};")
         if getattr(p, "p_issue", None):
             lines.append(f"        pPending = pNext; pWaiting = true; pReadyAt = cycle + {p.p_issue};")
-        if uses_mac:
+        if pc in seen:
             lines.append("        macPipe[cycle & 3] = ctx->vu0_mac;")
         lines.append("        ++cycle;")
         # This pair is the delay slot of the one before: its branch goes now.
@@ -389,8 +456,10 @@ def emit_program(name, mem, labels, lines):
             else:
                 lines.append(f"        io.fault = 0x{pc + 8:x}u; next = 0x{pc + 8:x}u; goto finish;")
         lines.append("    }")
-    lines += ["    finish:",
-              "        if (qWaiting) q = qPending;",
+    body, start, end = in_locals(lines)
+    lines = program
+    lines += start + body + ["    finish:"] + end
+    lines += ["        if (qWaiting) q = qPending;",
               "        ctx->vu0_q_bits = q;"]
     if uses_p:
         lines += ["        if (pWaiting) pBits = pPending;", "        ctx->vu0_p_bits = pBits;"]

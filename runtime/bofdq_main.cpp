@@ -195,6 +195,9 @@ int main(int argc, char **argv)
         bofdq::text::configure(folders, "", settings);
     }
     options.realTime = window;
+    // Late frames (a slower PC, a Steam Deck) keep their sound: the console's clock, which the sound and the disc run on,
+    // goes on by the time they took (docs/RECOMP_NOTES.md, "Late frames and the sound").
+    options.hostTimeClock = window;
     options.gameTag = "SLUS-20499"; // a save state loads only into Dragon Quarter
     bozo::host::FreeHost host(options);
     bozo::ee::Dispatcher d(host);
@@ -291,6 +294,7 @@ int main(int argc, char **argv)
             }
         }
         bofdq::bot::frame(d.runtime().memory.ram(), f, ctx ? ctx->pc : 0);
+        bofdq::motion::frame();
         bofdq::cheats::apply(d.runtime().memory.ram()); // the frame boundary: the game thread
         bofdq::scshot::frameEnd(d.runtime().memory.ram()); // the memory card's picture, once its frame is published
         bofdq::menu::frame();

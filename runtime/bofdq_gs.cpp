@@ -13,9 +13,11 @@
 
 #include "bozo/app/profiler.h"
 #include "bozo/ee/dispatcher.h"
+#include "bozo/hash.h"
 #include "bozo/render/renderer.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <condition_variable>
@@ -66,8 +68,11 @@ namespace bofdq::gs
         // where the game sends them and read on a thread of their own, the frame's publish queued behind them, while the
         // game goes on with its next frame. What reads the drawing's state from the game thread (the memory card's
         // picture, the movies, the save states, libgraph's load images) waits for the thread first (sync()). The game
-        // runs at most one frame ahead of it. BOFDQ_GS_THREAD=0 / 1: off / on (default: on with a window, off without:
-        // the headless runs' frame records and captures stay where they were).
+        // runs at most one frame ahead of it. VU1's programs, over half of that time, run on a thread before it: every job
+        // goes through that one first, in order; it runs the VIF1 chains' codes and passes on the GIF streams that come of
+        // them (Stream), the other jobs as they are. BOFDQ_GS_THREAD=0 / 1 / 2: off / one thread / the two (default: the two
+        // with a window, one on a processor of under four threads, off without a window: the headless runs' frame records
+        // and captures stay where they were).
         struct Worker
         {
             std::mutex m;
@@ -77,25 +82,27 @@ namespace bofdq::gs
             uint64_t published = 0, posted = 0; // the frames published by the thread, the publishes queued
             std::vector<std::vector<uint32_t>> spare; // the chains' buffers, kept for the next ones
         };
-        Worker *g_worker = nullptr;
+        Worker *g_worker = nullptr;  // the drawing's
+        Worker *g_programs = nullptr; // VU1's programs', before it (none: the drawing thread runs them)
         thread_local bool t_onWorker = false;
 
-        bool threadDefault()
+        int threadsDefault()
         {
 #ifdef BOFDQ_WITH_WINDOW
-            bool on = true;
+            const unsigned cores = std::thread::hardware_concurrency(); // (0: not known)
+            int threads = cores != 0 && cores < 4 ? 1 : 2;
 #else
-            bool on = false;
+            int threads = 0;
 #endif
             if (const char *e = std::getenv("BOFDQ_GS_THREAD"))
-                on = std::atoi(e) != 0;
-            return on;
+                threads = std::atoi(e);
+            return threads;
         }
 
-        void workerLoop(Worker *w)
+        void workerLoop(Worker *w, const char *name)
         {
             t_onWorker = true;
-            bozo::app::profiler::registerThread("drawing"); // (PS2X_PROFILE, the settings' Profiler tab)
+            bozo::app::profiler::registerThread(name); // (PS2X_PROFILE, the settings' Profiler tab)
             std::unique_lock<std::mutex> lock(w->m);
             for (;;)
             {
@@ -110,7 +117,7 @@ namespace bofdq::gs
                 }
                 catch (const std::exception &e)
                 {
-                    std::fprintf(stderr, "[bofdq:gs] drawing thread: %s\n", e.what());
+                    std::fprintf(stderr, "[bofdq:gs] %s thread: %s\n", name, e.what());
                 }
                 job = nullptr; // (its buffers released or kept before the waiters go on)
                 lock.lock();
@@ -121,24 +128,35 @@ namespace bofdq::gs
 
         void startWorker()
         {
-            if (g_worker || !threadDefault())
+            const int threads = threadsDefault();
+            if (g_worker || threads <= 0)
                 return;
-            g_worker = new Worker; // (never freed: the thread lives as long as the process)
-            std::thread(workerLoop, g_worker).detach();
+            g_worker = new Worker; // (never freed: the threads live as long as the process)
+            std::thread(workerLoop, g_worker, "drawing").detach();
+            if (threads >= 2)
+            {
+                g_programs = new Worker;
+                std::thread(workerLoop, g_programs, "VU1").detach();
+            }
             std::atexit([] { sync(); });
+        }
+
+        void give(Worker *w, std::function<void()> job)
+        {
+            std::lock_guard<std::mutex> lock(w->m);
+            w->jobs.push_back(std::move(job));
+            w->wake.notify_one();
         }
 
         // The job on the drawing thread (queued after the others), or done now without one.
         void postJob(std::function<void()> job)
         {
             if (!g_worker || t_onWorker)
-            {
                 job();
-                return;
-            }
-            std::lock_guard<std::mutex> lock(g_worker->m);
-            g_worker->jobs.push_back(std::move(job));
-            g_worker->wake.notify_one();
+            else if (g_programs)
+                give(g_programs, [job = std::move(job)]() mutable { give(g_worker, std::move(job)); });
+            else
+                give(g_worker, std::move(job));
         }
 
         std::vector<uint32_t> takeBuffer()
@@ -195,7 +213,7 @@ namespace bofdq::gs
 
         struct GsVertex
         {
-            float x, y, z, s, t, q, u, v, fog;
+            float x, y, z, s, t, q, u, v, fog; // (fog: F / 255)
             uint32_t rgba;
         };
 
@@ -230,6 +248,21 @@ namespace bofdq::gs
             int queued = 0;
             uint64_t batchKey[11] = {};
             bool batchOpen = false, skip = false;
+            // A register of the batch's key was written (or the path, the place) since openBatch last compared them: a 3D
+            // frame has some 21,000 triangles and a few hundred changes.
+            bool changed = true;
+            // How the open batch's vertices are made from the GS's (openBatch, toVertex).
+            struct Map
+            {
+                float offsetX = 0, offsetY = 0, scaleX = 1, scaleY = 1, originX = 0, originY = 0; // x = (X - offset) x scale + origin
+                float u = 1, v = 1, frameU = 1, frameV = 1; // a texel's share of the texture; a read of the frame's images
+                bool texels = false;                        // FST: UV in texels
+            } map;
+            // The queue's vertices as made for the batch `serial` (a strip's serve three triangles). plain: the batch's
+            // triangles go in as they are (not read at the GS's pixel corner, triangle()).
+            Vertex made[3];
+            uint64_t madeFor[3] = {}, serial = 0;
+            bool plain = false;
             Material material;
             // The open batch's texels are held to one sprite's (holdToSprite); inSprite while its triangles go in.
             bool spriteHeld = false, inSprite = false;
@@ -279,8 +312,12 @@ namespace bofdq::gs
     {
         if (!g_worker || t_onWorker)
             return;
-        std::unique_lock<std::mutex> lock(g_worker->m);
-        g_worker->done.wait(lock, [] { return g_worker->jobs.empty() && !g_worker->busy; });
+        for (Worker *w : {g_programs, g_worker}) // (the first one idle: all it had is with the second)
+            if (w)
+            {
+                std::unique_lock<std::mutex> lock(w->m);
+                w->done.wait(lock, [w] { return w->jobs.empty() && !w->busy; });
+            }
     }
 
     void post(std::function<void()> job) { postJob(std::move(job)); }
@@ -509,9 +546,10 @@ namespace bofdq::gs
         return aspect > 0.0f ? aspect / (4.0f / 3.0f) : 1.0f;
     }
 
-    bozo::render::Screen screen()
+    namespace
     {
-        sync();
+    bozo::render::Screen frameScreen()
+    {
         // The game draws a 512 x 224 frame (set_dbuff_sub: field-height buffers, Shift_triple_buff; the scissor ends at
         // x 511), which the display stretches to the whole screen with its lines doubled: the screen is that frame, the
         // window draws it at its size.
@@ -531,6 +569,13 @@ namespace bofdq::gs
         // and their pixels flickered (issue 8).
         s.depthMax = 65535.0f;
         return s;
+    }
+    } // namespace
+
+    bozo::render::Screen screen()
+    {
+        sync();
+        return frameScreen();
     }
 
     namespace
@@ -575,6 +620,18 @@ namespace bofdq::gs
                     kCopyPath};
         }
 
+        // The batches' vertex buffers, kept from one frame to the next (each grew from nothing again otherwise).
+        std::vector<std::vector<Vertex>> g_spareVertices;
+        std::vector<Vertex> takeVertices()
+        {
+            if (g_spareVertices.empty())
+                return {};
+            std::vector<Vertex> v = std::move(g_spareVertices.back());
+            g_spareVertices.pop_back();
+            v.clear();
+            return v;
+        }
+
         void flush()
         {
             Gs &gs = g_gs;
@@ -594,6 +651,7 @@ namespace bofdq::gs
                 else
                     g_pending.push_back(std::move(d));
                 ++gs.batches;
+                gs.batch = takeVertices();
             }
             gs.batch.clear();
             gs.batchOpen = false;
@@ -685,6 +743,9 @@ namespace bofdq::gs
         {
             Gs &gs = g_gs;
             imageCut(); // (the texels it may read)
+            if (gs.batchOpen && !gs.changed)
+                return;
+            gs.changed = false;
             const int c = context();
             const uint64_t attr = attributes();
             const uint64_t key[11] = {(attr & 0x7f8) | static_cast<uint64_t>(gs.path) << 32 | static_cast<uint64_t>(gs.colclamp) << 40 | static_cast<uint64_t>(gs.place.place) << 48 | static_cast<uint64_t>(gs.place.x & 0xfff) << 52, gs.tex0[c], gs.tex1[c], gs.clamp[c], gs.alpha[c], gs.test[c], gs.zbuf[c],
@@ -920,7 +981,7 @@ namespace bofdq::gs
             // SCISSOR in the frame's primitive coordinates (the vertices are put there whatever the context's XYOFFSET:
             // toVertex); a draw into the shadows' buffer is held to it whole.
             const uint64_t sc = gs.scissor[c];
-            const bozo::render::Screen s = screen();
+            const bozo::render::Screen s = frameScreen();
             if (gs.toTarget)
             {
                 gs.clip[0] = s.originX;
@@ -937,58 +998,61 @@ namespace bofdq::gs
             }
             gs.material = m;
             gs.spriteHeld = false;
+            ++gs.serial;
+            gs.plain = !tme || (gs.path != 2 && m.source != kShownImage);
+            Gs::Map &map = gs.map;
+            map = {};
+            // Each context's own XYOFFSET, put in the frame's (XYOFFSET_1's) primitive coordinates. (The GS's pixel
+            // corner is in the texture's coordinates: cornerTexels.)
+            map.offsetX = static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f;
+            map.offsetY = static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f;
+            map.originX = s.originX;
+            map.originY = s.originY;
+            if (gs.toTarget) // the buffer's pixels over the screen's space (the renderer maps it onto the image)
+            {
+                map.scaleX = s.width / gs.targetW;
+                map.scaleY = s.height / gs.targetH;
+            }
+            const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
+            const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
+            map.texels = ((attr >> 8) & 1) != 0;
+            map.u = 1.0f / tw;
+            map.v = 1.0f / th;
+            if (m.fromFrame && m.source == kShadowImage)
+            {
+                // The shadows' buffer read with TEX0's size: its texels over the image as it was drawn.
+                map.frameU = tw / gs.shadowW;
+                map.frameV = th / gs.shadowH;
+            }
+            else if (m.fromFrame && m.source == kShownImage)
+            {
+                // The last picture (512 x 224) read with TEX0's size.
+                map.frameU = tw / 512.0f;
+                map.frameV = th / 224.0f;
+            }
         }
 
         Vertex toVertex(const GsVertex &g)
         {
-            Gs &gs = g_gs;
-            const int c = context();
-            const bozo::render::Screen s = screen();
+            const Gs::Map &map = g_gs.map;
             Vertex v;
-            // Each context's own XYOFFSET, put in the frame's (XYOFFSET_1's) primitive coordinates. (The GS's pixel
-            // corner is in the texture's coordinates: cornerTexels.)
-            v.x = g.x - static_cast<float>(gs.xyoffset[c] & 0xffff) / 16.0f;
-            v.y = g.y - static_cast<float>((gs.xyoffset[c] >> 32) & 0xffff) / 16.0f;
-            if (gs.toTarget) // the buffer's pixels over the screen's space (the renderer maps it onto the image)
-            {
-                v.x *= s.width / gs.targetW;
-                v.y *= s.height / gs.targetH;
-            }
-            v.x += s.originX;
-            v.y += s.originY;
+            v.x = (g.x - map.offsetX) * map.scaleX + map.originX;
+            v.y = (g.y - map.offsetY) * map.scaleY + map.originY;
             v.z = g.z;
-            v.rgba = gs.fadeStep ? (g.rgba & 0xff000000u) | 0x010100u : g.rgba; // (the fade's step: G and B a level)
-            v.fog = g.fog / 255.0f;
-            if ((attributes() >> 8) & 1) // FST: UV in texels
+            v.rgba = g_gs.fadeStep ? (g.rgba & 0xff000000u) | 0x010100u : g.rgba; // (the fade's step: G and B a level)
+            v.fog = g.fog;
+            if (map.texels) // FST: UV in texels
             {
-                const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
-                const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
-                v.u = g.u / tw;
-                v.v = g.v / th;
+                v.u = g.u * map.u * map.frameU;
+                v.v = g.v * map.v * map.frameV;
                 v.q = 1.0f;
             }
             else
             {
                 const float q = g.q != 0.0f ? g.q : 1.0f;
-                v.u = g.s / q;
-                v.v = g.t / q;
+                v.u = g.s / q * map.frameU;
+                v.v = g.t / q * map.frameV;
                 v.q = q;
-            }
-            if (gs.material.fromFrame && gs.material.source == kShadowImage)
-            {
-                // The shadows' buffer read with TEX0's size: its texels over the image as it was drawn.
-                const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
-                const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
-                v.u *= tw / gs.shadowW;
-                v.v *= th / gs.shadowH;
-            }
-            else if (gs.material.fromFrame && gs.material.source == kShownImage)
-            {
-                // The last picture (512 x 224) read with TEX0's size.
-                const float tw = static_cast<float>(1u << ((gs.tex0[c] >> 26) & 15u));
-                const float th = static_cast<float>(1u << ((gs.tex0[c] >> 30) & 15u));
-                v.u *= tw / 512.0f;
-                v.v *= th / 224.0f;
             }
             return v;
         }
@@ -1103,6 +1167,34 @@ namespace bofdq::gs
             ++g_gs.triangles;
         }
 
+        // The queue's three vertices as a triangle (flat: in the last one's colour).
+        void queuedTriangle(bool flat)
+        {
+            Gs &gs = g_gs;
+            openBatch();
+            if (!gs.plain || gs.spriteHeld)
+            {
+                GsVertex a = gs.queue[0], b = gs.queue[1];
+                if (flat)
+                    a.rgba = b.rgba = gs.queue[2].rgba;
+                triangle(a, b, gs.queue[2]);
+                return;
+            }
+            ++gs.triangles;
+            if (gs.skip)
+                return;
+            for (int k = 0; k < 3; ++k)
+                if (gs.madeFor[k] != gs.serial)
+                {
+                    gs.made[k] = toVertex(gs.queue[k]);
+                    gs.madeFor[k] = gs.serial;
+                }
+            const size_t at = gs.batch.size();
+            gs.batch.insert(gs.batch.end(), gs.made, gs.made + 3);
+            if (flat)
+                gs.batch[at].rgba = gs.batch[at + 1].rgba = gs.made[2].rgba;
+        }
+
         // A sprite's reads held to its own rectangle of texels. The GS draws the sprites into the 512 x 224 frame, reading
         // at each pixel x the texel under UV(x); the window magnifies that frame (x 1.9, y 3.2 at 960 x 720) and reads
         // between those points, and its last rows and columns took the texel past the sprite, its neighbour in the
@@ -1184,59 +1276,62 @@ namespace bofdq::gs
         void kickVertex(uint32_t x, uint32_t y, uint32_t z, uint32_t fog, bool adc)
         {
             Gs &gs = g_gs;
+            static const std::array<float, 256> kFog = []
+            {
+                std::array<float, 256> f{};
+                for (int k = 0; k < 256; ++k)
+                    f[k] = static_cast<float>(k) / 255.0f;
+                return f;
+            }();
             const GsVertex v{static_cast<float>(x) / 16.0f, static_cast<float>(y) / 16.0f, static_cast<float>(z), gs.s, gs.t, gs.q,
                              static_cast<float>(gs.uv & 0x3fff) / 16.0f, static_cast<float>((gs.uv >> 16) & 0x3fff) / 16.0f,
-                             static_cast<float>(fog), gs.rgba};
+                             kFog[fog & 0xffu], gs.rgba};
+            const auto queue = [&]
+            {
+                gs.madeFor[gs.queued] = 0;
+                gs.queue[gs.queued++] = v;
+            };
+            const auto keep = [&](int to, int from) // (a strip's or a fan's vertex kept for the next triangle)
+            {
+                gs.queue[to] = gs.queue[from];
+                gs.made[to] = gs.made[from];
+                gs.madeFor[to] = gs.madeFor[from];
+            };
             const bool flat = ((attributes() >> 3) & 1) == 0; // IIP 0: the last vertex's colour for the whole primitive
             switch (gs.prim & 7u)
             {
             case 3: // triangles
-                gs.queue[gs.queued++] = v;
+                queue();
                 if (gs.queued == 3)
                 {
                     if (!adc)
-                    {
-                        GsVertex a = gs.queue[0], b = gs.queue[1];
-                        if (flat)
-                            a.rgba = b.rgba = v.rgba;
-                        triangle(a, b, gs.queue[2]);
-                    }
+                        queuedTriangle(flat);
                     gs.queued = 0;
                 }
                 break;
             case 4: // strip
                 if (gs.queued == 3)
                 {
-                    gs.queue[0] = gs.queue[1];
-                    gs.queue[1] = gs.queue[2];
+                    keep(0, 1);
+                    keep(1, 2);
                     gs.queued = 2;
                 }
-                gs.queue[gs.queued++] = v;
+                queue();
                 if (gs.queued == 3 && !adc)
-                {
-                    GsVertex a = gs.queue[0], b = gs.queue[1];
-                    if (flat)
-                        a.rgba = b.rgba = v.rgba;
-                    triangle(a, b, gs.queue[2]);
-                }
+                    queuedTriangle(flat);
                 break;
             case 5: // fan
                 if (gs.queued == 3)
                 {
-                    gs.queue[1] = gs.queue[2];
+                    keep(1, 2);
                     gs.queued = 2;
                 }
-                gs.queue[gs.queued++] = v;
+                queue();
                 if (gs.queued == 3 && !adc)
-                {
-                    GsVertex a = gs.queue[0], b = gs.queue[1];
-                    if (flat)
-                        a.rgba = b.rgba = v.rgba;
-                    triangle(a, b, gs.queue[2]);
-                }
+                    queuedTriangle(flat);
                 break;
             case 6: // sprite: two corners
-                gs.queue[gs.queued++] = v;
+                queue();
                 if (gs.queued == 2)
                 {
                     if (!adc)
@@ -1259,7 +1354,7 @@ namespace bofdq::gs
                 }
                 break;
             case 1: // lines
-                gs.queue[gs.queued++] = v;
+                queue();
                 if (gs.queued == 2)
                 {
                     if (!adc)
@@ -1273,7 +1368,7 @@ namespace bofdq::gs
                     gs.queue[0] = gs.queue[1];
                     gs.queued = 1;
                 }
-                gs.queue[gs.queued++] = v;
+                queue();
                 if (gs.queued == 2 && !adc)
                     line(gs.queue[0], v, flat);
                 break;
@@ -1285,13 +1380,17 @@ namespace bofdq::gs
 
         void setPrim(uint64_t value)
         {
-            g_gs.prim = value & 0x7ff;
+            value &= 0x7ff;
+            g_gs.changed |= value != g_gs.prim;
+            g_gs.prim = value;
             g_gs.queued = 0;
         }
 
         void writeRegister(uint32_t reg, uint64_t value)
         {
             Gs &gs = g_gs;
+            if (reg > 0x05 && reg != 0x0a && reg != 0x0c && reg != 0x0d) // (not a vertex's own: PRIM, RGBAQ, ST, UV, XYZ, FOG)
+                gs.changed = true;
             switch (reg)
             {
             case 0x00: setPrim(value); break;
@@ -1408,16 +1507,17 @@ namespace bofdq::gs
             }
         }
 
-        void imageData(const uint64_t q[2])
+        void imageData(const uint8_t *data, size_t qwords)
         {
             Gs &gs = g_gs;
-            if (!gs.imaging)
+            if (!gs.imaging || !qwords)
                 return;
             gs.imageShort = false; // (the transfer goes on)
-            gs.image.insert(gs.image.end(), reinterpret_cast<const uint8_t *>(q), reinterpret_cast<const uint8_t *>(q) + 16);
             const uint32_t psm = (gs.bitbltbuf >> 56) & 0x3f;
             const uint32_t bpp = psm == 0 ? 32 : psm == 1 ? 24 : (psm == 2 || psm == 0xa) ? 16 : psm == 0x13 ? 8 : psm == 0x14 ? 4 : 32;
             const uint64_t need = ((gs.trxreg & 0xfff) * ((gs.trxreg >> 32) & 0xfff) * bpp + 7) / 8;
+            const uint64_t left = need > gs.image.size() ? (need - gs.image.size() + 15) / 16 : 1; // (what follows is dropped)
+            gs.image.insert(gs.image.end(), data, data + std::min<uint64_t>(left, qwords) * 16);
             if (gs.image.size() >= need) // the rectangle complete: kept as an upload
             {
                 keepImage(gs.trxreg);
@@ -1426,10 +1526,29 @@ namespace bofdq::gs
             }
         }
 
+        void usePath(const GifPath &p)
+        {
+            const int path = &p == &g_path1 ? 1 : &p == &g_path2 ? 2 : 3;
+            g_gs.changed |= path != g_gs.path;
+            g_gs.path = path;
+        }
+        void usePlace(const Placed &place)
+        {
+            g_gs.changed |= !(place == g_gs.place);
+            g_gs.place = place;
+        }
+
+        void endPacket(GifPath &p)
+        {
+            p.inPacket = false;
+            if (p.flg >= 2 && g_gs.imaging && !g_gs.image.empty())
+                g_gs.imageShort = true; // (the rectangle not whole yet: kept as it is unless more comes first)
+        }
+
         // One qword through a GIF path: a tag, or the next item of the packet it opened (PACKED, REGLIST, IMAGE).
         void gifQword(GifPath &p, const uint64_t q[2])
         {
-            g_gs.path = &p == &g_path1 ? 1 : &p == &g_path2 ? 2 : 3;
+            usePath(p);
             if (!p.inPacket)
             {
                 p.tag[0] = q[0];
@@ -1458,12 +1577,46 @@ namespace bofdq::gs
                 (void)words;
             }
             else
-                imageData(q);
+                imageData(reinterpret_cast<const uint8_t *>(q), 1);
             if (++p.k >= p.total)
+                endPacket(p);
+        }
+
+        // A run of qwords through a GIF path: as gifQword each, a PACKED or IMAGE packet's read together.
+        void gifRun(GifPath &p, const uint8_t *data, size_t qwords)
+        {
+            usePath(p);
+            while (qwords)
             {
-                p.inPacket = false;
-                if (p.flg >= 2 && g_gs.imaging && !g_gs.image.empty())
-                    g_gs.imageShort = true; // (the rectangle not whole yet: kept as it is unless more comes first)
+                uint64_t q[2];
+                if (!p.inPacket || p.flg == 1)
+                {
+                    std::memcpy(q, data, 16);
+                    gifQword(p, q);
+                    data += 16;
+                    --qwords;
+                    continue;
+                }
+                const uint32_t n = static_cast<uint32_t>(std::min<size_t>(qwords, p.total - p.k));
+                if (p.flg == 0)
+                {
+                    const uint64_t registers = p.tag[1];
+                    const uint32_t nreg = p.nreg;
+                    uint32_t at = p.k % nreg;
+                    for (uint32_t k = 0; k < n; ++k)
+                    {
+                        std::memcpy(q, data + 16 * static_cast<size_t>(k), 16);
+                        packedRegister((registers >> (4 * at)) & 15, q);
+                        if (++at == nreg)
+                            at = 0;
+                    }
+                }
+                else
+                    imageData(data, n);
+                data += 16 * static_cast<size_t>(n);
+                qwords -= n;
+                if ((p.k += n) >= p.total)
+                    endPacket(p);
             }
         }
 
@@ -1472,15 +1625,21 @@ namespace bofdq::gs
             return (address & 0x80000000u) ? spr + (address & 0x3ff0u) : ram + (address & 0x1fffff0u);
         }
 
-        // A source chain's tags and data in transfer order: (tag qword address or 0, data qword addresses).
+        // A source chain's tags and data in transfer order: (the tag's words), (address, data, qwords: in runs).
         template <typename Tag, typename Data>
         void walkChain(uint8_t *ram, uint8_t *spr, uint32_t tagAddress, Tag onTag, Data onData)
         {
             uint32_t stack[2] = {}, depth = 0, at = tagAddress;
             auto data = [&](uint32_t address, uint32_t qwc)
             {
-                for (uint32_t k = 0; k < qwc; ++k)
-                    onData(address + 16 * k, qwordAt(ram, spr, address + 16 * k));
+                for (uint32_t k = 0; k < qwc;)
+                {
+                    const uint32_t from = address + 16 * k;
+                    const uint32_t end = (from & 0x80000000u) ? 0x4000u - (from & 0x3ff0u) : 0x2000000u - (from & 0x1fffff0u);
+                    const uint32_t run = std::min(qwc - k, end / 16); // (up to the memory's end, where the address wraps)
+                    onData(from, qwordAt(ram, spr, from), run);
+                    k += run;
+                }
             };
             for (int guard = 0; guard < 1 << 16; ++guard)
             {
@@ -1533,11 +1692,111 @@ namespace bofdq::gs
             if (!(placed == (cuts.empty() ? Placed{} : cuts.back().placed)))
                 cuts.push_back({word, placed});
         }
+        // A run of a chain's data copied to `w`, its places noted.
+        void copyRun(uint32_t address, const uint8_t *data, uint32_t qwords, std::vector<uint32_t> &w, std::vector<PlaceCut> &cuts)
+        {
+            const uint32_t at = address & 0x1fffff0u;
+            if (!g_places.empty() && !(address & 0x80000000u) && at + 16 * qwords > kSceneBuffers && at < kPacketBuffers + 2 * kPacketBuffer)
+                for (uint32_t k = 0; k < qwords; ++k)
+                    cutPlace(address + 16 * k, w.size() + 4 * static_cast<size_t>(k), cuts);
+            else if (qwords)
+                cutPlace(address, w.size(), cuts); // (none: the same for them all)
+            const uint32_t *words = reinterpret_cast<const uint32_t *>(data);
+            w.insert(w.end(), words, words + 4 * static_cast<size_t>(qwords));
+        }
         // ...and taken up as the words are read (the drawing's): the next cut not yet reached.
-        void takePlace(const std::vector<PlaceCut> &cuts, size_t &next, size_t word)
+        template <typename Use>
+        void takePlace(const std::vector<PlaceCut> &cuts, size_t &next, size_t word, Use use)
         {
             for (; next < cuts.size() && cuts[next].word <= word; ++next)
-                g_gs.place = cuts[next].placed;
+                use(cuts[next].placed);
+        }
+
+        // ---- The GIF streams from VU1's thread to the drawing's ----
+        // What a VIF1 chain sends to the GIF, in order: PATH1's runs (XGKICK's, copied: VU1's memory changes at once),
+        // PATH2's (DIRECT's, in the chain's own words), the places taken up.
+        struct Stream
+        {
+            struct Part
+            {
+                uint8_t path = 0;   // 1, 2; 0: a place
+                Placed placed;
+                size_t at = 0;      // path 1: in `kicked`, path 2: in the chain's words
+                size_t qwords = 0;
+            };
+            std::vector<Part> parts;
+            std::vector<uint8_t> kicked;
+        };
+        constexpr size_t kStreamBytes = 64 * 1024; // handed over at about this much, the drawing under way meanwhile
+        std::mutex g_spareStreamsLock;
+        std::vector<std::shared_ptr<Stream>> g_spareStreams;
+        std::shared_ptr<Stream> g_stream; // the one being made (VU1's thread; null: the drawing's own thread reads at once)
+        std::shared_ptr<std::vector<uint32_t>> g_streamWords; // its chain's words
+
+        void openStream()
+        {
+            std::lock_guard<std::mutex> lock(g_spareStreamsLock);
+            if (g_spareStreams.empty())
+                g_stream = std::make_shared<Stream>();
+            else
+            {
+                g_stream = std::move(g_spareStreams.back());
+                g_spareStreams.pop_back();
+            }
+        }
+        void sendStream()
+        {
+            give(g_worker, [stream = std::move(g_stream), words = g_streamWords]
+                 {
+                     for (const Stream::Part &part : stream->parts)
+                         if (part.path == 1)
+                             gifRun(g_path1, stream->kicked.data() + part.at, part.qwords);
+                         else if (part.path == 2)
+                             gifRun(g_path2, reinterpret_cast<const uint8_t *>(words->data() + part.at), part.qwords);
+                         else
+                             usePlace(part.placed);
+                     stream->parts.clear();
+                     stream->kicked.clear();
+                     std::lock_guard<std::mutex> lock(g_spareStreamsLock);
+                     if (g_spareStreams.size() < 64)
+                         g_spareStreams.push_back(stream);
+                 });
+            g_stream = nullptr;
+        }
+
+        // XGKICK's qwords, DIRECT's (at word `at` of its chain), a place: to the stream, or read at once.
+        void kicked(const uint8_t *data, size_t qwords)
+        {
+            if (!g_stream)
+            {
+                gifRun(g_path1, data, qwords);
+                return;
+            }
+            Stream &s = *g_stream;
+            if (!s.parts.empty() && s.parts.back().path == 1)
+                s.parts.back().qwords += qwords;
+            else
+                s.parts.push_back({1, {}, s.kicked.size(), qwords});
+            s.kicked.insert(s.kicked.end(), data, data + 16 * qwords);
+            if (s.kicked.size() >= kStreamBytes)
+            {
+                sendStream();
+                openStream();
+            }
+        }
+        void direct(const std::vector<uint32_t> &w, size_t at, size_t qwords)
+        {
+            if (g_stream)
+                g_stream->parts.push_back({2, {}, at, qwords});
+            else
+                gifRun(g_path2, reinterpret_cast<const uint8_t *>(w.data() + at), qwords);
+        }
+        void place(const Placed &placed)
+        {
+            if (g_stream)
+                g_stream->parts.push_back({0, placed, 0, 0});
+            else
+                usePlace(placed);
         }
 
         // A chain to the GIF (PATH3): its data, one GIF stream.
@@ -1545,13 +1804,7 @@ namespace bofdq::gs
         void readGifChain(uint8_t *ram, uint8_t *spr, uint32_t tag, std::vector<uint32_t> &w, std::vector<PlaceCut> &cuts)
         {
             walkChain(ram, spr, tag, [](const uint32_t *) {},
-                      [&](uint32_t address, const uint8_t *q)
-                      {
-                          cutPlace(address, w.size(), cuts);
-                          const size_t at = w.size();
-                          w.resize(at + 4);
-                          std::memcpy(w.data() + at, q, 16);
-                      });
+                      [&](uint32_t address, const uint8_t *data, uint32_t qwords) { copyRun(address, data, qwords, w, cuts); });
         }
         // ...and read (the drawing's).
         void runGifChain(const std::vector<uint32_t> &w, const std::vector<PlaceCut> &cuts)
@@ -1559,12 +1812,12 @@ namespace bofdq::gs
             size_t cut = 0;
             for (size_t i = 0; i + 4 <= w.size(); i += 4)
             {
-                takePlace(cuts, cut, i);
+                takePlace(cuts, cut, i, usePlace);
                 uint64_t q[2];
                 std::memcpy(q, w.data() + i, 16);
                 gifQword(g_path3, q);
             }
-            g_gs.place = {};
+            usePlace({});
         }
 
         // A chain to VIF1 (TTE: each tag's upper two words are VIF codes): the codes followed, DIRECT packets drawn.
@@ -1579,21 +1832,15 @@ namespace bofdq::gs
                     const uint32_t q[4] = {0, 0, t[2], t[3]};
                     w.insert(w.end(), q, q + 4);
                 },
-                [&](uint32_t address, const uint8_t *q)
-                {
-                    cutPlace(address, w.size(), cuts);
-                    const size_t at = w.size();
-                    w.resize(at + 4);
-                    std::memcpy(w.data() + at, q, 16);
-                });
+                [&](uint32_t address, const uint8_t *data, uint32_t qwords) { copyRun(address, data, qwords, w, cuts); });
         }
-        // ...then followed (the drawing's).
+        // ...then followed (VU1's thread, or the drawing's).
         void runVifChain(const std::vector<uint32_t> &w, const std::vector<PlaceCut> &cuts)
         {
             size_t i = 2, cut = 0; // (the first tag's VIF words)
             while (i < w.size())
             {
-                takePlace(cuts, cut, i);
+                takePlace(cuts, cut, i, place);
                 const uint32_t code = w[i];
                 const uint32_t cmd = (code >> 24) & 0x7f, imm = code & 0xffff;
                 if (cmd != 0x50 && cmd != 0x51)
@@ -1609,16 +1856,16 @@ namespace bofdq::gs
                 const uint32_t qwc = imm ? imm : 0x10000;
                 const uint32_t have = static_cast<uint32_t>(std::min<size_t>(qwc, (w.size() - i) / 4));
                 const size_t start = i;
-                for (uint32_t k = 0; k < have; ++k)
+                for (uint32_t k = 0; k < have;) // (in runs up to the next place)
                 {
-                    uint64_t q[2];
-                    std::memcpy(q, &w[start + 4 * k], 16);
-                    takePlace(cuts, cut, start + 4 * k);
-                    gifQword(g_path2, q);
+                    takePlace(cuts, cut, start + 4 * k, place);
+                    const uint32_t next = cut < cuts.size() ? static_cast<uint32_t>(std::min<size_t>(have, (cuts[cut].word - start + 3) / 4)) : have;
+                    direct(w, start + 4 * static_cast<size_t>(k), next - k);
+                    k = next;
                 }
                 i += static_cast<size_t>(qwc) * 4;
             }
-            g_gs.place = {};
+            place({});
         }
 
         // sceDmaSend(chan, tag): the chain read natively, then the engine's libdma completes the transfer (its handlers).
@@ -1634,15 +1881,29 @@ namespace bofdq::gs
                     readVifChain(ram, bozo::port::scratchpad(rt), tag, *words, cuts);
                 else
                     readGifChain(ram, bozo::port::scratchpad(rt), tag, *words, cuts);
-                postJob([words, vif, cuts = std::move(cuts)]
-                     {
-                         ++g_gs.sends;
-                         if (vif)
+                if (vif && g_programs)
+                {
+                    give(g_programs, [words, cuts = std::move(cuts)]
+                         {
+                             give(g_worker, [] { ++g_gs.sends; });
+                             g_streamWords = words;
+                             openStream();
                              runVifChain(*words, cuts);
-                         else
-                             runGifChain(*words, cuts);
-                         giveBuffer(std::move(*words));
-                     });
+                             sendStream();
+                             g_streamWords = nullptr;
+                             give(g_worker, [words] { giveBuffer(std::move(*words)); });
+                         });
+                }
+                else
+                    postJob([words, vif, cuts = std::move(cuts)]
+                         {
+                             ++g_gs.sends;
+                             if (vif)
+                                 runVifChain(*words, cuts);
+                             else
+                                 runGifChain(*words, cuts);
+                             giveBuffer(std::move(*words));
+                         });
             }
             else if (trace())
                 std::printf("[bofdq:gs] sceDmaSend channel %08x tag %08x from %x: not read\n", channel, tag, ctx->r[31].uw[0]);
@@ -1767,6 +2028,30 @@ namespace bofdq::gs
                     for (const Vertex &v : d.vertices)
                         std::printf("[bofdq:draw]   (%.2f, %.2f, %.0f) uv %.4f %.4f q %.3f rgba %08x fog %.3f%s\n", v.x, v.y, v.z, v.u, v.v, v.q, v.rgba, v.fog, d.material.fog ? " (FGE)" : "");
             }
+        // BOFDQ_DRAW_SUM=<file>: a line a frame, the draws' count and a hash of all they hold (registers, vertices, texels):
+        // two builds that draw the same write the same file.
+        static std::FILE *const sums = [] { const char *e = std::getenv("BOFDQ_DRAW_SUM"); return e ? std::fopen(e, "w") : nullptr; }();
+        if (sums)
+        {
+            uint64_t h = 0;
+            const auto add = [&](const auto &v) { h = bozo::hash::xxh64(&v, sizeof v, h); };
+            for (const PendingDraw &d : g_pending)
+            {
+                const Material &m = d.material;
+                add(d.clip), add(d.frame), add(d.path), add(d.sprite), add(m.tex0), add(m.region), add(m.uvBounds), add(m.blend), add(m.alphaFunc);
+                add(m.textureFunction), add(m.destinationAlpha), add(m.targetWidth), add(m.targetHeight), add(m.fogColour);
+                const uint8_t rest[] = {m.textured, m.textureAlpha, m.useQ, m.nearest, m.clampU, m.clampV, m.alphaWeightedFilter, m.gsBlend,
+                                        m.blendA, m.blendB, m.blendC, m.blendD, m.blendFix, m.alphaTest, m.alphaRef, m.depthTest, m.depthGreater,
+                                        m.depthWrite, m.frameDepth, m.fromFrame, m.source, m.target, static_cast<uint8_t>(m.colourMask),
+                                        m.directColour, m.frameAlpha, m.fog};
+                add(rest);
+                h = bozo::hash::xxh64(d.vertices.data(), d.vertices.size() * sizeof(Vertex), h);
+                if (d.texture)
+                    add(d.texture->width), h = bozo::hash::xxh64(d.texture->rgba.data(), d.texture->rgba.size() * 4, h);
+            }
+            std::fprintf(sums, "%llu %zu %016llx\n", (unsigned long long)g_frames, g_pending.size(), (unsigned long long)h);
+            std::fflush(sums);
+        }
         // BOFDQ_SKIP_DRAWS=a-b[,c-d]: the frame's draws a..b (1-based, as BOFDQ_DRAW_AT lists them) left out: what each
         // pass contributes.
         static const std::vector<std::pair<size_t, size_t>> skips = []
@@ -1827,6 +2112,9 @@ namespace bofdq::gs
                         (unsigned long long)g_gs.triangles, (unsigned long long)g_gs.missingTextures,
                         (unsigned long long)g_gs.uploads, (unsigned long long)vu1Calls, (unsigned long long)vu1Unknown,
                         (unsigned long long)vu1Kicks);
+        for (PendingDraw &d : g_pending)
+            if (d.vertices.capacity() && d.vertices.capacity() <= 4096 && g_spareVertices.size() < 256) // (32 MB at most)
+                g_spareVertices.push_back(std::move(d.vertices));
         g_pending.clear();
         g_gs.sends = g_gs.triangles = g_gs.batches = g_gs.missingTextures = g_gs.uploads = 0;
         ++g_frames;
@@ -1851,12 +2139,12 @@ namespace bofdq::gs
         r.beginFrame(screen());
         g_open = true;
         registry.registerFunction(kSceDmaSend, dmaSend);
-        bofdq::vu1::setGifSink([](int path, const uint64_t q[2]) { gifQword(path == 1 ? g_path1 : g_path2, q); });
+        bofdq::vu1::setGifSink(kicked);
         registry.registerFunction(kSceGsSyncV, syncV);
         bofdq::tex::install(registry);
         bofdq::movie::install(registry);
         startWorker();
         if (g_worker)
-            std::printf("[bofdq:gs] the drawing on a thread of its own (BOFDQ_GS_THREAD=0: on the game thread)\n");
+            std::printf("[bofdq:gs] the drawing on %s (BOFDQ_GS_THREAD=0: on the game thread)\n", g_programs ? "two threads of its own" : "a thread of its own");
     }
 } // namespace bofdq::gs

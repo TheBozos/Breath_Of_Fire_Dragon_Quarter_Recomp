@@ -34,12 +34,12 @@ namespace bofdq::motion
     {
         constexpr uint32_t kShown = 0x180, kOld = 0xa80, kPoseBytes = 0x900; // scratchpad offsets, 64 bones
         constexpr uint32_t kRamMask = 0x1ffffff;
-        constexpr uint64_t kFreshVblanks = 8; // a pose older than this is not the one on screen
+        constexpr uint64_t kFreshFrames = 8; // a pose older than this is not the one on screen
 
         struct Pose
         {
             uint32_t model = 0;  // the object's model (+0xb0) when it was kept
-            uint64_t when = 0;   // the vblank it was kept at
+            uint64_t when = 0;   // the game frame it was kept at
             bool held = false;   // the fade under way starts from `from`
             std::array<uint8_t, kPoseBytes> shown{}, from{};
         };
@@ -48,6 +48,7 @@ namespace bofdq::motion
         std::unordered_map<uint32_t, Pose> g_poses;
         uint32_t g_object = 0; // the object obj_motion_matrix is posing
         uint64_t g_lastVblank = 0;
+        uint64_t g_frame = 0; // (frames, not vblanks: a late frame is several of these on the host's clock)
 
         bool enabled()
         {
@@ -100,7 +101,7 @@ namespace bofdq::motion
             Obj_blend_matrix_0x188ef0(ram, ctx, rt);
             std::memcpy(pose.shown.data(), spr + kShown, kPoseBytes);
             pose.model = model;
-            pose.when = bozo::port::vblankCount(rt);
+            pose.when = g_frame;
         }
 
         // Obj_seq_set (0x187770, a0 the object, a1 the sequence): a change during a fade fades from the pose shown.
@@ -121,11 +122,13 @@ namespace bofdq::motion
                 return;
             Pose &pose = it->second;
             pose.held = fading && pose.model == u32(ram, object + 0xb0) &&
-                        bozo::port::vblankCount(rt) - pose.when <= kFreshVblanks;
+                        g_frame - pose.when <= kFreshFrames;
             if (pose.held)
                 pose.from = pose.shown;
         }
     } // namespace
+
+    void frame() { ++g_frame; }
 
     void install(bozo::port::Registry &registry)
     {

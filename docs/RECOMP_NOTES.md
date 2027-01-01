@@ -218,6 +218,38 @@ a frame in the opening), the program building GIF packets and sending them (XGKI
   2 s (58-60 and dips before); the game thread now about 12% busy, the drawing thread about 79%. The same draws (every
   vertex, `BOFDQ_DRAW_VERTS`) at frames 3300, 4400 and 5500 and the same RAM as the build before, threaded or not; a
   save from the camp menu (r54's state, its picture read back from the renderer) writes the same card threaded or not.
+- **VU1's programs on a thread of their own, and both threads' work cut** (2027-01-01; a player on a Steam Deck, the
+  Windows version through Proton: "stuttering music and frame drops"). The sound is pushed once a game frame, so late
+  frames starve it. The drawing thread alone took 14.4 ms a frame of the opening's town on a Ryzen 7 7800X3D; a Deck's
+  core is some two to three times slower (an estimate: no Deck here). Now:
+  - VU1's programs keep the registers in locals (`Reg`, runtime/bofdq_vu1.h), held in the host's registers: in the
+    context they were loaded and stored at every pair. The MAC flags are made only where a read can see them
+    (`flag_writers`, tools/bofdq_vu1_gen.py: back from each FMAND / FMEQ, 4 pairs, then to the last operation that sets
+    them, over every way there): 5 operations and 2 OPMSUB in all, where a branch near a read kept the whole of scr00
+    and scr01, the town's two heaviest, on the exact arithmetic. MAX, MINI, CLIP, DIV, FTOI four fields at once, checked
+    against BozoEngine's on 20 million random sets (exponent 255 and denormals among them).
+  - The GS reader compares a batch's state only once a register of it was written, makes a strip's vertex once for its
+    three triangles, reads PACKED packets in runs, and keeps the batches' buffers.
+  - VU1's programs run on a thread before the drawing's ("VU1" in the profiler): every job goes through it in order, a
+    chain's GIF streams handed on in parts of 64 KB. `BOFDQ_GS_THREAD=2` (the window's default), `1` one thread as
+    before, `0` none (headless).
+  - Measured (ng3.pad, the window uncapped, frames 3000-5500, `PS2X_PROFILE`): 14.4 ms a frame before, 5.0 after, the
+    VU1 thread the longest, the drawing one about half idle. The same draws as the build before (`BOFDQ_DRAW_SUM=<file>`: a
+    line a frame, a hash of every draw's registers, vertices and texels) and the same RAM: ng3.pad's 5,520 frames with
+    and without the threads, and 2,500 frames from each of 11 states (battles, a D-Breath clash, Nina's spells, menus,
+    the save card, towns, the fairy colony) under a random pad.
+- **Late frames and the sound** (2027-01-01). The sound is made on the console's clock, which moved by a field a game frame
+  however long the frame took: at 50 frames a second it made five sixths of the sound the speakers asked for. With a
+  window the engine's `FreeOptions::hostTimeClock` is now on: a lag over two fields is charged to that clock. Measured
+  with the frames held back (ng3.pad, 3,600 frames, a dummy sound device, times the queue ran dry): 20 ms a frame (48 a
+  second) 320 -> 73, 45 ms every 30th frame 110 -> 36; BozoEngine 0.7.128 with it 54 and 31, without it 218 and 107. At
+  full speed 5-7 either way, most while the game starts. A movie's frames end in the vblank handler, where nothing is
+  charged: one shown late still starves the sound.
+  - The disc runs on that clock too: with late frames a load ends in fewer frames (the same time, as on the console), and
+    what follows comes as much earlier (`Random`, stepped every frame). A scripted run in a window that has late frames
+    therefore is no longer the same frame by frame; the headless runs are not concerned.
+  - The pose kept for an interrupted motion change (runtime/bofdq_motion.cpp) was called fresh for 8 vblanks: 8 game
+    frames now, a late frame being several vblanks.
 - **Battles' uploads a block at a time** (2026-12-06; a play test saw frame drops in battle): the battles send their
   textures again every frame, 16-24 uploads, 280,000-400,000 texels (PSMT8 256 x 256 and 64 x 64, PSMT4 64 x 64, the
   palettes in PSMCT32 / PSMCT16), and the drawing thread took 12-17.7 ms on 2,076 frames of route leg 08 (s5x from
